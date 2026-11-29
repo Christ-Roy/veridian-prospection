@@ -83,7 +83,7 @@ Contrat : `veridian-hub/docs/CONTRAT-HUB.md`.
 - Carte : `src/atlas/projection.ts`, communes et EPCI de l'API Géo (`communes.ts`) ; le cube s'arrête au département.
 - Accès avancé (`requete_sql`, clés `atl_`) et `extraire_segment` : `docs/claude/acces-avance-et-extraction.md`.
 - Quota, porte de connexion : `src/lib/compteurs.ts` (en base) ; `isRateLimited` : confort, par instance.
-- Mon IA (§5.24.1), seule entrée IA : état au Hub (`ia-etat.ts`), sinon liens du Hub ; fils `ia_fils` (`/api/hub/ia/fils/[session]`, HMAC), purgés au retrait.
+- IA (§5.24.1-2, Robert 29/11) : sans moteur, UN bouton « Connecter Claude » (`data-veridian-ia`) vers le parcours du Hub, le reste replié ; état au Hub (`ia-etat.ts`) ; fils `ia_fils` (`/api/hub/ia/fils/[session]`, HMAC), purgés au retrait.
 - Journaux : `obs search '\[mcp\] outil='` ; l'écran : seulement `[liaisons]` et `[atlas][coordonnees]` (VER-249, nombres seuls ; relevé : `scripts/ops/coordonnees-releve.py`).
 - Envoi vers le CRM et Mail (VER-246) : `docs/LIAISONS.md`, drapeau `ATLAS_LIAISONS`. Clients, API par marché, pages publiques : `docs/CLIENTS-ET-MARCHES.md`.
 
