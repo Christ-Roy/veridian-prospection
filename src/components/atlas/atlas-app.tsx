@@ -1034,7 +1034,7 @@ export function AtlasApp() {
       )}
       {envoiSegment?.cible === "crm" && <DialogueCrm segmentId={envoiSegment.id} nom={envoiSegment.nom} payant={liaisons.payant} onFermer={() => setEnvoiSegment(null)} />}
       {envoiSegment?.cible === "notifuse" && <DialogueMail objet={{ type: "segment", segmentId: envoiSegment.id, nom: envoiSegment.nom, payant: liaisons.payant }} onFermer={() => setEnvoiSegment(null)} />}
-      {monIA && <FenetreMonIA affichage={affichageMonIA} hub={HUB} organisationHub={organisationHub} liens={liensIA} onFermer={() => setMonIA(false)} />}
+      {monIA && <FenetreMonIA affichage={affichageMonIA} hub={HUB} organisationHub={organisationHub} liens={liensIA} retour={typeof window === "undefined" ? "" : window.location.href} onFermer={() => setMonIA(false)} />}
       {accueil && !monIA && !creation && (
         <Accueil
           onFermer={fermerAccueil}

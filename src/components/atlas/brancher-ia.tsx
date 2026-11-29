@@ -10,8 +10,8 @@ export function Accueil({ onIA, onManuel, onFermer }: { onIA: (() => void) | nul
         {onIA && (
         <button type="button" className="choix reco" onClick={onIA}>
           <span className="tag">Hautement recommandé</span>
-          <b>Avec mon IA</b>
-          <span>Branchez Claude ou ChatGPT : décrivez ce que vous vendez, l&apos;IA construit le marché, les cibles et la priorité. Vous gardez la main sur tout.</span>
+          <b>Connecter Claude</b>
+          <span>Connectez votre Claude : décrivez ce que vous vendez, il construit le marché, les cibles et la priorité. Vous gardez la main sur tout.</span>
         </button>
         )}
         <button type="button" className="choix" onClick={onManuel}>

@@ -3,7 +3,7 @@
  * Fenêtre « Mon IA » (CONTRAT-HUB §5.24.1). L'affichage vient du serveur (`connexions_ia.mon_ia`, état lu au Hub) :
  * `cadre` = moteur branché, le cadre du Hub qui répond ; `carte` = sans moteur, la carte « Relier mon IA » et JAMAIS le
  * cadre (une fenêtre qui refuserait chaque question ne s'affiche pas) ; null = rien (éteinte, Hub muet).
- * Jamais de champ ni de mot « clé » proposé (règle de Robert du 25/11).
+ * Jamais de champ de clé ; le mot n'apparaît que dans le lien replié vers la page du Hub (règle de Robert du 25/11, §5.24.2).
  */
 import { useState } from "react";
 
@@ -12,7 +12,7 @@ import type { AffichageMonIA } from "@/lib/hub/ia-etat";
 import type { LiensIA } from "./ia";
 import { Icone } from "./icones";
 
-type Props = { affichage: AffichageMonIA; hub: string; organisationHub: string | null; liens: LiensIA | null; onFermer: () => void };
+type Props = { affichage: AffichageMonIA; hub: string; organisationHub: string | null; liens: LiensIA | null; retour: string; onFermer: () => void };
 
 function Copier({ texte, libelle }: { texte: string; libelle: string }) {
   const [fait, setFait] = useState(false);
@@ -32,53 +32,66 @@ function Copier({ texte, libelle }: { texte: string; libelle: string }) {
   );
 }
 
+/** Parcours « Connecter Claude » du Hub (CONTRAT-HUB §5.24.2) : le Hub déduit l'organisation de la session, `retour` ramène ici. */
+export function lienConnecterClaude(hub: string, retour: string, cle = false): string {
+  const q = new URLSearchParams(cle ? { cle: "1", app: "prospection", retour } : { connecter: "claude", app: "prospection", retour });
+  return `${hub}/dashboard/ia?${q.toString()}`;
+}
+
 /**
- * La carte sans moteur (§5.24.1, « Contenu de la carte sans moteur »), dans cet ordre : un bouton par assistant (liens lus au
- * Hub, étape affichée quand elle n'est pas nulle), l'adresse MCP à copier, la commande Claude Code, puis le lien vers le Hub.
- * Sans liens (Hub muet) : le texte et le lien seuls. La liste des IA reliées et la révocation restent au Hub.
+ * La carte sans moteur (§5.24.2, Robert 29/11 : « quand y'a des features ia il faut dire connecter claude ») : UN bouton,
+ * « Connecter Claude », vers le parcours du Hub (l'atelier se crée au clic sur la page du Hub, jamais ici). Le reste est replié :
+ * le lien vers la clé d'API (page du Hub, seul endroit où le mot apparaît), les autres assistants, l'adresse MCP.
+ * Aucune action IA ne part de l'app sans geste de l'utilisateur.
  */
-export function CarteRelierMonIA({ hub, liens }: { hub: string; liens: LiensIA | null }) {
-  const assistants = liens?.assistants ?? [];
+export function CarteRelierMonIA({ hub, liens, retour }: { hub: string; liens: LiensIA | null; retour: string }) {
+  const autres = (liens?.assistants ?? []).filter((a) => a.cle !== "claude");
   return (
     <div className="mon-ia-carte" data-carte="relier-mon-ia">
-      <b>Relier mon IA</b>
-      <p>Votre IA travaille dans vos apps Veridian depuis son propre écran (Claude, ChatGPT, Mistral…) : reliez-la une fois, sans clé.</p>
-      {assistants.length > 0 && (
-        <div className="ia-boutons">
-          {assistants.map((a, i) => (
-            <div key={a.cle} className="ia-assistant" data-assistant={a.cle}>
-              <a className={i === 0 ? "btn pri" : "btn"} href={a.installation} target="_blank" rel="noopener noreferrer">
-                {a.libelle}
-              </a>
-              {a.etape && <p className="hint">{a.etape}</p>}
-            </div>
-          ))}
-        </div>
-      )}
-      {liens && (
-        <div className="ia-copie">
-          <span className="lbl">Adresse MCP</span>
-          <code>{liens.url}</code>
-          <Copier texte={liens.url} libelle="Copier l'adresse" />
-          {liens.claudeCode && (
-            <>
-              <span className="lbl">Claude Code</span>
-              <code>{liens.claudeCode}</code>
-              <Copier texte={liens.claudeCode} libelle="Copier la commande" />
-            </>
-          )}
-        </div>
-      )}
-      <a className={assistants.length ? "btn" : "btn pri"} href={`${hub}/dashboard/ia`} target="_blank" rel="noopener noreferrer">
-        Relier mon IA
+      <b>Connecter Claude</b>
+      <p>Connectez votre Claude une fois : il travaille dans Atlas à votre demande, et vous gardez la main sur tout.</p>
+      <a className="btn pri" data-veridian-ia="connecter-claude" href={lienConnecterClaude(hub, retour)} target="_blank" rel="noopener noreferrer">
+        Connecter Claude
       </a>
+      <details className="ia-options">
+        <summary>Autres options</summary>
+        <a className="btn" href={lienConnecterClaude(hub, retour, true)} target="_blank" rel="noopener noreferrer">
+          Utiliser une clé d&apos;API à la place
+        </a>
+        {autres.length > 0 && (
+          <div className="ia-boutons">
+            {autres.map((a) => (
+              <div key={a.cle} className="ia-assistant" data-assistant={a.cle}>
+                <a className="btn" href={a.installation} target="_blank" rel="noopener noreferrer">
+                  {a.libelle}
+                </a>
+                {a.etape && <p className="hint">{a.etape}</p>}
+              </div>
+            ))}
+          </div>
+        )}
+        {liens && (
+          <div className="ia-copie">
+            <span className="lbl">Adresse MCP</span>
+            <code>{liens.url}</code>
+            <Copier texte={liens.url} libelle="Copier l'adresse" />
+            {liens.claudeCode && (
+              <>
+                <span className="lbl">Claude Code</span>
+                <code>{liens.claudeCode}</code>
+                <Copier texte={liens.claudeCode} libelle="Copier la commande" />
+              </>
+            )}
+          </div>
+        )}
+      </details>
     </div>
   );
 }
 
 /**
  * Le bouton de la barre, avec la marque commune `data-mon-ia` (§5.24.1, cas 56 du Hub) : « Mon IA » quand un moteur répond,
- * « Relier mon IA » sans moteur ; rien sinon. Le cadre n'est jamais inséré avant le clic.
+ * « Connecter Claude » sans moteur (§5.24.2) ; rien sinon. Le cadre n'est jamais inséré avant le clic.
  */
 export function BoutonMonIA({ affichage, ouvert, onBasculer }: { affichage: AffichageMonIA; ouvert: boolean; onBasculer: () => void }) {
   if (!affichage) return null;
@@ -89,18 +102,18 @@ export function BoutonMonIA({ affichage, ouvert, onBasculer }: { affichage: Affi
       <button
         type="button"
         className={ouvert ? "btn ghost on" : "btn ghost"}
-        title={pret ? "Discuter avec votre IA, qui agit dans Atlas" : "Relier votre IA à vos apps Veridian"}
+        title={pret ? "Discuter avec votre IA, qui agit dans Atlas" : "Connecter votre Claude à Atlas"}
         aria-expanded={ouvert}
         aria-controls="atlas-mon-ia"
         onClick={onBasculer}
       >
-        {pret ? "Mon IA" : "Relier mon IA"}
+        {pret ? "Mon IA" : "Connecter Claude"}
       </button>
     </span>
   );
 }
 
-export function FenetreMonIA({ affichage, hub, organisationHub, liens, onFermer }: Props) {
+export function FenetreMonIA({ affichage, hub, organisationHub, liens, retour, onFermer }: Props) {
   if (!affichage || !organisationHub) return null;
   return (
     <aside id="atlas-mon-ia" className="mon-ia" role="dialog" aria-label="Mon IA" data-affichage={affichage}>
@@ -113,7 +126,7 @@ export function FenetreMonIA({ affichage, hub, organisationHub, liens, onFermer 
       {affichage === "cadre" ? (
         <iframe title="Mon IA" src={`${hub}/ia/chat?app=prospection&tenant=${encodeURIComponent(organisationHub)}`} allow="clipboard-write" />
       ) : (
-        <CarteRelierMonIA hub={hub} liens={liens} />
+        <CarteRelierMonIA hub={hub} liens={liens} retour={retour} />
       )}
     </aside>
   );

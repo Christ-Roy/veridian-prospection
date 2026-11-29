@@ -444,6 +444,9 @@
 .atlas .mon-ia-carte { display: flex; flex-direction: column; gap: 12px; padding: 24px 20px; font-size: 14px; line-height: 1.5; }
 .atlas .mon-ia-carte b { font-size: 16px; }
 .atlas .mon-ia-carte p { margin: 0; color: var(--muted, inherit); }
+.atlas .mon-ia-carte .ia-options { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line, #e5e5e5); padding-top: 10px; }
+.atlas .mon-ia-carte .ia-options summary { cursor: pointer; color: var(--muted, inherit); font-size: 13px; }
+.atlas .mon-ia-carte .ia-options[open] summary { margin-bottom: 4px; }
 .atlas .mon-ia-carte .btn { align-self: flex-start; text-decoration: none; }
 .atlas .mon-ia-carte .ia-boutons { flex-direction: column; align-items: stretch; }
 .atlas .mon-ia-carte .ia-assistant { display: flex; flex-direction: column; gap: 4px; }
