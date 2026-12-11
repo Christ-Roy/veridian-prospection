@@ -14,6 +14,7 @@ import {
 } from "@/lib/auth/auto-bounce";
 import { isPublicPath } from "@/lib/auth/chemins-publics";
 import { isLocalAuthEnabled } from "@/lib/auth/local-auth";
+import { oidcActif, urlConnexion } from "@/lib/oidc/config";
 
 const { auth: edgeAuth } = NextAuth(authConfig);
 
@@ -29,10 +30,20 @@ function siteOrigin(request: NextRequest): string {
   return process.env.NEXT_PUBLIC_SITE_URL || request.nextUrl.origin;
 }
 
+/**
+ * Connexion silencieuse : OIDC du Hub avec `prompt=none` (VER-275) dès que le client est inscrit, sinon l'ancien rebond.
+ * `next` est l'URL absolue demandée, sur l'origine de l'app.
+ */
 function bounceToHub(next: string, origin: string): NextResponse {
   const hub = process.env.NEXT_PUBLIC_HUB_URL || "https://app.veridian.site";
+  const chemin = (() => {
+    const u = new URL(next);
+    return `${u.pathname}${u.search}`;
+  })();
   const response = NextResponse.redirect(
-    `${hub}/api/auth/bounce/prepare?next=${encodeURIComponent(next)}&auto=1`,
+    oidcActif()
+      ? new URL(urlConnexion(chemin, true), origin).toString()
+      : `${hub}/api/auth/bounce/prepare?next=${encodeURIComponent(next)}&auto=1`,
   );
   response.cookies.set({
     name: AUTO_BOUNCE_COOKIE,

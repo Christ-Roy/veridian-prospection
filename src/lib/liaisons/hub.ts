@@ -58,6 +58,25 @@ export async function appelerHub(chemin: string, contenu: object, o: Opts, delai
   }
 }
 
+/**
+ * Poignées de délégation d'une connexion OIDC (VER-275) : le Hub les rend contre l'id_token frais du retour (10 min au
+ * plus, remis à notre client), jamais dans l'id_token lui-même (secret au porteur). Même format que le rebond.
+ * Hub muet ou refus : aucune poignée, on entre quand même.
+ */
+export async function poigneesOidc(idToken: string, o: Opts = {}): Promise<unknown> {
+  try {
+    const { res, r } = await appelerHub("/api/delegation/poignees", { id_token: idToken }, o, 3000);
+    if (!res.ok) {
+      console.warn(`[oidc] poignées refusées statut=${res.status}`);
+      return [];
+    }
+    return r?.delegations ?? [];
+  } catch {
+    console.warn("[oidc] poignées : Hub injoignable");
+    return [];
+  }
+}
+
 const memeEspace = (recu: unknown, voulu: string) => typeof recu === "string" && recu.toLowerCase() === voulu.toLowerCase();
 
 export type EtatPaire = "allumee" | "eteinte" | "indisponible" | "inconnu";

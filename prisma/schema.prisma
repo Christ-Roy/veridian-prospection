@@ -270,6 +270,7 @@ model User {
   sessions Session[]
   ssoLoginTokens SsoLoginToken[]
   sessionDelegations SessionDelegation[]
+  sessionsHub        SessionHub[]
   iaFils IaFil[]
   adminsPlateforme AdminPlateforme[]
 
@@ -298,6 +299,23 @@ model SsoLoginToken {
 
   @@index([userId])
   @@map("sso_login_tokens")
+}
+
+/// Session ouverte par l'OIDC du Hub (VER-275). `sid` = celui du JWT Auth.js ; `hubSid` = `sid` de l'id_token du Hub, que
+/// vise la déconnexion back-channel. Révoquée (`revoqueeLe`) : la session ne vaut plus rien, même si son cookie vit encore.
+model SessionHub {
+  sid        String    @id @db.Uuid
+  hubSid     String?   @map("hub_sid")
+  userId     String    @map("user_id") @db.Uuid
+  creeLe     DateTime  @default(now()) @map("cree_le") @db.Timestamptz
+  expireLe   DateTime  @map("expire_le") @db.Timestamptz
+  revoqueeLe DateTime? @map("revoquee_le") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([hubSid])
+  @@index([userId])
+  @@map("sessions_hub")
 }
 
 /// Poignée de délégation du Hub (VER-246), chiffrée, liée à UNE session de navigateur. Elle meurt avec elle.

@@ -15,7 +15,7 @@
  *
  * Run: npx vitest run src/lib/auth/middleware.test.ts
  */
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 
 const { mockEdgeAuth } = vi.hoisted(() => ({
@@ -300,5 +300,51 @@ describe("/login, porte locale fermée (production)", () => {
     const res = await updateSession(makeReq("/login", { headers: NAV, cookie: "" }));
     expect(res.headers.get("location")).toBeNull();
     delete process.env.LOCAL_AUTH_ENABLED;
+  });
+});
+
+// ──────────────────────────────────────────────────────────────────────────
+//  OIDC du Hub (VER-275) : client inscrit, la connexion silencieuse passe par prompt=none
+// ──────────────────────────────────────────────────────────────────────────
+describe("OIDC actif : connexion silencieuse par /api/oidc/login", () => {
+  beforeEach(() => {
+    mockEdgeAuth.mockReset();
+    mockEdgeAuth.mockResolvedValue(null);
+    process.env.OIDC_CLIENT_ID = "prospection";
+    process.env.OIDC_CLIENT_SECRET = "s".repeat(32);
+  });
+  afterEach(() => {
+    delete process.env.OIDC_CLIENT_ID;
+    delete process.env.OIDC_CLIENT_SECRET;
+  });
+
+  it("page protégée : prompt=none vers la page demandée, sur notre origine, anti-boucle posé", async () => {
+    const res = await updateSession(makeReq("/pipeline?x=1", { headers: NAV, cookie: "" }));
+    const loc = new URL(res.headers.get("location")!);
+    expect(loc.origin).toBe("http://localhost:3000");
+    expect(loc.pathname).toBe("/api/oidc/login");
+    expect(loc.searchParams.get("silencieux")).toBe("1");
+    expect(loc.searchParams.get("retour")).toBe("/pipeline?x=1");
+    expect(res.headers.get("set-cookie") ?? "").toMatch(/veridian-auto-bounce=1/);
+  });
+
+  it("/login tapée directement : prompt=none aussi, jamais vers un autre site", async () => {
+    const res = await updateSession(makeReq("/login?redirect=https%3A%2F%2Fevil.example%2Fx", { headers: NAV, cookie: "" }));
+    const loc = new URL(res.headers.get("location")!);
+    expect(loc.pathname).toBe("/api/oidc/login");
+    expect(loc.searchParams.get("retour")).toBe("/");
+  });
+
+  it("essai déjà fait ou déconnexion explicite : pas de second prompt=none", async () => {
+    for (const cookie of ["veridian-auto-bounce=1", "veridian-logged-out=1"]) {
+      const res = await updateSession(makeReq("/pipeline", { headers: NAV, cookie }));
+      expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
+    }
+  });
+
+  it("secret trop court : OIDC inactif, ancien rebond", async () => {
+    process.env.OIDC_CLIENT_SECRET = "court";
+    const res = await updateSession(makeReq("/pipeline", { headers: NAV, cookie: "" }));
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/api/auth/bounce/prepare");
   });
 });

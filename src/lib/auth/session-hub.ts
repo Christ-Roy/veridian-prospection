@@ -1,0 +1,132 @@
+/**
+ * Entrée par l'OIDC du Hub (VER-275) : retrouver le compte local, ouvrir la session Auth.js, la révoquer.
+ *
+ * La session reste le JWT Auth.js (90 jours) que tout le code lit déjà (`auth()`, middleware, MCP exclu). L'OIDC n'en
+ * change que l'entrée. Chaque session ouverte ainsi a une ligne `sessions_hub` : la déconnexion back-channel du Hub la
+ * révoque, et `applyActiveUser` refuse alors le cookie, même encore valide.
+ */
+import { randomUUID } from "node:crypto";
+
+import { encode } from "next-auth/jwt";
+import type { NextResponse } from "next/server";
+
+import { prisma } from "@/lib/prisma";
+import { AUTO_BOUNCE_COOKIE, LOGGED_OUT_COOKIE } from "@/lib/auth/auto-bounce";
+
+export const SESSION_MAX_AGE_S = 60 * 60 * 24 * 90; // cf auth.config.ts
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const nomCookieSession = (prod = process.env.NODE_ENV === "production") =>
+  prod ? "__Secure-authjs.session-token" : "authjs.session-token";
+
+export type Compte =
+  | { ok: true; userId: string }
+  | { ok: false; motif: "sub_invalide" | "inconnu" | "conflit" | "sans_espace" };
+
+/**
+ * Le compte local d'une identité du Hub. Jamais créé ici : le Hub crée les comptes (provision). Par `hub_user_id` d'abord ;
+ * l'adresse ne sert qu'à relier un compte encore sans lien, et seulement si le Hub l'atteste prouvée. Un compte relié à une
+ * autre identité du Hub n'est jamais ouvert. Sans espace actif (propriétaire ou membre), on n'entre pas.
+ */
+export async function trouverCompte(c: { sub: string; email: string; emailVerifie: boolean }): Promise<Compte> {
+  if (!UUID.test(c.sub)) return { ok: false, motif: "sub_invalide" };
+  let user = await prisma.user.findFirst({ where: { hubUserId: c.sub, deletedAt: null }, select: { id: true, hubUserId: true } });
+  if (!user && c.emailVerifie) {
+    user = await prisma.user.findFirst({ where: { email: c.email, deletedAt: null }, select: { id: true, hubUserId: true } });
+  }
+  if (!user) return { ok: false, motif: "inconnu" };
+  if (user.hubUserId && user.hubUserId.toLowerCase() !== c.sub.toLowerCase()) {
+    console.warn(`[oidc] conflit d'identité user=${user.id}`);
+    return { ok: false, motif: "conflit" };
+  }
+  const membres = await prisma.workspaceMember.findMany({
+    where: { userId: user.id, deletedAt: null, workspace: { deletedAt: null } },
+    select: { workspace: { select: { tenantId: true } } },
+  });
+  const tenant = await prisma.tenant.findFirst({
+    where: {
+      OR: [{ userId: user.id }, { id: { in: membres.map((m) => m.workspace.tenantId) } }],
+      deletedAt: null,
+      status: { not: "deleted" },
+    },
+    select: { id: true },
+  });
+  if (!tenant) return { ok: false, motif: "sans_espace" };
+  // Rattachement au premier contact : la condition rend l'écriture atomique, un lien existant n'est jamais réécrit.
+  if (!user.hubUserId) await prisma.user.updateMany({ where: { id: user.id, hubUserId: null }, data: { hubUserId: c.sub } });
+  return { ok: true, userId: user.id };
+}
+
+/** Enregistre la session et pose le cookie Auth.js sur `reponse`. Rend l'identifiant de session (`sid` du JWT). */
+export async function ouvrirSession(reponse: NextResponse, userId: string, hubSid: string | undefined): Promise<string> {
+  const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
+  if (!secret) throw new Error("AUTH_SECRET absent");
+  const user = await prisma.user.findFirst({ where: { id: userId, deletedAt: null }, select: { id: true, email: true, name: true, image: true } });
+  if (!user) throw new Error("compte supprimé");
+  const sid = randomUUID();
+  const authAt = Date.now();
+  await prisma.sessionHub.create({
+    data: { sid, hubSid: hubSid ?? null, userId, expireLe: new Date(authAt + SESSION_MAX_AGE_S * 1000) },
+  });
+  const nom = nomCookieSession();
+  const jwt = await encode({
+    token: { sub: user.id, uid: user.id, sid, oidc: true, authAt, email: user.email, name: user.name ?? undefined, picture: user.image ?? undefined },
+    secret,
+    salt: nom,
+    maxAge: SESSION_MAX_AGE_S,
+  });
+  reponse.cookies.delete(AUTO_BOUNCE_COOKIE);
+  reponse.cookies.delete(LOGGED_OUT_COOKIE);
+  reponse.cookies.set({ name: nom, value: jwt, httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: SESSION_MAX_AGE_S });
+  return sid;
+}
+
+/** Révoque une session de l'app (déconnexion locale). */
+export async function revoquerSession(sid: unknown): Promise<void> {
+  if (typeof sid !== "string" || !UUID.test(sid)) return;
+  await prisma.sessionHub.updateMany({ where: { sid, revoqueeLe: null }, data: { revoqueeLe: new Date() } });
+  invaliderRevocation(sid);
+}
+
+/**
+ * Déconnexion back-channel : le `sid` du Hub vise ses sessions ; sans `sid`, toutes celles du compte (`sub`), y compris
+ * les sessions d'avant l'OIDC (par `sessions_valid_after`). Rend le nombre de sessions OIDC révoquées.
+ */
+export async function revoquerPourLogout(cible: { sid?: string; sub?: string }, maintenant = new Date()): Promise<{ sids: string[]; compte: boolean }> {
+  if (cible.sid) {
+    const lignes = await prisma.sessionHub.findMany({ where: { hubSid: cible.sid, revoqueeLe: null }, select: { sid: true } });
+    await prisma.sessionHub.updateMany({ where: { hubSid: cible.sid, revoqueeLe: null }, data: { revoqueeLe: maintenant } });
+    lignes.forEach((l) => invaliderRevocation(l.sid));
+    return { sids: lignes.map((l) => l.sid), compte: false };
+  }
+  if (cible.sub && UUID.test(cible.sub)) {
+    const user = await prisma.user.findFirst({ where: { hubUserId: cible.sub }, select: { id: true } });
+    if (!user) return { sids: [], compte: false };
+    const lignes = await prisma.sessionHub.findMany({ where: { userId: user.id, revoqueeLe: null }, select: { sid: true } });
+    await prisma.sessionHub.updateMany({ where: { userId: user.id, revoqueeLe: null }, data: { revoqueeLe: maintenant } });
+    await prisma.user.update({ where: { id: user.id }, data: { sessionsValidAfter: maintenant } });
+    lignes.forEach((l) => invaliderRevocation(l.sid));
+    const { invalidateActiveUser } = await import("@/lib/auth/active-user");
+    invalidateActiveUser(user.id);
+    return { sids: lignes.map((l) => l.sid), compte: true };
+  }
+  return { sids: [], compte: false };
+}
+
+/** 3 s, comme le compte actif : borne le retard d'une instance qui n'a pas reçu la déconnexion. */
+const CACHE_MS = 3_000;
+const cache = new Map<string, { vivante: boolean; jusqua: number }>();
+
+export function invaliderRevocation(sid: string) {
+  cache.delete(sid);
+}
+
+/** Une session OIDC vit si sa ligne existe, n'est pas révoquée ni expirée. Ligne absente = morte (fermé par défaut). */
+export async function sessionVivante(sid: string): Promise<boolean> {
+  const c = cache.get(sid);
+  if (c && c.jusqua > Date.now()) return c.vivante;
+  const l = UUID.test(sid) ? await prisma.sessionHub.findUnique({ where: { sid }, select: { revoqueeLe: true, expireLe: true } }) : null;
+  const vivante = !!l && !l.revoqueeLe && l.expireLe.getTime() > Date.now();
+  cache.set(sid, { vivante, jusqua: Date.now() + CACHE_MS });
+  return vivante;
+}

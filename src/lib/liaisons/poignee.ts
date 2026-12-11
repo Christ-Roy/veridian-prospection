@@ -77,6 +77,17 @@ export async function attacher(emballee: string, empreinteLien: string, sessionI
 
 const contexte = (sessionId: string, hubTenantId: string) => `session:${sessionId}:${hubTenantId}`;
 
+/** OIDC du Hub (VER-275) : les poignées arrivent dans l'id_token, déjà vérifié ; elles vont droit à la session ouverte. */
+export async function attacherASession(d: readonly Delegation[], sessionId: string, userId: string): Promise<number> {
+  const vivantes = d.filter((x) => x.expireLe.getTime() > Date.now());
+  if (!vivantes.length) return 0;
+  await prisma.sessionDelegation.deleteMany({ where: { userId, expireLe: { lt: new Date() } } });
+  const r = await prisma.sessionDelegation.createMany({
+    data: vivantes.map((x) => ({ sessionId, userId, hubTenantId: x.hubTenantId, poignee: chiffrer(x.poignee, contexte(sessionId, x.hubTenantId)), expireLe: x.expireLe })),
+  });
+  return r.count;
+}
+
 /** Poignée vivante de CETTE session, pour CET utilisateur et CE tenant Hub. Une autre session ou un autre espace : null. */
 export async function poigneeDe(sessionId: string | null, userId: string, hubTenantId: string): Promise<string | null> {
   if (!sessionId || !UUID.test(sessionId) || !UUID.test(hubTenantId)) return null;

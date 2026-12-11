@@ -200,6 +200,7 @@ APP_URL=https://prospection.app.veridian.site
 NEXT_PUBLIC_SITE_URL=https://prospection.app.veridian.site
 NEXT_PUBLIC_HUB_URL=https://app.veridian.site
 HUB_API_URL=https://app.veridian.site
+OIDC_ISSUER=https://app.veridian.site/oidc
 # Liaisons vers le CRM et Mail (docs/LIAISONS.md). Vide = éteint, aucun bouton.
 ATLAS_LIAISONS=crm=*;notifuse=*
 # VER-249 (tranché par la parente le 27/11, aucun gratuit réel actif) : 20 fiches distinctes par jour et par espace
@@ -227,6 +228,9 @@ HUB_API_SECRET={{ .HUB_API_SECRET }}
 # Second secret du Hub, facultatif (VER-251) : accepté en vérification seulement, absent = rien.
 {{ with .HUB_API_SECRET_SECOND }}HUB_API_SECRET_SECOND={{ . }}{{ end }}
 HUB_WEBHOOK_TOKEN={{ .HUB_WEBHOOK_TOKEN }}
+# OIDC du Hub (VER-275, docs/OIDC.md) : client inscrit au Hub, secret posé par lui dans cette Variable. Absent = rebond.
+{{ with .OIDC_CLIENT_ID }}OIDC_CLIENT_ID={{ . }}{{ end }}
+{{ with .OIDC_CLIENT_SECRET }}OIDC_CLIENT_SECRET={{ . }}{{ end }}
 OPENROUTER_VERIDIAN_KEY={{ .OPENROUTER_VERIDIAN_KEY }}
 CLICKHOUSE_PASSWORD={{ .CLICKHOUSE_PASSWORD }}
 {{ end }}

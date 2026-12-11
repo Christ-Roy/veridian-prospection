@@ -6,6 +6,7 @@
  * dans le jeton. Cache court pour le hot path, invalidé par `/api/hub/users/sync`.
  */
 import { prisma } from "@/lib/prisma";
+import { sessionVivante } from "@/lib/auth/session-hub";
 
 /** 3 s : invalidé seulement sur l'instance qui reçoit /api/hub/users/sync ; la durée borne le retard des autres (canari). */
 export const CACHE_TTL_MS = 3_000;
@@ -38,13 +39,16 @@ export function invalidateActiveUser(userId: string) {
  * `authAt` est posé à la connexion et ne bouge plus. On ne compare pas `iat` :
  * Auth.js réécrit le jeton à chaque lecture, ce qui rajeunirait une session coupée.
  * Un jeton sans `authAt` est antérieur à ce mécanisme, donc coupé par toute révocation.
+ * `oidcSid` (jeton ouvert par l'OIDC du Hub) : la session doit être vivante dans `sessions_hub`.
  */
 export async function applyActiveUser<
   S extends { user?: { id?: string; email?: string | null; name?: string | null } },
->(session: S, uid: string, authAt?: number): Promise<S> {
+>(session: S, uid: string, authAt?: number, oidcSid?: string): Promise<S> {
   let user: ActiveUser | null;
   try {
     user = await getActiveUser(uid);
+    // Session ouverte par l'OIDC du Hub (VER-275) : la déconnexion back-channel la révoque en base.
+    if (oidcSid !== undefined && !(await sessionVivante(oidcSid))) user = null;
   } catch (err) {
     console.warn(`[auth/active-user] lookup failed: ${(err as Error).message}`);
     if (session.user) session.user.id = uid;

@@ -1,11 +1,21 @@
 "use client";
 
-import { signOut, useSession } from "next-auth/react";
+import { useSession } from "next-auth/react";
 import { useEffect, useRef, useState } from "react";
 
 const HUB = process.env.NEXT_PUBLIC_HUB_URL || "https://app.veridian.site";
 
-export const seDeconnecter = () => void signOut({ callbackUrl: "/login", redirect: true });
+/**
+ * Déconnexion partout (VER-275) : POST /api/oidc/logout révoque la session ici, puis la fin de session du Hub prévient les
+ * autres apps. Formulaire et non fetch : la navigation doit suivre la redirection jusqu'au Hub.
+ */
+export const seDeconnecter = () => {
+  const f = document.createElement("form");
+  f.method = "post";
+  f.action = "/api/oidc/logout";
+  document.body.appendChild(f);
+  f.submit();
+};
 
 /** Compte connecté, toujours visible en haut à droite, téléphone compris. */
 export function MenuCompte() {
