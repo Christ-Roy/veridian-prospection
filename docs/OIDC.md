@@ -1,7 +1,13 @@
 # Connexion par l'OIDC du Hub (VER-275)
 
 Décision de Robert (29/11, `veridian-hub/docs/OIDC-FOURNISSEUR.md`) : chaque app entre par l'OIDC standard du Hub, un seul
-bouton « Se connecter ». Prospection passe le 11/12/2026 ; le rebond HMAC (`/api/sso/issue-magic-link`) est coupé ensuite.
+bouton « Se connecter ». Prospection passe le 11/12/2026 ; le rebond HMAC est coupé le 12/12 pour les humains.
+
+**Rebond coupé, sauf l'emprunt.** `/api/sso/issue-magic-link` répond 410 `rebond_coupe` à tout appel signé sans
+`emprunt: {id, par, expire_le}` valide et futur. Seul l'emprunt d'un opérateur (`hub open`, VER-263), que l'OIDC
+refuse par construction, garde ce chemin (même règle qu'Analytics). `provision` et `attach-member` rendent
+l'adresse de l'app comme `login_url`, sans jeton : l'app s'ouvre par `prompt=none`. Le Hub envoie toute app de
+`APPS_OIDC` à son adresse.
 
 ## Le parcours
 
