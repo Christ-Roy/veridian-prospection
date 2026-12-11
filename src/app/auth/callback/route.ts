@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
       return versLogin(compte.motif, tx.retour);
     }
     const r = sortie(tx.retour);
-    const sid = await ouvrirSession(r, compte.userId, claims.sid);
+    const sid = await ouvrirSession(r, compte.userId, claims.sid, claims.idToken || undefined);
     // Poignées des liaisons CRM et Mail (VER-246), demandées au Hub avec l'id_token frais. Indisponibles : on entre quand même.
     const d = claims.idToken ? lireDelegations(await poigneesOidc(claims.idToken)) : [];
     if (d.length) await attacherASession(d, sid, compte.userId).catch(() => console.warn("[oidc] délégations non attachées"));

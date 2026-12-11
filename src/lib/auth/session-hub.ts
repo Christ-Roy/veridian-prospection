@@ -12,6 +12,7 @@ import type { NextResponse } from "next/server";
 
 import { prisma } from "@/lib/prisma";
 import { AUTO_BOUNCE_COOKIE, LOGGED_OUT_COOKIE } from "@/lib/auth/auto-bounce";
+import { chiffrer, dechiffrer } from "@/lib/liaisons/poignee";
 
 export const SESSION_MAX_AGE_S = 60 * 60 * 24 * 90; // cf auth.config.ts
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -57,8 +58,13 @@ export async function trouverCompte(c: { sub: string; email: string; emailVerifi
   return { ok: true, userId: user.id };
 }
 
-/** Enregistre la session et pose le cookie Auth.js sur `reponse`. Rend l'identifiant de session (`sid` du JWT). */
-export async function ouvrirSession(reponse: NextResponse, userId: string, hubSid: string | undefined): Promise<string> {
+const contexteIdToken = (sid: string) => `idtoken:${sid}`;
+
+/**
+ * Enregistre la session et pose le cookie Auth.js sur `reponse`. Rend l'identifiant de session (`sid` du JWT).
+ * `idToken` : gardé chiffré avec la session (jamais au navigateur), pour la fin de session sans écran au Hub.
+ */
+export async function ouvrirSession(reponse: NextResponse, userId: string, hubSid: string | undefined, idToken?: string): Promise<string> {
   const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
   if (!secret) throw new Error("AUTH_SECRET absent");
   const user = await prisma.user.findFirst({ where: { id: userId, deletedAt: null }, select: { id: true, email: true, name: true, image: true } });
@@ -66,7 +72,13 @@ export async function ouvrirSession(reponse: NextResponse, userId: string, hubSi
   const sid = randomUUID();
   const authAt = Date.now();
   await prisma.sessionHub.create({
-    data: { sid, hubSid: hubSid ?? null, userId, expireLe: new Date(authAt + SESSION_MAX_AGE_S * 1000) },
+    data: {
+      sid,
+      hubSid: hubSid ?? null,
+      userId,
+      expireLe: new Date(authAt + SESSION_MAX_AGE_S * 1000),
+      idToken: idToken ? chiffrer(idToken, contexteIdToken(sid)) : null,
+    },
   });
   const nom = nomCookieSession();
   const jwt = await encode({
@@ -79,6 +91,13 @@ export async function ouvrirSession(reponse: NextResponse, userId: string, hubSi
   reponse.cookies.delete(LOGGED_OUT_COOKIE);
   reponse.cookies.set({ name: nom, value: jwt, httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: SESSION_MAX_AGE_S });
   return sid;
+}
+
+/** L'id_token d'une session, pour `id_token_hint`. Absent, illisible ou recopié d'une autre session : null. */
+export async function indiceDeconnexion(sid: unknown): Promise<string | null> {
+  if (typeof sid !== "string" || !UUID.test(sid)) return null;
+  const l = await prisma.sessionHub.findUnique({ where: { sid }, select: { idToken: true } });
+  return l?.idToken ? dechiffrer(l.idToken, contexteIdToken(sid)) : null;
 }
 
 /** Révoque une session de l'app (déconnexion locale). */

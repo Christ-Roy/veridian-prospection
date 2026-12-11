@@ -310,6 +310,8 @@ model SessionHub {
   creeLe     DateTime  @default(now()) @map("cree_le") @db.Timestamptz
   expireLe   DateTime  @map("expire_le") @db.Timestamptz
   revoqueeLe DateTime? @map("revoquee_le") @db.Timestamptz
+  /// id_token du Hub, chiffré et lié à la session : `id_token_hint` de la fin de session (déconnexion sans écran).
+  idToken    String?   @map("id_token")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

@@ -101,12 +101,15 @@ export async function echangerCode(urlRetour: URL, t: { state: string; nonce: st
   };
 }
 
-/** Fin de session au Hub (RP-initiated) : le Hub prévient les autres apps par back-channel, puis revient sur /login. */
-export async function urlDeconnexionHub(): Promise<string> {
+/**
+ * Fin de session au Hub (RP-initiated) : le Hub prévient les autres apps par back-channel, puis revient sur /login.
+ * Avec `id_token_hint`, le Hub conclut sans écran ; sans lui, il demande confirmation (une déconnexion forcée par un tiers).
+ */
+export async function urlDeconnexionHub(idTokenHint?: string | null): Promise<string> {
   const config = await configurationOidc();
-  return client
-    .buildEndSessionUrl(config, { post_logout_redirect_uri: `${urlApp()}/login`, client_id: exiger("OIDC_CLIENT_ID") })
-    .toString();
+  const params: Record<string, string> = { post_logout_redirect_uri: `${urlApp()}/login`, client_id: exiger("OIDC_CLIENT_ID") };
+  if (idTokenHint) params.id_token_hint = idTokenHint;
+  return client.buildEndSessionUrl(config, params).toString();
 }
 
 export async function parametresLogout() {

@@ -12,7 +12,9 @@ const m = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({ prisma: m }));
 
 import { applyActiveUser, invalidateActiveUser } from "@/lib/auth/active-user";
-import { invaliderRevocation, revoquerPourLogout, sessionVivante, trouverCompte } from "@/lib/auth/session-hub";
+import { NextResponse } from "next/server";
+
+import { indiceDeconnexion, invaliderRevocation, ouvrirSession, revoquerPourLogout, sessionVivante, trouverCompte } from "@/lib/auth/session-hub";
 
 const SID = "11111111-1111-4111-8111-111111111111";
 const SUB = "22222222-2222-4222-8222-222222222222";
@@ -90,5 +92,27 @@ describe("compte retrouvé, jamais créé", () => {
     m.workspaceMember.findMany.mockResolvedValue([]);
     m.tenant.findFirst.mockResolvedValue(null);
     expect(await trouverCompte(c)).toEqual({ ok: false, motif: "sans_espace" });
+  });
+});
+
+describe("id_token gardé pour la fin de session sans écran (id_token_hint)", () => {
+  test("stocké chiffré, relu pour SA session seulement, jamais dans le cookie", async () => {
+    vi.stubEnv("AUTH_SECRET", "secret-de-session-epreuve-0123456789");
+    const ID = "eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ4In0.signature-du-hub";
+    m.user.findFirst.mockResolvedValue({ id: "u1", email: "a@x.fr", name: null, image: null });
+    m.sessionHub.create.mockResolvedValue({});
+    const r = NextResponse.redirect("https://prospection.app.veridian.site/");
+    const sid = await ouvrirSession(r, "u1", "hub-sid", ID);
+    const stocke = m.sessionHub.create.mock.calls[0][0].data.idToken as string;
+    expect(stocke).toBeTruthy();
+    expect(stocke).not.toContain(ID);
+    expect(r.headers.get("set-cookie") ?? "").not.toContain(ID);
+    m.sessionHub.findUnique.mockResolvedValue({ idToken: stocke });
+    expect(await indiceDeconnexion(sid)).toBe(ID);
+    expect(await indiceDeconnexion(SID)).toBeNull(); // recopié sur une autre session : illisible
+    m.sessionHub.findUnique.mockResolvedValue({ idToken: null });
+    expect(await indiceDeconnexion(sid)).toBeNull();
+    expect(await indiceDeconnexion("pas-un-uuid")).toBeNull();
+    vi.unstubAllEnvs();
   });
 });
