@@ -11,6 +11,8 @@ fi
 
 # 2. Typecheck (tests compris), lint, tests unitaires. Les intégrations (Postgres) restent à la CI.
 #    Sur le bastion, lourd-si-bastion les envoie sur rise ou node02 (nice 19) : le bastion saturait (parente, 26/11).
+#    node_modules gardé en cache sur le nœud : le client Prisma se régénère toujours, sinon un champ neuf du schéma
+#    fait échouer tsc à tort (11/12, colonne sessions_hub.id_token).
 #    Ailleurs, ils tournent sur place. Un échec réel est ramené à 1 (tsc sort en 2) : seul lourd-si-bastion dit 2,
 #    pour « NON ABOUTI ». Dans ce cas le crochet ne laisse PAS passer : il relance les mêmes étapes ici, en nice 19.
 #    Husky lance ce fichier en `sh -e` : chaque code se capture par `|| rc=$?`, sinon le repli ne serait jamais atteint.
@@ -18,6 +20,7 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 # Le scan des mots de passe littéraux (VER-237, arbre entier) part avec les tests : 13 s mesurés sur le bastion saturé, le 27/11.
 ETAPES='python3 scripts/ci/check-mots-de-passe.py \
   && { [ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error >/dev/null; } \
+  && npx prisma generate >/dev/null \
   && npx tsc --noEmit \
   && npx eslint src __tests__ e2e/integration --quiet \
   && npx vitest run --exclude "e2e/integration/**" --reporter=dot \
