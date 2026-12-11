@@ -139,9 +139,8 @@ export async function GET(request: NextRequest) {
         ...(tenant.plan ? { plan: tenant.plan } : {}),
         trial_status: hubTrialStatus(tenant.metadata),
         status: "active",
-        // Prospection supporte l'autologin via /api/auth/token (cf
-        // src/app/api/tenants/provision/route.ts génération prospection_login_token).
-        magic_link_capable: true,
+        // Plus de lien de connexion depuis l'OIDC (VER-275) : l'app s'ouvre à son adresse.
+        magic_link_capable: false,
         fallback_url: "https://prospection.app.veridian.site/login",
       };
     })

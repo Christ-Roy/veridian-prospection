@@ -17,7 +17,6 @@ vi.mock("@/lib/hub/ouvrir-espace", () => {
   }
   return { RefusOuverture, ouvrirEspace: m.ouvrir };
 });
-vi.mock("@/lib/auth/jeton-connexion", () => ({ emettreJetonConnexion: async () => ({ jeton: "jeton-unique" }) }));
 
 import { POST } from "@/app/api/tenants/provision/route";
 import { RefusOuverture } from "@/lib/hub/ouvrir-espace";
@@ -74,7 +73,7 @@ describe("corps", () => {
 
 describe("réponse : ce qui a été fait, rien d'autre", () => {
   test("ouvert ; rejoué : created faux, clé dite non tirée", async () => {
-    expect(await poster({ email: "a@b.fr", user_id: hubNeuf() })).toMatchObject({ s: 200, j: { created: true, tenant_id: "t", plan: "freemium", api_key: "cle-tiree", api_key_minted: true, login_url: expect.stringContaining("t=jeton-unique") } });
+    expect(await poster({ email: "a@b.fr", user_id: hubNeuf() })).toMatchObject({ s: 200, j: { created: true, tenant_id: "t", plan: "freemium", api_key: "cle-tiree", api_key_minted: true, login_url: expect.not.stringContaining("token") } });
     m.ouvrir.mockResolvedValue({ ...(await m.ouvrir()), apiKey: null, cree: { compte: false, espace: false, atelier: false, membre: false, lien: false } });
     expect((await poster({ email: "a@b.fr", user_id: hubNeuf() })).j).toMatchObject({ created: false, api_key_minted: false });
   });

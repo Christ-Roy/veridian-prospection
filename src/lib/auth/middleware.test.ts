@@ -10,7 +10,7 @@
  *     /api/status, /api/errors) → next() sans toucher à edgeAuth
  *   - Sans session :
  *       * /api/* → next() (les route handlers retourneront 401 via requireAuth)
- *       * pages → rebond Hub une fois (§6bis.8.0), sinon /login?redirect=<path>
+ *       * pages → OIDC du Hub, prompt=none, une fois (VER-275), sinon /login?redirect=<path>
  *   - Avec session → next()
  *
  * Run: npx vitest run src/lib/auth/middleware.test.ts
@@ -60,6 +60,8 @@ const NAV = { "sec-fetch-dest": "document", "sec-fetch-mode": "navigate" };
 
 beforeEach(() => {
   mockEdgeAuth.mockReset();
+  process.env.OIDC_CLIENT_ID = "prospection";
+  process.env.OIDC_CLIENT_SECRET = "s".repeat(32);
 });
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -204,12 +206,12 @@ describe("prefix matching — éviter les fausses inclusions", () => {
 describe("rebond automatique sans session", () => {
   beforeEach(() => mockEdgeAuth.mockResolvedValue(null));
 
-  it("navigation complète : part au Hub avec la page demandée et auto=1, cookie posé", async () => {
+  it("navigation complète : prompt=none avec la page demandée, cookie posé", async () => {
     const res = await updateSession(makeReq("/pipeline?x=1", { headers: NAV, cookie: "" }));
     const loc = new URL(res.headers.get("location")!);
-    expect(loc.pathname).toBe("/api/auth/bounce/prepare");
-    expect(loc.searchParams.get("auto")).toBe("1");
-    expect(loc.searchParams.get("next")).toMatch(/\/pipeline\?x=1$/);
+    expect(loc.pathname).toBe("/api/oidc/login");
+    expect(loc.searchParams.get("silencieux")).toBe("1");
+    expect(loc.searchParams.get("retour")).toBe("/pipeline?x=1");
     const set = res.headers.get("set-cookie") ?? "";
     expect(set).toMatch(/veridian-auto-bounce=1/);
     expect(set).toMatch(/Max-Age=300/);
@@ -262,21 +264,12 @@ describe("/login, porte locale fermée (production)", () => {
     delete process.env.LOCAL_AUTH_ENABLED;
   });
 
-  it("navigation sans session : part au Hub vers la page demandée", async () => {
+  it("navigation sans session : prompt=none vers la page demandée", async () => {
     mockEdgeAuth.mockResolvedValue(null);
     const res = await updateSession(makeReq("/login?redirect=%2Fpipeline", { headers: NAV, cookie: "" }));
     const loc = new URL(res.headers.get("location")!);
-    expect(loc.pathname).toBe("/api/auth/bounce/prepare");
-    expect(loc.searchParams.get("next")).toMatch(/\/pipeline$/);
-  });
-
-  it("redirect vers un autre site ignoré", async () => {
-    mockEdgeAuth.mockResolvedValue(null);
-    const res = await updateSession(
-      makeReq("/login?redirect=https%3A%2F%2Fevil.example%2Fx", { headers: NAV, cookie: "" }),
-    );
-    const next = new URL(res.headers.get("location")!).searchParams.get("next")!;
-    expect(next).not.toContain("evil.example");
+    expect(loc.pathname).toBe("/api/oidc/login");
+    expect(loc.searchParams.get("retour")).toBe("/pipeline");
   });
 
   it.each([
@@ -342,9 +335,13 @@ describe("OIDC actif : connexion silencieuse par /api/oidc/login", () => {
     }
   });
 
-  it("secret trop court : OIDC inactif, ancien rebond", async () => {
-    process.env.OIDC_CLIENT_SECRET = "court";
-    const res = await updateSession(makeReq("/pipeline", { headers: NAV, cookie: "" }));
-    expect(new URL(res.headers.get("location")!).pathname).toBe("/api/auth/bounce/prepare");
+  it("client OIDC absent ou secret trop court : jamais l'ancien rebond, la page de connexion le dit", async () => {
+    for (const secret of ["court", ""]) {
+      process.env.OIDC_CLIENT_SECRET = secret;
+      const loc = new URL((await updateSession(makeReq("/pipeline", { headers: NAV, cookie: "" }))).headers.get("location")!);
+      expect(`${loc.pathname}${loc.search}`).toBe("/login?error=oidc_inactif");
+      // La page d'erreur ne relance rien : pas de boucle.
+      expect((await updateSession(makeReq("/login?error=oidc_inactif", { headers: NAV, cookie: "" }))).headers.get("location")).toBeNull();
+    }
   });
 });

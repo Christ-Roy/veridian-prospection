@@ -14,7 +14,6 @@ vi.mock("@/lib/hub/apiKey", async (o) => {
   return { ...vrai, hashApiKey: (k: string) => { if (panne.cle) throw new Error("panne simulée"); return vrai.hashApiKey(k); } };
 });
 
-import { GET as ouvrirSession } from "@/app/api/auth/token/route";
 import { POST } from "@/app/api/tenants/provision/route";
 import { GET as parEmail } from "@/app/api/users/by-email/route";
 import { planLocal } from "@/lib/hub/ouvrir-espace";
@@ -59,8 +58,9 @@ test("neuf : tout d'un coup, rendu tel que la base le montre, et le Hub le relit
   expect(await prisma.tenant.findUniqueOrThrow({ where: { id: r.j.tenant_id as string } })).toMatchObject({ plan: "pro", hubTenantId: org, status: "active" });
   const q = await parEmail(new NextRequest(`https://x/api/users/by-email?email=${encodeURIComponent(email)}`, { headers: signe("") }));
   expect(await q.json()).toMatchObject({ found: true, workspaces: [expect.objectContaining({ hub_tenant_id: org, plan: "pro" })] });
-  const s = await ouvrirSession(new NextRequest(r.j.login_url as string));
-  expect(s.headers.getSetCookie().join()).toContain("session-token=");
+  // Plus de jeton depuis l'OIDC (VER-275) : l'adresse de l'app, qui ouvre la session par prompt=none.
+  expect(r.j.login_url).toMatch(/\/$/);
+  expect(r.j.login_url).not.toContain("token");
 });
 test("rejoué : rien de plus, rien de changé, ni le plan ni le rôle ni le nom", async () => {
   const a = await ouvrir();

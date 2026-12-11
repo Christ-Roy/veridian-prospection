@@ -164,7 +164,7 @@ test("l'ancien jeton en clair du tenant, même sans date, n'ouvre plus de sessio
   const brut = `ancien-${randomUUID()}`;
   await prisma.tenant.update({ where: { id: T }, data: { prospectionLoginToken: brut, prospectionLoginTokenCreatedAt: null, prospectionLoginTokenUsedAt: null } });
   const r = await jeton(new NextRequest(`https://x/api/auth/token?t=${brut}`));
-  expect(r.headers.get("location")).toContain("error=invalid_token");
+  expect(r.headers.get("location")).toContain("error=rebond_coupe");
   expect(r.headers.get("set-cookie") ?? "").not.toMatch(/session-token/);
 });
 

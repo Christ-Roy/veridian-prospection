@@ -14,7 +14,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { emettreJetonConnexion } from "@/lib/auth/jeton-connexion";
 import { requireHubHmac } from "@/lib/hub/auth";
 import { refusIdentite, resolveOrCreateUserFromHub } from "@/lib/hub/identity";
 import { logAudit } from "@/lib/audit";
@@ -174,11 +173,9 @@ export async function POST(
     },
   });
 
-  // Lien de connexion du MEMBRE (jeton lié à son userId) : jamais le jeton du tenant, qui ouvrait la session du
-  // propriétaire (audit 11/07, C1).
-  const { jeton: loginToken, expire } = await emettreJetonConnexion(localUserId, TOKEN_TTL_MS);
-  const loginUrl = `${appUrl()}/api/auth/token?t=${loginToken}`;
-  const expiresAt = expire.toISOString();
+  // Aucun jeton depuis l'OIDC (VER-275) : l'adresse de l'app, qui ouvre la session du membre par prompt=none.
+  const loginUrl = `${appUrl()}/`;
+  const expiresAt = new Date(Date.now() + TOKEN_TTL_MS).toISOString();
 
   // Log structuré sans body sensible (pas hub_user_email en clair).
   console.log(

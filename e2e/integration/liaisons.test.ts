@@ -33,8 +33,9 @@ vi.mock("@/atlas/source", async (o) => {
   };
 });
 
-import { GET as ouvrirSession } from "@/app/api/auth/token/route";
-import { POST as emettreLien } from "@/app/api/sso/issue-magic-link/route";
+import { ouvrirSession } from "@/lib/auth/session-hub";
+import { attacherASession, lireDelegations } from "@/lib/liaisons/poignee";
+import { NextResponse } from "next/server";
 import type { UserContext } from "@/lib/auth/user-context";
 import { sessionId } from "@/lib/liaisons/session";
 import { poigneeDe } from "@/lib/liaisons/poignee";
@@ -203,18 +204,19 @@ afterAll(async () => {
 
 // ---------------------------------------------------------------- le parcours
 
-/** Le rebond : le Hub émet un lien avec une poignée, le navigateur l'ouvre, on rend le cookie. */
+/**
+ * L'entrée OIDC (VER-275), telle que /auth/callback la fait après l'échange du code : session ouverte, puis poignées rendues
+ * par le Hub (même format que l'ancien rebond) attachées à cette session. Rend le cookie.
+ */
 async function rebond(nom: string, plus: Record<string, unknown> = {}, autres: unknown[] = []): Promise<{ cookie: string; poignee: string }> {
   const x = T[nom];
   const poignee = randomBytes(32).toString("base64url");
   hub.poignees.set(poignee, { user: x.hubUser, tenant: x.hub });
-  const corps = JSON.stringify({ hub_user_id: x.hubUser, email: x.email, email_proven: true, delegations: [{ hub_tenant_id: x.hub, grant: poignee, expire_le: new Date(Date.now() + 3600_000).toISOString(), ...plus }, ...autres] });
-  const ts = Date.now();
-  const r = await emettreLien(new NextRequest("http://localhost:3000/api/sso/issue-magic-link", { method: "POST", body: corps, headers: { "content-type": "application/json", "x-veridian-timestamp": String(ts), "x-veridian-hub-signature": createHmac("sha256", SECRET).update(`${ts}.${corps}`).digest("hex") } }));
-  expect(r.status).toBe(200);
-  const lien = ((await r.json()) as { magic_link_url: string }).magic_link_url;
-  const s = await ouvrirSession(new NextRequest(`http://localhost:3000/api/auth/token${new URL(lien).search}`));
-  const c = s.cookies.getAll().find((k) => k.name.endsWith("session-token"));
+  const delegations = [{ hub_tenant_id: x.hub, grant: poignee, expire_le: new Date(Date.now() + 3600_000).toISOString(), ...plus }, ...autres];
+  const r = NextResponse.redirect("http://localhost:3000/");
+  const s = await ouvrirSession(r, x.u, `hub-${randomUUID()}`);
+  await attacherASession(lireDelegations(delegations), s, x.u);
+  const c = r.cookies.getAll().find((k) => k.name.endsWith("session-token"));
   expect(c?.value).toBeTruthy();
   return { cookie: `${c!.name}=${c!.value}`, poignee };
 }
@@ -228,14 +230,13 @@ const segment = async (nom = "paye") => (await seg.creerSegment(T[nom].t, { nom:
 const lignesTracees = async (nom = "paye") => (await prisma.atlasExport.findMany({ where: { tenantId: T[nom].t, canal: "liaison" } })).reduce((s, l) => s + l.lignes, 0);
 
 describe("poignée et session", () => {
-  test("la poignée passe du lien à la session, chiffrée, et le lien n'en garde rien", async () => {
+  test("la poignée va à la session, chiffrée, jamais au cookie", async () => {
     const { cookie, poignee } = await rebond("paye");
     const s = await sid(cookie);
     const l = await prisma.sessionDelegation.findFirstOrThrow({ where: { sessionId: s! } });
     expect(l.poignee).not.toContain(poignee);
     expect(cookie).not.toContain(poignee);
     expect(await poigneeDe(s, T.paye.u, T.paye.hub)).toBe(poignee);
-    expect(await prisma.ssoLoginToken.findMany({ where: { userId: T.paye.u, delegation: { not: null } } })).toEqual([]);
   });
   test("une autre session, un autre utilisateur, un autre espace, une poignée expirée : rien", async () => {
     const { cookie } = await rebond("paye");

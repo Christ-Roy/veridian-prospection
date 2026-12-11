@@ -207,7 +207,7 @@ describe("GET /api/users/by-email — Hub Discovery", () => {
       plan: "pro",
       trial_status: null,
       status: "active",
-      magic_link_capable: true,
+      magic_link_capable: false,
       fallback_url: "https://prospection.app.veridian.site/login",
     });
     expect(body.workspaces[1].role).toBe("member");

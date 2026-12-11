@@ -31,19 +31,13 @@ function siteOrigin(request: NextRequest): string {
 }
 
 /**
- * Connexion silencieuse : OIDC du Hub avec `prompt=none` (VER-275) dès que le client est inscrit, sinon l'ancien rebond.
- * `next` est l'URL absolue demandée, sur l'origine de l'app.
+ * Connexion silencieuse : OIDC du Hub avec `prompt=none` (VER-275). Le rebond HMAC est coupé : sans client OIDC inscrit,
+ * la page de connexion le dit. `next` est l'URL absolue demandée, sur l'origine de l'app.
  */
 function bounceToHub(next: string, origin: string): NextResponse {
-  const hub = process.env.NEXT_PUBLIC_HUB_URL || "https://app.veridian.site";
-  const chemin = (() => {
-    const u = new URL(next);
-    return `${u.pathname}${u.search}`;
-  })();
+  const u = new URL(next);
   const response = NextResponse.redirect(
-    oidcActif()
-      ? new URL(urlConnexion(chemin, true), origin).toString()
-      : `${hub}/api/auth/bounce/prepare?next=${encodeURIComponent(next)}&auto=1`,
+    oidcActif() ? new URL(urlConnexion(`${u.pathname}${u.search}`, true), origin).toString() : new URL("/login?error=oidc_inactif", origin).toString(),
   );
   response.cookies.set({
     name: AUTO_BOUNCE_COOKIE,

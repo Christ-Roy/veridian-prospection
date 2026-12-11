@@ -135,23 +135,11 @@ test("une adresse liée à une autre identité du Hub, ou un compte supprimé, n
   expect((await pousser({ version: 2010, membres: [{ ...m, hub_user_id: randomUUID(), email: U.neuf.email }] }))[1]).toMatchObject({ applied: true, refuses: 1 });
   expect(await prisma.workspaceMember.count({ where: { workspaceId: W.etranger, role: "admin", userId: { not: U.etranger.id } } })).toBe(0);
 });
-test("le rebond pose l'organisation active du Hub si l'on en est membre, sinon on entre comme avant", async () => {
+test("le rebond est coupé (VER-275) : même signé, aucun lien n'est émis, aucun jeton n'ouvre de session", async () => {
   vi.stubEnv("HUB_API_SECRET", SECRET); vi.stubEnv("AUTH_SECRET", "session-".repeat(6)); vi.stubEnv("APP_URL", "http://localhost:3000");
-  const arriver = async (hub_tenant_id?: string) => {
-    const c = JSON.stringify({ hub_user_id: HN, email: U.neuf.email, email_proven: true, ...(hub_tenant_id ? { hub_tenant_id } : {}) });
-    const r = await emettre(new NextRequest("http://localhost:3000/api/sso/issue-magic-link", { method: "POST", body: c, headers: signe(c) }));
-    const s2 = await ouvrir(new NextRequest(`http://localhost:3000/api/auth/token${new URL((await r.json()).magic_link_url).search}`));
-    return [s2.cookies.getAll().some((k) => k.name.endsWith("session-token")), s2.cookies.get("veridian-espace")?.value];
-  };
-  expect(await arriver(HT)).toEqual([true, T.etranger]);
-  const autre = randomUUID();
-  await prisma.tenant.update({ where: { id: T.patron }, data: { hubTenantId: autre } });
-  expect(await arriver(autre)).toEqual([true, undefined]);
-  expect(await arriver(randomUUID())).toEqual([true, undefined]);
-  expect(await arriver()).toEqual([true, undefined]);
-  // Lien bricolé : l'espace d'un autre n'est pas posé.
-  const c = JSON.stringify({ hub_user_id: HN, email: U.neuf.email, email_proven: true });
+  const c = JSON.stringify({ hub_user_id: HN, email: U.neuf.email, email_proven: true, hub_tenant_id: HT });
   const r = await emettre(new NextRequest("http://localhost:3000/api/sso/issue-magic-link", { method: "POST", body: c, headers: signe(c) }));
-  const u = new URL((await r.json()).magic_link_url); u.searchParams.set("espace", T.patron);
-  expect((await ouvrir(new NextRequest(`http://localhost:3000/api/auth/token${u.search}`))).cookies.get("veridian-espace")).toBeUndefined();
+  expect([r.status, (await r.json()).error]).toEqual([410, "rebond_coupe"]);
+  const s2 = await ouvrir(new NextRequest(`http://localhost:3000/api/auth/token?t=${"a".repeat(64)}&espace=${T.etranger}`));
+  expect(s2.cookies.getAll().some((k) => k.name.endsWith("session-token") || k.name === "veridian-espace")).toBe(false);
 });

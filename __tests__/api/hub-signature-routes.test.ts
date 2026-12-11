@@ -65,7 +65,7 @@ beforeEach(() => {
 
 test("le relevé trouve les routes du contrat", () => {
   expect(routes.length).toBeGreaterThanOrEqual(20);
-  for (const r of ["sso/issue-magic-link/route.ts", "tenants/provision/route.ts", "tenants/link-hub/route.ts", "users/by-email/route.ts", "tenants/[id]/purge/route.ts"]) expect(routes).toContain(r);
+  for (const r of ["tenants/provision/route.ts", "tenants/link-hub/route.ts", "users/by-email/route.ts", "tenants/[id]/purge/route.ts"]) expect(routes).toContain(r);
 });
 
 describe.each(routes)("%s", (route) => {

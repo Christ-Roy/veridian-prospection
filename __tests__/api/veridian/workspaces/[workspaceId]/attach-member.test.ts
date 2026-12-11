@@ -248,17 +248,14 @@ describe("POST /api/veridian/workspaces/[workspaceId]/attach-member", () => {
     expect(body.member_id).toBe(LOCAL_USER_ID);
     expect(body.workspace_id).toBe(WORKSPACE_ID);
     expect(body.role).toBe("member");
-    expect(body.login_url).toMatch(
-      /^https:\/\/prospection\.app\.test\.local\/api\/auth\/token\?t=[a-f0-9]{64}$/,
-    );
+    // Plus aucun jeton depuis l'OIDC (VER-275) : l'adresse de l'app, qui ouvre la session par prompt=none.
+    expect(body.login_url).toBe("https://prospection.app.test.local/");
 
     expect(mocks.memberCreate).toHaveBeenCalledOnce();
     expect(mocks.memberUpdate).not.toHaveBeenCalled();
     // C1 (audit 11/07) : le lien est celui du MEMBRE, jamais un jeton posé sur le tenant (qui ouvrait la session du propriétaire).
     expect(mocks.tenantUpdate).not.toHaveBeenCalled();
-    expect(mocks.ssoCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: LOCAL_USER_ID, tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/) }) });
-    const jeton = body.login_url.split("t=")[1];
-    expect(JSON.stringify(mocks.ssoCreate.mock.calls)).not.toContain(jeton); // stocké haché, jamais en clair
+    expect(mocks.ssoCreate).not.toHaveBeenCalled();
     expect(mocks.logAudit).toHaveBeenCalledWith(
       expect.objectContaining({
         actorType: "hub",

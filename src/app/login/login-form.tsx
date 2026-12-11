@@ -16,12 +16,11 @@ const MESSAGES: Record<string, string> = {
   hub_indisponible: "Le service de connexion Veridian ne répond pas. Réessayez dans un instant.",
   conflit: "Cette adresse est déjà reliée à un autre compte Veridian. Contactez-nous.",
   sub_invalide: "Ce compte Veridian ne peut pas ouvrir Atlas. Contactez-nous.",
-  token_used: "Ce lien de connexion a déjà servi.",
-  token_expired: "Ce lien de connexion a expiré.",
-  invalid_token: "Ce lien de connexion n'est pas valable.",
+  rebond_coupe: "Ce lien de connexion n'est plus utilisé. Cliquez sur Se connecter.",
+  oidc_inactif: "La connexion Veridian n'est pas encore configurée sur ce serveur.",
 };
 
-function LoginForm({ oidc }: { oidc: boolean }) {
+function LoginForm() {
   const hubUrl = process.env.NEXT_PUBLIC_HUB_URL || "https://app.veridian.site";
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -30,9 +29,7 @@ function LoginForm({ oidc }: { oidc: boolean }) {
 
   function seConnecter() {
     const path = safeReturnPath(searchParams.get("redirect"), window.location.origin) ?? "/";
-    window.location.href = oidc
-      ? `/api/oidc/login?retour=${encodeURIComponent(path)}`
-      : `${hubUrl}/api/auth/bounce/prepare?next=${encodeURIComponent(`${window.location.origin}${path}`)}`;
+    window.location.href = `/api/oidc/login?retour=${encodeURIComponent(path)}`;
   }
 
   return (
@@ -91,11 +88,11 @@ function LoginForm({ oidc }: { oidc: boolean }) {
   );
 }
 
-export function LoginScreen({ oidc }: { oidc: boolean }) {
+export function LoginScreen() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50">
       <Suspense fallback={<div className="text-sm text-gray-500">Chargement...</div>}>
-        <LoginForm oidc={oidc} />
+        <LoginForm />
       </Suspense>
     </div>
   );
