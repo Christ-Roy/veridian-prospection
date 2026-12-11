@@ -53,7 +53,7 @@ jobs:
         with:
           cle: ${{ secrets.SHARED_DEPLOY_KEY }}
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -100,7 +100,7 @@ jobs:
       - uses: ./.github/actions/sous-module-shared
         with:
           cle: ${{ secrets.SHARED_DEPLOY_KEY }}
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -129,7 +129,7 @@ jobs:
       - uses: ./.github/actions/sous-module-shared
         with:
           cle: ${{ secrets.SHARED_DEPLOY_KEY }}
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
