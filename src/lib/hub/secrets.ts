@@ -1,7 +1,7 @@
 /**
  * Secret partagé avec le Hub, renouvelable sans coupure (VER-251).
  *
- * - Courant : `HUB_API_SECRET`, sinon `TENANT_API_SECRET`. Seul à signer les appels sortants.
+ * - Courant : `HUB_API_SECRET` (coffre : `PROSPECTION_HUB_API_SECRET`), seul nom lu depuis le 11/12. Seul à signer les appels sortants.
  * - Second, facultatif : `HUB_API_SECRET_SECOND`, accepté en vérification seulement. Absent, vide ou de moins de
  *   32 caractères : il ne valide rien.
  *
@@ -27,7 +27,7 @@ export const SECOND_MIN = 32;
 type Env = Record<string, string | undefined>;
 
 export function secretCourant(env: Env = process.env): string | undefined {
-  return env.HUB_API_SECRET || env.TENANT_API_SECRET || undefined;
+  return env.HUB_API_SECRET || undefined;
 }
 
 export function secretSecond(env: Env = process.env): string | undefined {

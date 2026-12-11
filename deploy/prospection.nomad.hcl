@@ -222,7 +222,8 @@ CLICKHOUSE_USER=prospection_ro
 
 {{ with nomadVar "nomad/jobs/prospection" }}
 AUTH_SECRET={{ .AUTH_SECRET }}
-TENANT_API_SECRET={{ .TENANT_API_SECRET }}
+# Secret partagé avec le Hub : même nom que le coffre (PROSPECTION_HUB_API_SECRET), renouvelé par le Hub le 11/12.
+HUB_API_SECRET={{ .HUB_API_SECRET }}
 # Second secret du Hub, facultatif (VER-251) : accepté en vérification seulement, absent = rien.
 {{ with .HUB_API_SECRET_SECOND }}HUB_API_SECRET_SECOND={{ . }}{{ end }}
 HUB_WEBHOOK_TOKEN={{ .HUB_WEBHOOK_TOKEN }}

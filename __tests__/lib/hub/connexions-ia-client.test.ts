@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { connexionsIaHub, viderCacheConnexionsIa } from "@/lib/hub/connexions-ia-client";
 
-const ENV = { TENANT_API_SECRET: "s3cret", NEXT_PUBLIC_HUB_URL: "https://hub.test/" } as unknown as NodeJS.ProcessEnv;
+const ENV = { HUB_API_SECRET: "s3cret", NEXT_PUBLIC_HUB_URL: "https://hub.test/" } as unknown as NodeJS.ProcessEnv;
 const T = 1_800_000_000_000;
 
 beforeEach(() => viderCacheConnexionsIa());

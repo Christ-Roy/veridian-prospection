@@ -14,7 +14,7 @@ import { demanderJeton } from "@/lib/liaisons/hub";
 
 const COURANT = "courant-".repeat(6), SECOND = "second-".repeat(6), TIERS = "tiers-".repeat(8);
 const signer = (secret: string, ts: number, corps = "{}") => createHmac("sha256", secret).update(`${ts}.${corps}`).digest("hex");
-const env = (o: Record<string, string | undefined> = {}) => ({ TENANT_API_SECRET: COURANT, ...o });
+const env = (o: Record<string, string | undefined> = {}) => ({ HUB_API_SECRET: COURANT, ...o });
 const juger = (secret: string, e: Record<string, string | undefined>, ts = Date.now()) => verifierSignature(ts, "{}", signer(secret, ts), e);
 
 describe("vérification", () => {
@@ -34,19 +34,20 @@ describe("vérification", () => {
     expect(juger(COURANT, e)).toEqual({ ok: true, cle: "courant", version: "v1" });
   });
   test("sans courant, rien ne passe, même signé par le second ou par le vide", () => {
-    for (const e of [{ HUB_API_SECRET_SECOND: SECOND }, { TENANT_API_SECRET: "", HUB_API_SECRET: "", HUB_API_SECRET_SECOND: SECOND }]) {
+    for (const e of [{ HUB_API_SECRET_SECOND: SECOND }, { HUB_API_SECRET: "", HUB_API_SECRET_SECOND: SECOND }]) {
       expect(secretCourant(e)).toBeUndefined();
       for (const s of ["", SECOND]) expect(juger(s, e)).toEqual({ ok: false, reason: "missing_secret" });
     }
   });
   test("bascule : l'ancien devient second, puis disparaît", () => {
-    const apres = { TENANT_API_SECRET: SECOND, HUB_API_SECRET_SECOND: COURANT };
+    const apres = { HUB_API_SECRET: SECOND, HUB_API_SECRET_SECOND: COURANT };
     expect(juger(SECOND, apres)).toMatchObject({ cle: "courant" });
     expect(juger(COURANT, apres)).toMatchObject({ cle: "second" });
-    expect(juger(COURANT, { TENANT_API_SECRET: SECOND })).toMatchObject({ ok: false });
+    expect(juger(COURANT, { HUB_API_SECRET: SECOND })).toMatchObject({ ok: false });
   });
-  test("HUB_API_SECRET prime sur TENANT_API_SECRET, qui ne valide plus rien", () => {
+  test("l'ancien nom TENANT_API_SECRET ne valide plus rien (11/12 : un seul nom, celui du coffre)", () => {
     expect(juger(COURANT, { HUB_API_SECRET: SECOND, TENANT_API_SECRET: COURANT })).toMatchObject({ ok: false });
+    expect(juger(COURANT, { TENANT_API_SECRET: COURANT })).toEqual({ ok: false, reason: "missing_secret" });
   });
   test("corps modifié, horodatage périmé ou illisible, signature mal formée : refus, par l'un comme par l'autre secret", () => {
     const e = env({ HUB_API_SECRET_SECOND: SECOND });
@@ -92,8 +93,7 @@ describe("appel du Hub", () => {
   beforeEach(() => {
     traces.length = 0;
     for (const k of ["log", "warn"] as const) vi.spyOn(console, k).mockImplementation((...x) => void traces.push(x.join(" ")));
-    vi.stubEnv("TENANT_API_SECRET", COURANT);
-    vi.stubEnv("HUB_API_SECRET", "");
+    vi.stubEnv("HUB_API_SECRET", COURANT);
     vi.stubEnv("HUB_API_SECRET_SECOND", SECOND);
   });
   afterEach(() => {
