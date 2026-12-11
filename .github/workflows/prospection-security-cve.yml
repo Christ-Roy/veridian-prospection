@@ -24,9 +24,9 @@ jobs:
       security-events: write  # pour upload SARIF dans Security tab
     steps:
       - uses: actions/checkout@v6
+      - uses: ./.github/actions/sous-module-shared
         with:
-          submodules: recursive  # shared/ submodule veridian-infra — requis par le build (@veridian/shared)
-          token: ${{ secrets.CR_PAT }}  # accès cross-repo au submodule privé
+          cle: ${{ secrets.SHARED_DEPLOY_KEY }}
 
       - uses: docker/setup-buildx-action@v3
 

@@ -1,0 +1,24 @@
+# Fusion automatique des PR Dependabot (patch et minor) quand TOUTE la CI est verte. La logique vit dans le dépôt PUBLIC
+# Christ-Roy/fusion-dependabot (ci-commun est privé, donc inaccessible à ce dépôt public). Après fusion, elle relance
+# prospection-ci.yml sur main, qui construit, déploie et vérifie le commit servi (/api/version).
+# Deux CI déclenchent : la fusion part quand la dernière des deux finit (avant, l'autre est « en cours » : PR laissée).
+# Runner : ubuntu-latest, comme toute la CI de ce dépôt PUBLIC (minutes gratuites ; un runner auto-hébergé exécuterait
+# le code des PR de forks sur nos machines). Le job ne fait que des appels `gh`, sans code de la PR.
+name: fusion-dependances
+on:
+  workflow_run:
+    workflows: ["Prospection CI/CD", "Prospection — security CVE (Trivy)"]
+    types: [completed]
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+  checks: read
+  statuses: read
+jobs:
+  fusion:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    uses: Christ-Roy/fusion-dependabot/.github/workflows/fusion-dependances.yml@main
+    with:
+      ci_workflow: prospection-ci.yml
+      runs_on: '["ubuntu-latest"]'

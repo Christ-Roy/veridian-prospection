@@ -1,0 +1,28 @@
+# Récupère le sous-module privé `shared` (Christ-Roy/veridian-infra) avec une clé de déploiement EN LECTURE SEULE
+# sur ce seul dépôt (11/12/2026). Pourquoi pas CR_PAT : les exécutions Dependabot ne reçoivent que les secrets
+# Dependabot, et y copier un jeton large l'exposerait aux scripts d'une dépendance mise à jour. La clé
+# SHARED_DEPLOY_KEY est posée dans les deux magasins (Actions et Dependabot) ; révocable par
+# `gh api -X DELETE repos/Christ-Roy/veridian-infra/keys/<id>` (titre « prospection-ci … »).
+name: sous-module-shared
+description: Initialise le sous-module shared avec la clé de déploiement en lecture seule
+inputs:
+  cle:
+    description: Clé privée SSH (secrets.SHARED_DEPLOY_KEY)
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        CLE: ${{ inputs.cle }}
+      run: |
+        set -euo pipefail
+        [ -n "$CLE" ] || { echo "::error::SHARED_DEPLOY_KEY absent (magasin Actions ou Dependabot)"; exit 1; }
+        f="$RUNNER_TEMP/cle-shared"
+        umask 077
+        printf '%s\n' "$CLE" > "$f"
+        git -c core.sshCommand="ssh -i $f -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+            -c url."git@github.com:".insteadOf="https://github.com/" \
+            submodule update --init --depth 1 shared
+        rm -f "$f"
+        test -f shared/shared/index.ts || { echo "::error::sous-module shared vide après récupération"; exit 1; }
