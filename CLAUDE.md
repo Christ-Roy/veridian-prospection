@@ -39,21 +39,21 @@ Pilotage par le MCP (OAuth par le Hub), jamais d'IA payée par l'app.
 
 Contrat : `veridian-hub/docs/CONTRAT-HUB.md`.
 
-- **Entrée** : rebond Hub. `POST /api/sso/issue-magic-link` (HMAC) émet un jeton
-  `sso_login_tokens` (haché, one-shot, 15 min, lié au user), `GET /api/auth/token` le consomme.
+- **Entrée : l'OIDC du Hub** (VER-275, `docs/OIDC.md`) : un bouton, `prompt=none`, `sessions_hub` révoquées par back-channel,
+  fin de session avec `id_token_hint` ; batterie Hub 61, 62, 66. Rebond : 410 sauf `emprunt` signé (`hub open`).
 - **HMAC §6.1, un seul vérificateur (`src/lib/hub/secrets.ts`, VER-264)** : v1 `{ts}.{body}` et v2 (`X-Veridian-Sig-Version: 2`,
   méthode, chemin, requête, empreinte du corps, usage unique en table `compteurs`), signataire `veridian-hub/lib/hmac/signature-hub.ts`.
   `VERIDIAN_HMAC_REQUIRE_V2=1` (27/11) : v1 refusée, 401. Bearer et `email:ts` coupés.
 - **`users.hub_user_id` contient `hub_app.users.supabase_user_id`**, pas le cuid `users.id`.
 - **`resolveOrCreateUserFromHub` refuse elle-même** (`ConflitIdentite` → 409) : adresse d'une autre identité Hub, ou compte sans lien
-  sans `email_proven: true`. `attach-owner` exige `hub_user_id`. Liens de connexion : 60 s (attach-member), 15 min (rebond, provision).
+  sans `email_proven: true`. `attach-owner` exige `hub_user_id`.
 - **Aucun écho vers le Hub** (27/11) : soft-delete, purge et membres, le Hub note l'issue à sa réponse ; `aucun-echo.test.ts`.
 - **Admin de plateforme** (§5.23) : `/api/hub/workspace-admins`, `admin` jamais `owner` ; rétrogradé = retiré (409 `admin_withdrawn`) sauf `reinstate`.
 - **Suspendu = fermé** (parente 26/11) : `OUVERT` (`auth/espaces.ts`) l'exclut, MCP `tenant_suspended`, cache vidé à
   l'acquittement, 403 `no_workspace` dit ; données gardées. **Membre gelé** (§5.21) : `ctx.lectureSeule`, 402, ni extraction, export, envoi.
-- **Portes locales fermées en production** : mot de passe et invitation locaux répondent non (`LOCAL_AUTH_ENABLED=1` : staging seul). Réouvrir en prod : décision de Robert.
+- **Aucune porte locale** : ni mot de passe, ni Google, ni Microsoft (fournisseur Credentials retiré). Réouvrir : décision de Robert.
 - **Sans tenant, pas d'accès** : 403 `no_workspace` (sinon tenant factice `00000000-…`). `/api/atlas/*` par session : même site et JSON, sinon 403.
-- **Pas de provider OAuth local** : Google et Microsoft passent par le Hub. **CSP à nonce imposée** (VER-265) : `src/lib/csp.ts`.
+- **CSP à nonce imposée** (VER-265) : `src/lib/csp.ts`.
 - `GET /api/users/by-email` expose `workspaces[].tenant_id`, cible de `update-plan` côté Hub.
 
 ## MCP (contrat `veridian-hub/docs/CONTRAT-MCP.md`, 09/11)
@@ -156,5 +156,4 @@ Tests et builds : `lourd <commande>`, jamais en local.
 ## Dette
 
 - `audit_log` absent en prod.
-- `prospection-ci.yml` sur `ubuntu-latest` (dépôt public).
 - `check-test-mapping.sh` ne voit rien sur un push vers `main`, et le pre-push ne le lance pas.
