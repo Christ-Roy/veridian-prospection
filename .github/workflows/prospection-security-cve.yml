@@ -32,7 +32,7 @@ jobs:
 
       - name: Build image locally (no push, scan-only)
         id: build   # référencé par l'étape SARIF : sans image construite, rien à scanner
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: false
