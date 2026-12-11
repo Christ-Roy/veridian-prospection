@@ -6,9 +6,9 @@
  */
 import { NextResponse, type NextRequest } from "next/server";
 
-export const REBOND_COUPE = { error: "rebond_coupe", hint: "Prospection entre par l'OIDC du Hub (VER-275)." } as const;
+const REBOND_COUPE = { error: "rebond_coupe", hint: "Prospection entre par l'OIDC du Hub (VER-275)." } as const;
 
-export async function POST(_request?: NextRequest) {
+export async function POST(_request: NextRequest) {
   console.warn("[sso/issue-magic-link] rebond coupé : appel refusé");
   return NextResponse.json(REBOND_COUPE, { status: 410 });
 }
