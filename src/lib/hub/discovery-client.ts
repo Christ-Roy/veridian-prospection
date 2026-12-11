@@ -15,7 +15,7 @@
  * `lib/discovery/hmac.ts` et endpoint local
  * `src/app/api/users/by-email/route.ts` ligne 56-58) :
  *
- *   `${timestamp}.` (point final, rawBody == "" pour un GET sans body)
+ *   `${timestamp}.GET./api/users/by-email?email=<encodé>` (buildCanonicalGetString du Hub)
  *
  * Header signature : `X-Veridian-Hub-Signature: <hex hmac_sha256(secret, sig)>`.
  */
@@ -62,15 +62,14 @@ export async function fetchHubDiscovery(
   if (!normalized) return null;
 
   const timestamp = Date.now();
-  // GET : pas de body. La signature porte sur `${ts}.` (string canonique
-  // cross-app — symétrique à src/app/api/users/by-email/route.ts:56-58).
+  const chemin = `/api/users/by-email?email=${encodeURIComponent(normalized)}`;
+  // Chaîne signée attendue par le Hub (`buildCanonicalGetString`, veridian-hub/lib/discovery/hmac.ts) :
+  // `{ts}.GET.{chemin}?{requête triée, encodée}`. L'ancien `{ts}.` prenait 401 à chaque appel (mesuré en prod le 11/12).
   const signature = createHmac("sha256", secret)
-    .update(`${timestamp}.`)
+    .update(`${timestamp}.GET.${chemin}`)
     .digest("hex");
 
-  const fullUrl = `${url.replace(/\/$/, "")}/api/users/by-email?email=${encodeURIComponent(
-    normalized,
-  )}`;
+  const fullUrl = `${url.replace(/\/$/, "")}${chemin}`;
 
   const controller = new AbortController();
   const timer = setTimeout(

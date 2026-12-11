@@ -295,8 +295,14 @@ jobs:
 
       - name: smoke prod (bastion puis public, retry)
         run: |
-          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes \
-            "${{ secrets.NOMAD_BASTION_USER }}@${{ secrets.NOMAD_BASTION_HOST }}" "smoke prod"
+          # Le smoke du bastion se reprend aussi : un 503 passager juste après la bascule des copies avait mis le
+          # déploiement en rouge au premier essai alors que la prod répondait 200 trente secondes plus tard (11/12).
+          for i in $(seq 1 6); do
+            ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes \
+              "${{ secrets.NOMAD_BASTION_USER }}@${{ secrets.NOMAD_BASTION_HOST }}" "smoke prod" && break
+            [ "$i" = 6 ] && { echo "::error::smoke bastion en échec"; exit 1; }
+            echo "[$i/6] smoke bastion en échec, reprise dans 10 s"; sleep 10
+          done
           for i in $(seq 1 6); do
             CODE=$(curl -sS -o /dev/null -w "%{http_code}" "$PROD_URL/api/health" || echo 000)
             echo "[$i/6] /api/health -> $CODE"

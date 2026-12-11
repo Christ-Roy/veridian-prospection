@@ -47,7 +47,7 @@ describe("fetchHubDiscovery — env manquante", () => {
 });
 
 describe("fetchHubDiscovery — appel HTTP", () => {
-  it("envoie email normalisé (lowercase + trim) + signature HMAC `${ts}.`", async () => {
+  it("envoie email normalisé (lowercase + trim) + signature HMAC canonique du Hub `${ts}.GET.${chemin}`", async () => {
     let captured: { url: string; init: RequestInit } | null = null;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
       captured = { url: String(url), init: init! };
@@ -67,9 +67,11 @@ describe("fetchHubDiscovery — appel HTTP", () => {
     expect(Number.isFinite(ts)).toBe(true);
 
     const expectedSig = createHmac("sha256", "test-secret-aaaa")
-      .update(`${ts}.`)
+      .update(`${ts}.GET./api/users/by-email?email=alice%40example.com`)
       .digest("hex");
     expect(headers["x-veridian-hub-signature"]).toBe(expectedSig);
+    // L'ancien format `${ts}.` est refusé par le Hub (401 en prod, 11/12) : il ne doit pas revenir.
+    expect(headers["x-veridian-hub-signature"]).not.toBe(createHmac("sha256", "test-secret-aaaa").update(`${ts}.`).digest("hex"));
   });
 
   it("parse une réponse found=true avec workspaces", async () => {
