@@ -4,6 +4,7 @@
 // L'origine vient d'APP_URL, jamais de l'en-tête Host.
 import { NextResponse, type NextRequest } from "next/server";
 
+import { COOKIE_ESPACE, cookieEspace, entreeEspace, espacesDe, type EntreeEspace } from "@/lib/auth/espaces";
 import { ouvrirSession, trouverCompte } from "@/lib/auth/session-hub";
 import { poigneesOidc } from "@/lib/liaisons/hub";
 import { attacherASession, lireDelegations } from "@/lib/liaisons/poignee";
@@ -51,12 +52,20 @@ export async function GET(request: NextRequest) {
       }
       return versLogin(compte.motif, tx.retour);
     }
-    const r = sortie(tx.retour);
+    // Organisation où travailler (VER-252) : `veridian_orgs` croisé avec les espaces d'ici. Indisponible : on entre comme avant.
+    let entree: EntreeEspace = { action: "garder" };
+    try {
+      entree = entreeEspace(await espacesDe(compte.userId), claims.orgs?.map((o) => o.id) ?? null, request.cookies.get(COOKIE_ESPACE)?.value);
+    } catch {
+      console.warn("[oidc] organisations non lues");
+    }
+    const r = sortie(entree.action === "choisir" ? `/espaces?retour=${encodeURIComponent(tx.retour)}` : tx.retour);
+    if (entree.action === "poser") r.cookies.set(cookieEspace(entree.id));
     const sid = await ouvrirSession(r, compte.userId, claims.sid, claims.idToken || undefined);
     // Poignées des liaisons CRM et Mail (VER-246), demandées au Hub avec l'id_token frais. Indisponibles : on entre quand même.
     const d = claims.idToken ? lireDelegations(await poigneesOidc(claims.idToken)) : [];
     if (d.length) await attacherASession(d, sid, compte.userId).catch(() => console.warn("[oidc] délégations non attachées"));
-    console.log(`[oidc] session ouverte user=${compte.userId} silencieux=${tx.silencieux} delegations=${d.length}`);
+    console.log(`[oidc] session ouverte user=${compte.userId} silencieux=${tx.silencieux} delegations=${d.length} orgs=${claims.orgs?.length ?? "absent"} espace=${entree.action}`);
     return r;
   } catch (err) {
     console.error(`[oidc] échec du retour : ${(err as Error).message}`);

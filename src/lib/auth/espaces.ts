@@ -16,7 +16,7 @@ export const OUVERT = { deletedAt: null, status: { not: "suspended" as const } }
 export const cookieEspace = (id: string) =>
   ({ name: COOKIE_ESPACE, value: id, httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 365 }) as const;
 
-export type Espace = { id: string; nom: string; role: "owner" | "admin" | "member" | "viewer"; membres: number };
+export type Espace = { id: string; nom: string; role: "owner" | "admin" | "member" | "viewer"; membres: number; hubTenantId: string | null };
 
 const RANG = { owner: 4, admin: 3, member: 2, viewer: 1 } as const;
 
@@ -27,7 +27,7 @@ export async function espacesDe(userId: string): Promise<Espace[]> {
   });
   const tenants = await prisma.tenant.findMany({
     where: { ...OUVERT, OR: [{ userId }, { id: { in: fiches.map((f) => f.workspace.tenantId) } }] },
-    select: { id: true, name: true, userId: true },
+    select: { id: true, name: true, userId: true, hubTenantId: true },
     orderBy: { createdAt: "asc" },
   });
   const membres = await prisma.workspaceMember.findMany({
@@ -39,8 +39,25 @@ export async function espacesDe(userId: string): Promise<Espace[]> {
   return tenants.map((t) => {
     const roles = fiches.filter((f) => f.workspace.tenantId === t.id).map((f) => (f.role in RANG ? (f.role as Espace["role"]) : "member"));
     const role = t.userId === userId ? "owner" : roles.sort((a, b) => RANG[b] - RANG[a])[0] ?? "member";
-    return { id: t.id, nom: t.name, role, membres: new Set([...(par.get(t.id) ?? []), t.userId]).size };
+    return { id: t.id, nom: t.name, role, membres: new Set([...(par.get(t.id) ?? []), t.userId]).size, hubTenantId: t.hubTenantId };
   });
+}
+
+/**
+ * Où entrer après une connexion OIDC (VER-252, parente 12/12). `orgsHub` = ids du claim `veridian_orgs` (organisations
+ * ouvertes au Hub), `null` si le claim manque. Un espace relié à une organisation que le Hub ne liste pas est écarté ;
+ * un espace sans lien Hub reste (on ne peut pas en juger). Choix mémorisé encore valable : on le garde. Un seul espace :
+ * on y entre. Plusieurs sans choix valable : écran de choix. Aucun : rien à poser (le contexte dira `no_workspace`).
+ */
+export type EntreeEspace = { action: "garder" } | { action: "poser"; id: string } | { action: "choisir" };
+
+export function entreeEspace(espaces: Espace[], orgsHub: string[] | null, memorise: string | null | undefined): EntreeEspace {
+  const hub = orgsHub ? new Set(orgsHub.map((o) => o.toLowerCase())) : null;
+  const ouverts = hub ? espaces.filter((e) => !e.hubTenantId || hub.has(e.hubTenantId.toLowerCase())) : espaces;
+  if (memorise && ouverts.some((e) => e.id === memorise)) return { action: "garder" };
+  if (ouverts.length === 1) return { action: "poser", id: ouverts[0].id };
+  if (ouverts.length === 0) return { action: "garder" };
+  return { action: "choisir" };
 }
 
 /**

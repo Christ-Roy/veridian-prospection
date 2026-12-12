@@ -66,8 +66,8 @@ export type ClaimsConnexion = {
   email: string;
   emailVerifie: boolean;
   nom: string | undefined;
-  /** Organisations ouvertes au Hub (`veridian_orgs`), les fermées exclues par le Hub. */
-  orgs: { id: string; role: string }[];
+  /** Organisations ouvertes au Hub (`veridian_orgs`), les fermées exclues par le Hub ; `null` si le claim est absent. */
+  orgs: { id: string; role: string }[] | null;
   /** id_token brut, pour demander les poignées de délégation au Hub (jamais stocké ni journalisé). */
   idToken: string;
 };
@@ -89,7 +89,7 @@ export async function echangerCode(urlRetour: URL, t: { state: string; nonce: st
         const { id, role } = (o ?? {}) as Record<string, unknown>;
         return typeof id === "string" ? [{ id: id.toLowerCase(), role: typeof role === "string" ? role : "member" }] : [];
       })
-    : [];
+    : null;
   return {
     sub: String(c.sub),
     sid: typeof c.sid === "string" ? c.sid : undefined,
