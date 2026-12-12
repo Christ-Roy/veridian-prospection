@@ -1,5 +1,4 @@
 import type { NextConfig } from "next";
-import path from "path";
 import withBundleAnalyzerInit from "@next/bundle-analyzer";
 
 // Analyse de bundle activée via ANALYZE=true (npm run build).
@@ -25,20 +24,15 @@ const nextConfig: NextConfig = {
     return ANCIENNES_PAGES.map((source) => ({ source, destination: "/", permanent: false }));
   },
   productionBrowserSourceMaps: true,
-  eslint: {
-    ignoreDuringBuilds: true,
-  },
   experimental: {
     optimizePackageImports: ["lucide-react"],
   },
-  webpack: (config) => {
-    // Alias @veridian/shared → ./shared/shared/index.ts (Git submodule veridian-infra).
-    // Le tsconfig paths suffit pour tsc/type-check mais pas pour webpack runtime.
-    config.resolve.alias = {
-      ...(config.resolve.alias || {}),
-      "@veridian/shared": path.resolve(__dirname, "shared/shared/index.ts"),
-    };
-    return config;
+  // Next 16 construit avec Turbopack par défaut (un bloc `webpack` seul fait échouer le build).
+  // Alias @veridian/shared → ./shared/shared/index.ts (sous-module veridian-infra).
+  turbopack: {
+    resolveAlias: {
+      "@veridian/shared": "./shared/shared/index.ts",
+    },
   },
 };
 
