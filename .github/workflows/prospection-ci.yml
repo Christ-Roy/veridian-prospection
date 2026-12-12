@@ -48,7 +48,7 @@ jobs:
     name: Quality gate (test-mapping + tsc + eslint + vitest)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0  # full history pour test-mapping vs origin/main
       - uses: ./.github/actions/sous-module-shared
@@ -98,7 +98,7 @@ jobs:
     needs: [quality, audit]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/sous-module-shared
         with:
           cle: ${{ secrets.SHARED_DEPLOY_KEY }}
@@ -127,7 +127,7 @@ jobs:
         ports:
           - 5432:5432
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/sous-module-shared
         with:
           cle: ${{ secrets.SHARED_DEPLOY_KEY }}
@@ -165,7 +165,7 @@ jobs:
       - id: sha
         run: echo "sha7=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/sous-module-shared
         with:
           cle: ${{ secrets.SHARED_DEPLOY_KEY }}
@@ -246,7 +246,7 @@ jobs:
       IMAGE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.image_existante || needs.docker.outputs.sha7 }}
       PROD_URL: https://prospection.app.veridian.site
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Image demandée (lancement manuel)
         if: github.event_name == 'workflow_dispatch' && inputs.image_existante != ''
