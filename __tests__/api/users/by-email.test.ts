@@ -181,11 +181,12 @@ describe("GET /api/users/by-email — Hub Discovery", () => {
       },
       {
         role: "member",
-        workspace: { id: "w2", name: "Acme Ventes", tenantId: "t1" },
+        workspace: { id: "w2", name: "Acme Ventes", tenantId: "t2" },
       },
     ]);
     mocks.tenantFindMany.mockResolvedValue([
-      { id: "t1", plan: "pro", status: "active" },
+      { id: "t1", plan: "pro", status: "active", userId: "u1" },
+      { id: "t2", plan: "pro", status: "active", userId: "autre" },
     ]);
 
     const res = await GET(req({ email: "user@acme.fr" }, signedHeaders()));
@@ -212,6 +213,26 @@ describe("GET /api/users/by-email — Hub Discovery", () => {
     });
     expect(body.workspaces[1].role).toBe("member");
     expect(body.workspaces[1].status).toBe("active");
+  });
+
+  test("owner = propriétaire du tenant seul ; un simple membre ne paraît jamais propriétaire (cas Hub 73)", async () => {
+    mocks.userFindFirst.mockResolvedValue({ id: "u1", email: "user@acme.fr" });
+    mocks.memberFindMany.mockResolvedValue([
+      // Propriétaire du tenant, membre noté admin : rendu owner.
+      { role: "admin", workspace: { id: "w1", name: "A", tenantId: "t1" } },
+      // `owner` resté en base chez un non-propriétaire : redescend en admin.
+      { role: "owner", workspace: { id: "w2", name: "B", tenantId: "t2" } },
+      // Simple membre : member.
+      { role: "member", workspace: { id: "w3", name: "C", tenantId: "t3" } },
+    ]);
+    mocks.tenantFindMany.mockResolvedValue([
+      { id: "t1", plan: "pro", status: "active", userId: "u1" },
+      { id: "t2", plan: "pro", status: "active", userId: "o2" },
+      { id: "t3", plan: "pro", status: "active", userId: "o3" },
+    ]);
+    const res = await GET(req({ email: "user@acme.fr" }, signedHeaders()));
+    const body = (await readJson(res)) as { workspaces: Array<{ role: string }> };
+    expect(body.workspaces.map((w) => w.role)).toEqual(["owner", "admin", "member"]);
   });
 
   test("rend le statut d'essai posé par le Hub (metadata.hub_trial)", async () => {

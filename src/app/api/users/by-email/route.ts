@@ -117,7 +117,7 @@ export async function GET(request: NextRequest) {
   const tenantIds = Array.from(new Set(memberships.map((m) => m.workspace.tenantId)));
   const tenants = await prisma.tenant.findMany({
     where: { id: { in: tenantIds }, deletedAt: null },
-    select: { id: true, plan: true, status: true, metadata: true, hubTenantId: true },
+    select: { id: true, plan: true, status: true, metadata: true, hubTenantId: true, userId: true },
   });
   const tenantByID = new Map(tenants.map((t) => [t.id, t]));
 
@@ -134,7 +134,9 @@ export async function GET(request: NextRequest) {
         tenant_id: m.workspace.tenantId,
         hub_tenant_id: tenant.hubTenantId ?? null,
         workspace_name: m.workspace.name,
-        role: m.role,
+        // Contrat Hub (by-email) : `owner` = propriétaire du tenant (`tenants.user_id`), et lui seul. Un `owner` resté dans
+        // `workspace_members` chez quelqu'un d'autre redescend en `admin` : un simple membre ne paraît jamais propriétaire.
+        role: tenant.userId === user.id ? "owner" : m.role === "owner" ? "admin" : m.role,
         // Aucun plan posé : le champ est absent, jamais « gratuit » par défaut.
         ...(tenant.plan ? { plan: tenant.plan } : {}),
         trial_status: hubTrialStatus(tenant.metadata),
