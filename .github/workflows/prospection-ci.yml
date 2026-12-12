@@ -176,7 +176,7 @@ jobs:
       # le package ghcr.io/christ-roy/prospection est encore lié au repo legacy
       # Christ-Roy/prospection (pré-monorepo), GITHUB_TOKEN de ce repo ne push pas.
       # À nettoyer un jour : transférer le package GHCR vers veridian-prospection.
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
