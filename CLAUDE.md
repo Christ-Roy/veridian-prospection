@@ -15,7 +15,7 @@ archives : tag `archive/prospection-v1-20261109`, dump `~/archives/prospection-v
 
 ## Stack
 
-- Next.js 15 (App Router) + npm
+- Next.js 16 (Turbopack, alias `turbopack.resolveAlias`) + npm ; TS 5.9 (TS 7 refusé par eslint-config-next)
 - Prisma + PostgreSQL, base `prospection` sur la grappe Patroni `pg-saas` depuis le 09/11 (rôle `prospection`)
 - Auth.js v5, sessions JWT
 - Playwright (e2e), Vitest (unitaires)
@@ -147,7 +147,8 @@ Tests et builds : `lourd <commande>`, jamais en local.
 ## Multi-tenant
 
 - Tables Atlas (`atlas_*`) bornées au tenant ; la base ne garde que l'identité, le contrat Hub et Atlas (22 tables).
-- Résolution : session → `tenants.user_id`, sinon `workspace_members` → tenant (cache 60 s).
+- Résolution : cookie `veridian-espace`, sinon `tenants.user_id`, sinon `workspace_members` (cache 60 s).
+- Organisation (VER-252) : `veridian_orgs` × appartenance locale (`entreeEspace`) ; plusieurs : `/espaces`. Membres par `/api/hub/organisations/sync`. Cas 70.
 
 ## Règles
 
@@ -156,4 +157,5 @@ Tests et builds : `lourd <commande>`, jamais en local.
 ## Dette
 
 - `audit_log` absent en prod.
-- `check-test-mapping.sh` ne voit rien sur un push vers `main`, et le pre-push ne le lance pas.
+- `check-test-mapping.sh` ne voit rien sur un push vers `main`, ni le pre-push.
+- react-hooks v7 `set-state-in-effect`, `refs` en `warn` (30 cas, `components/atlas`).
