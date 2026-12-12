@@ -34,10 +34,11 @@ else
   echo "[pre-push] lourd-si-bastion introuvable ($L) : NON ABOUTI" >&2
   rc=2
 fi
+# 12/12/2026 (parente) : aucun calcul sur le bastion depuis un crochet. Si lourd n'a rien fait tourner, push REFUSÉ, jamais
+# rejoué ici (ce repli faisait calculer la machine du control-plane, charge 15 à 34 pour 6 cœurs).
 if [ "$rc" -eq 2 ]; then
-  echo "[pre-push] NON ABOUTI ailleurs : mêmes étapes ici, en nice 19" >&2
-  rc=0
-  nice -n 19 bash -c "$ETAPES" || rc=$?
+  echo "[pre-push] REFUS : lourd n'a rien fait tourner ; étapes non jouées, push refusé. Relancer le push plus tard." >&2
+  exit 2
 fi
 [ "$rc" -eq 0 ] || echo "[pre-push] REFUSÉ : typecheck, lint ou tests unitaires en échec (code $rc)" >&2
 exit "$rc"
