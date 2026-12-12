@@ -51,6 +51,11 @@ vi.mock("@/lib/compteurs", () => ({
   },
 }));
 
+// Session Auth.js d'un administrateur LOCAL de Prospection, présente sur toute requête : la route ne doit jamais s'en servir.
+vi.mock("@/lib/auth-config", () => ({
+  auth: vi.fn(async () => ({ user: { id: "admin-local", email: "admin@prospection.test", role: "admin" } })),
+}));
+
 import { POST } from "@/app/api/sso/issue-magic-link/route";
 import { makeRequest, readJson } from "../_helpers";
 
@@ -418,5 +423,35 @@ describe("rebond réservé à l'emprunt (VER-275)", () => {
     const body = (await readJson(res)) as Record<string, unknown>;
     expect(body.error).toBe("rebond_coupe");
     expect(JSON.stringify(body)).not.toMatch(/magic_link_url/);
+  });
+});
+
+describe("seule la signature du Hub émet un lien (faille de Mail, parente 12/12)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.memberFindMany.mockResolvedValue([]);
+    mocks.userUpdateMany.mockResolvedValue({ count: 1 });
+    mocks.tokenDeleteMany.mockResolvedValue({ count: 0 });
+    mocks.tokenCreate.mockResolvedValue({});
+  });
+
+  test("session d'administrateur local + emprunt, sans signature du Hub : 401, aucun jeton", async () => {
+    // Tout est réuni pour qu'un lien parte si la route acceptait autre chose que la signature du Hub.
+    mocks.userFindFirst.mockResolvedValue({ id: "user-1", hubUserId: HUB_UUID });
+    mocks.tenantFindFirst.mockResolvedValue({ id: "tenant-1", status: "active" });
+    const corps = JSON.stringify({ hub_user_id: HUB_UUID, email: "alice@example.com", emprunt: EMPRUNT });
+    const res = await POST(
+      makeRequest("/api/sso/issue-magic-link", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: "__Secure-authjs.session-token=session-admin-locale",
+          "x-veridian-timestamp": String(Date.now()),
+        },
+        body: corps,
+      }),
+    );
+    expect(res.status).toBe(401);
+    expect(mocks.tokenCreate).not.toHaveBeenCalled();
   });
 });
