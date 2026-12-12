@@ -14,9 +14,13 @@ updates:
         applies-to: security-updates
         patterns: ["*"]
   # Image de base (node:22-alpine) : ses correctifs Alpine arrivent aussi par `apk upgrade` à chaque construction.
+  # Node impair (23, 25, 27) : sans LTS, en fin de vie six mois après sa sortie ; on ne monte que sur une LTS paire.
   - package-ecosystem: docker
     directory: /
     schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Paris }
+    ignore:
+      - dependency-name: node
+        versions: ["23.x", "25.x", "27.x", "29.x"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
