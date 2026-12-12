@@ -55,7 +55,7 @@ jobs:
         with:
           cle: ${{ secrets.SHARED_DEPLOY_KEY }}
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -102,7 +102,7 @@ jobs:
       - uses: ./.github/actions/sous-module-shared
         with:
           cle: ${{ secrets.SHARED_DEPLOY_KEY }}
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -131,7 +131,7 @@ jobs:
       - uses: ./.github/actions/sous-module-shared
         with:
           cle: ${{ secrets.SHARED_DEPLOY_KEY }}
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -170,7 +170,7 @@ jobs:
         with:
           cle: ${{ secrets.SHARED_DEPLOY_KEY }}
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       # CR_PAT (Personal Access Token user-level) au lieu de GITHUB_TOKEN :
       # le package ghcr.io/christ-roy/prospection est encore lié au repo legacy
@@ -183,7 +183,7 @@ jobs:
           password: ${{ secrets.CR_PAT }}
 
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
@@ -193,7 +193,7 @@ jobs:
       - id: build_time
         run: echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           push: true

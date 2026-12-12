@@ -28,11 +28,11 @@ jobs:
         with:
           cle: ${{ secrets.SHARED_DEPLOY_KEY }}
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       - name: Build image locally (no push, scan-only)
         id: build   # référencé par l'étape SARIF : sans image construite, rien à scanner
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: false
