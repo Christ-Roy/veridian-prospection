@@ -23,7 +23,7 @@ jobs:
       contents: read
       security-events: write  # pour upload SARIF dans Security tab
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/sous-module-shared
         with:
           cle: ${{ secrets.SHARED_DEPLOY_KEY }}
@@ -169,7 +169,7 @@ jobs:
       contents: read
       packages: read  # pour login + pull GHCR private
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       # 🔴 CR_PAT, PAS GITHUB_TOKEN — la couche d'échec SUIVANTE, que `ref: main`
       # masquait depuis le 02/09 en tuant le job avant d'arriver ici.
