@@ -176,11 +176,17 @@ const VIE_MAX_APP_S = 900; // contrat CLI §3 : un JWT d'app vit 15 min au plus
 export type IdentiteApp = IdentiteHub & { ecriture: boolean };
 
 /**
+ * Jeton d'app d'un compte de service d'ORGANISATION (contrat CLI §6.5) : administrateur (écriture) ou lecteur (lecture) sur
+ * les espaces de `veridian_org`, jamais au-delà. Aucune personne derrière : `compte` (= `sub` = `veridian_compte`) se journalise.
+ */
+export type IdentiteService = { compte: string; org: string; ecriture: boolean; clientId: string | null; jti: string | null; scope: string };
+
+/**
  * JWT d'app émis par l'échange RFC 8693 du Hub (`veridian jeton prospection`, contrat CLI §7.2). Dans l'ordre du contrat :
  * signature, `iss`, `aud` = « prospection » (jamais l'URL MCP ni l'audience d'une autre app), `exp`, sujet, portée.
  * Une personne agit avec SES droits ; un compte de service n'ouvre jamais les données d'un espace (§6.5 : `hub open`).
  */
-export async function verifierJetonApp(jeton: string, opts: OptsJeton = {}): Promise<IdentiteApp> {
+export async function verifierJetonApp(jeton: string, opts: OptsJeton = {}): Promise<IdentiteApp | IdentiteService> {
   const env = opts.env ?? process.env;
   const app = appAudience(env);
   const c = await verifierJwtHub(jeton, app, { ...opts, exigerAdresse: false });
@@ -189,14 +195,29 @@ export async function verifierJetonApp(jeton: string, opts: OptsJeton = {}): Pro
   const debut = typeof c.iat === "number" ? c.iat : sec;
   if (c.exp - debut > VIE_MAX_APP_S + DERIVE_S || c.exp - sec > VIE_MAX_APP_S + DERIVE_S) throw new JetonRefuse("durée de vie excessive");
 
-  if (c.veridian_sujet === "service") throw new JetonRefuse("compte de service : données d'espace fermées (hub open)", 403);
-  if (c.veridian_sujet !== "personne") throw new JetonRefuse("sujet du jeton inconnu");
-  if (c.email_verified !== true || typeof c.email !== "string") throw new JetonRefuse("adresse non prouvée");
+  if (c.veridian_sujet !== "personne" && c.veridian_sujet !== "service") throw new JetonRefuse("sujet du jeton inconnu");
 
   const portees = typeof c.scope === "string" ? c.scope.split(/\s+/) : [];
   const ecriture = portees.includes(`apps:ecriture:${app}`);
   // L'écriture inclut la lecture ; la lecture n'ouvre jamais une écriture (même règle que Mail).
   if (!ecriture && !portees.includes(`apps:lecture:${app}`)) throw new JetonRefuse(`portée insuffisante : apps:lecture:${app} requise`, 403);
+
+  if (c.veridian_sujet === "service") {
+    // Un service n'est jamais présenté comme une personne (§4) : ni adresse, ni rôle de plateforme.
+    if (c.email !== undefined || c.email_verified !== undefined || c.veridian_role !== undefined) throw new JetonRefuse("compte de service présenté comme une personne");
+    if (c.veridian_compte !== c.sub) throw new JetonRefuse("compte de service sans identifiant stable");
+    // Compte PLATEFORME (sans organisation) : administration seulement, jamais les données d'un espace (§6.5).
+    if (typeof c.veridian_org !== "string" || !UUID.test(c.veridian_org)) throw new JetonRefuse("compte de service : données d'espace fermées (hub open)", 403);
+    return {
+      compte: c.sub.toLowerCase(),
+      org: c.veridian_org.toLowerCase(),
+      ecriture,
+      clientId: typeof c.client_id === "string" ? c.client_id : null,
+      jti: typeof c.jti === "string" ? c.jti : null,
+      scope: typeof c.scope === "string" ? c.scope : "",
+    };
+  }
+  if (c.email_verified !== true || typeof c.email !== "string") throw new JetonRefuse("adresse non prouvée");
 
   return {
     hubUserId: c.sub.toLowerCase(),

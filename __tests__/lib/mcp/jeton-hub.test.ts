@@ -175,3 +175,27 @@ describe("verifierJetonApp (veridian jeton prospection)", () => {
     await expect(verifierJetonApp(await signer(autre, app()), OPTS())).rejects.toThrow(/signature/);
   });
 });
+
+describe("verifierJetonApp : compte de service (contrat CLI §6.5)", () => {
+  const ORG = "97bca36b-7881-47ae-83e4-d3e47c4ecebf";
+  const service = (o: Record<string, unknown> = {}) =>
+    app({ veridian_sujet: "service", veridian_compte: SUB, veridian_org: ORG, email: undefined, email_verified: undefined, client_id: "svc-1", ...o });
+
+  test("compte d'organisation : accepté sur SON organisation, avec la portée de son jeton", async () => {
+    expect(await verifierJetonApp(await signer(hub, service()), OPTS())).toEqual({
+      compte: SUB, org: ORG, ecriture: true, clientId: "svc-1", jti: "j-1", scope: "apps:lecture:prospection apps:ecriture:prospection",
+    });
+    expect(await verifierJetonApp(await signer(hub, service({ scope: "apps:lecture:prospection" })), OPTS())).toMatchObject({ ecriture: false });
+  });
+
+  test("compte plateforme (sans organisation) : 403, jamais les données d'un espace", async () => {
+    const r = await refusApp(service({ veridian_org: undefined }));
+    expect([r.status, r.message]).toEqual([403, "compte de service : données d'espace fermées (hub open)"]);
+  });
+
+  test("service présenté comme une personne, ou sans identifiant stable : refusé", async () => {
+    expect((await refusApp(service({ email: "x@y.fr", email_verified: true }))).message).toBe("compte de service présenté comme une personne");
+    expect((await refusApp(service({ veridian_role: "admin_plateforme" }))).message).toBe("compte de service présenté comme une personne");
+    expect((await refusApp(service({ veridian_compte: "11111111-1111-4111-8111-111111111111" }))).message).toBe("compte de service sans identifiant stable");
+  });
+});

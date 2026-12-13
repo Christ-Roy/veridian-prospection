@@ -3,7 +3,8 @@
  */
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-const { verifier, verifierApp, findFirst, buildCtx, espace, presence } = vi.hoisted(() => ({
+const { verifier, verifierApp, findFirst, tenantFind, buildCtx, espace, presence } = vi.hoisted(() => ({
+  tenantFind: vi.fn(),
   presence: vi.fn(async () => {}),
   verifier: vi.fn(),
   verifierApp: vi.fn(),
@@ -12,7 +13,7 @@ const { verifier, verifierApp, findFirst, buildCtx, espace, presence } = vi.hois
   espace: vi.fn(),
 }));
 vi.mock("@/lib/mcp/jeton-hub", async (orig) => ({ ...(await orig<typeof import("@/lib/mcp/jeton-hub")>()), verifierJetonHub: verifier, verifierJetonApp: verifierApp }));
-vi.mock("@/lib/prisma", () => ({ prisma: { user: { findFirst } } }));
+vi.mock("@/lib/prisma", () => ({ prisma: { user: { findFirst }, tenant: { findFirst: tenantFind } } }));
 vi.mock("@/lib/auth/user-context", () => ({ buildUserContext: buildCtx, espaceHub: espace, resolveInsertWorkspaceId: vi.fn(async () => "ws-1") }));
 vi.mock("@/lib/rate-limit", () => ({ isRateLimited: vi.fn(() => false) }));
 vi.mock("@/atlas/presence-ia", () => ({ noterPresence: presence }));
@@ -186,5 +187,56 @@ describe("POST /api/mcp avec le JWT d'app (veridian jeton prospection, contrat C
     expect(espace).not.toHaveBeenCalled();
     expect(vi.mocked(traiter).mock.calls[0][1]).toMatchObject({ porteeLecture: true });
     expect((await POST(reqApp(INIT, { "x-veridian-org": "pas-un-uuid" }))).status).toBe(400);
+  });
+});
+
+describe("POST /api/mcp avec le JWT d'app d'un compte de service d'organisation (contrat CLI §6.5)", () => {
+  const JETON_APP = `e30.${Buffer.from(JSON.stringify({ aud: "prospection" })).toString("base64url")}.sig`;
+  const ORG = "97bca36b-7881-47ae-83e4-d3e47c4ecebf";
+  const SVC = { compte: "5e1f0c3a-1b2c-4d3e-8f4a-5b6c7d8e9f00", org: ORG, ecriture: true, clientId: "svc-1", jti: "j-9", scope: "" };
+  const reqApp = (entetes: Record<string, string> = {}) =>
+    new NextRequest("https://prospection.test/api/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${JETON_APP}`, ...entetes },
+      body: JSON.stringify(INIT),
+    });
+
+  test("agit sur SON espace, avec les droits de l'organisation, signé « compte de service »", async () => {
+    verifierApp.mockResolvedValue(SVC);
+    tenantFind.mockResolvedValue({ id: "t-org", userId: "u-proprio", status: "active" });
+    findFirst.mockResolvedValue({ id: "u-proprio", email: "p@org.fr" });
+    buildCtx.mockResolvedValue({ userId: "u-proprio", tenantId: "t-org", workspaces: [], isAdmin: false });
+    const r = await POST(reqApp({ "x-veridian-org": ORG }));
+    expect(r.status).toBe(200);
+    expect(tenantFind).toHaveBeenCalledWith(expect.objectContaining({ where: { hubTenantId: ORG, deletedAt: null } }));
+    expect(buildCtx).toHaveBeenCalledWith({ id: "u-proprio", email: "p@org.fr" }, null, "t-org");
+    expect(vi.mocked(traiter).mock.calls[0][1]).toMatchObject({ client: "compte de service 5e1f0c3a", porteeLecture: false });
+    expect(espace).not.toHaveBeenCalled();
+    expect(presence).not.toHaveBeenCalled();
+  });
+
+  test("refusé sur une autre organisation que la sienne", async () => {
+    verifierApp.mockResolvedValue(SVC);
+    // Tout est réglé pour qu'un code qui ne borne pas le service à son organisation le laisse entrer ailleurs.
+    findFirst.mockResolvedValue({ id: "u-autre", email: "x@autre.fr" });
+    espace.mockResolvedValue({ id: "t-autre" });
+    tenantFind.mockResolvedValue({ id: "t-autre", userId: "u-autre", status: "active" });
+    buildCtx.mockResolvedValue({ userId: "u-autre", tenantId: "t-autre", workspaces: [], isAdmin: false });
+    const r = await POST(reqApp({ "x-veridian-org": "11111111-1111-4111-8111-111111111111" }));
+    expect(r.status).toBe(403);
+    expect(await r.text()).toContain("tenant_forbidden");
+    expect(tenantFind).not.toHaveBeenCalled();
+    expect(traiter).not.toHaveBeenCalled();
+  });
+
+  test("organisation non reliée, ou suspendue : 403, aucun outil", async () => {
+    verifierApp.mockResolvedValue(SVC);
+    tenantFind.mockResolvedValue(null);
+    expect((await POST(reqApp())).status).toBe(403);
+    tenantFind.mockResolvedValue({ id: "t-org", userId: "u-proprio", status: "suspended" });
+    const r = await POST(reqApp());
+    expect(r.status).toBe(403);
+    expect(await r.text()).toContain("tenant_suspended");
+    expect(traiter).not.toHaveBeenCalled();
   });
 });

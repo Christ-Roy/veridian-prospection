@@ -84,7 +84,7 @@ Contrat : `veridian-hub/docs/CONTRAT-HUB.md`.
 - Accès avancé (`requete_sql`, clés `atl_`) et `extraire_segment` : `docs/claude/acces-avance-et-extraction.md`.
 - Quota, porte de connexion : `src/lib/compteurs.ts` (en base) ; `isRateLimited` : confort, par instance.
 - IA (§5.24) : UN bouton « Connecter Claude » (`data-veridian-ia`) vers le Hub ; état au Hub (`ia-etat.ts`) ; fils `ia_fils` (HMAC), purgés au retrait.
-- JWT d'app (CLI §8) : `aud: prospection`, personne seule, espace `X-Veridian-Org` ; sans `apps:ecriture`, lecture seule.
+- JWT d'app (CLI §8), `aud: prospection` : personne (`X-Veridian-Org`) ou service d'org (son org) ; sans `apps:ecriture` : lecture.
 - Journaux : `obs search '\[mcp\] outil='` ; écran : `[liaisons]`, `[atlas][coordonnees]` (VER-249, `scripts/ops/coordonnees-releve.py`).
 - Envoi vers le CRM et Mail (VER-246) : `docs/LIAISONS.md`, drapeau `ATLAS_LIAISONS`. Clients, API par marché, pages publiques : `docs/CLIENTS-ET-MARCHES.md`.
 

@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { buildUserContext, espaceHub, resolveInsertWorkspaceId } from "@/lib/auth/user-context";
 import { isRateLimited } from "@/lib/rate-limit";
-import { appAudience, audienceAnnoncee, JetonRefuse, verifierJetonApp, verifierJetonHub, type IdentiteApp, type IdentiteHub } from "@/lib/mcp/jeton-hub";
+import { appAudience, audienceAnnoncee, JetonRefuse, verifierJetonApp, verifierJetonHub, type IdentiteApp, type IdentiteHub, type IdentiteService } from "@/lib/mcp/jeton-hub";
 import { traiter, type Message, type Reponse } from "@/lib/mcp/protocole";
 import { droits } from "@/atlas/acces";
 import { noterPresence } from "@/atlas/presence-ia";
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
   // personne (`aud` = « prospection », `veridian jeton prospection`, contrat CLI §8). L'audience annoncée choisit le
   // vérificateur ; chacun revérifie tout, et aucun n'accepte l'audience de l'autre.
   const jetonApp = audienceAnnoncee(jeton).includes(appAudience());
-  let identite: IdentiteHub | IdentiteApp;
+  let identite: IdentiteHub | IdentiteApp | IdentiteService;
   try {
     identite = jetonApp ? await verifierJetonApp(jeton) : await verifierJetonHub(jeton);
   } catch (e) {
@@ -42,29 +42,54 @@ export async function POST(request: NextRequest) {
   }
   // JWT d'app : l'organisation se choisit par l'en-tête X-Veridian-Org (id de l'organisation au Hub) ; l'appartenance est
   // revérifiée ici comme pour la porte (espaceHub). Sans en-tête : l'espace par défaut de la personne.
-  if (jetonApp) {
-    const org = request.headers.get("x-veridian-org")?.trim().toLowerCase() ?? "";
-    if (org && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(org)) return refus(400, "X-Veridian-Org : identifiant d'organisation invalide");
-    identite = { ...identite, tenantId: org || null };
-  }
+  const org = jetonApp ? (request.headers.get("x-veridian-org")?.trim().toLowerCase() ?? "") : "";
+  if (org && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(org)) return refus(400, "X-Veridian-Org : identifiant d'organisation invalide");
   const porteeLecture = "ecriture" in identite && !identite.ecriture;
 
-  const user = await prisma.user.findFirst({
-    where: { hubUserId: identite.hubUserId, deletedAt: null },
-    select: { id: true, email: true },
-  });
-  // `hub_user_unknown` : le Hub crée alors le compte par son chemin habituel et réessaie (CONTRAT-MCP §2).
-  if (!user) return refus(401, "hub_user_unknown : compte inconnu de Prospection, ouvrez Prospection une fois depuis le Hub");
-
-  // Espace : sans claim, celui par défaut ; avec claim, ce tenant Hub relié et dont il est membre,
-  // jamais de repli silencieux (CONTRAT-MCP §2).
+  let user: { id: string; email: string } | null;
   let espaceDemande: string | null = null;
-  if (identite.tenantId) {
-    const e = await espaceHub(user.id, identite.tenantId);
-    if (e === "tenant_not_linked") return refus(403, "tenant_not_linked : cet espace Hub n'est relié à aucun espace Prospection");
-    if (e === "tenant_forbidden") return refus(403, "tenant_forbidden : ce compte n'est pas membre de cet espace Prospection");
-    if (e === "tenant_suspended") return refus(403, "tenant_suspended : cet espace Prospection est suspendu");
-    espaceDemande = e.id;
+  let client: string | null;
+  let clientId: string | null;
+  let journalSujet: string;
+  let cleDebit: string;
+
+  if ("compte" in identite) {
+    // Compte de service d'ORGANISATION (contrat CLI §6.5) : son seul espace, avec les droits de l'organisation (ceux de son
+    // propriétaire), et ses actes signés « compte de service », jamais au nom d'une personne.
+    const svc = identite;
+    if (org && org !== svc.org) return refus(403, "tenant_forbidden : un compte de service n'agit que sur son organisation");
+    const t = await prisma.tenant.findFirst({ where: { hubTenantId: svc.org, deletedAt: null }, select: { id: true, userId: true, status: true } });
+    if (!t) return refus(403, "tenant_not_linked : cette organisation n'est reliée à aucun espace Prospection");
+    if (t.status === "suspended") return refus(403, "tenant_suspended : cet espace Prospection est suspendu");
+    user = await prisma.user.findFirst({ where: { id: t.userId, deletedAt: null }, select: { id: true, email: true } });
+    if (!user) return refus(403, "aucun espace Prospection pour cette organisation");
+    espaceDemande = t.id;
+    clientId = svc.clientId;
+    client = `compte de service ${svc.compte.slice(0, 8)}`;
+    journalSujet = `service=${svc.compte} jti=${svc.jti ?? "?"}`;
+    cleDebit = `mcp:service:${svc.compte}`;
+  } else {
+    const personne = jetonApp ? { ...identite, tenantId: org || null } : identite;
+    user = await prisma.user.findFirst({
+      where: { hubUserId: personne.hubUserId, deletedAt: null },
+      select: { id: true, email: true },
+    });
+    // `hub_user_unknown` : le Hub crée alors le compte par son chemin habituel et réessaie (CONTRAT-MCP §2).
+    if (!user) return refus(401, "hub_user_unknown : compte inconnu de Prospection, ouvrez Prospection une fois depuis le Hub");
+
+    // Espace : sans claim, celui par défaut ; avec claim, ce tenant Hub relié et dont il est membre,
+    // jamais de repli silencieux (CONTRAT-MCP §2).
+    if (personne.tenantId) {
+      const e = await espaceHub(user.id, personne.tenantId);
+      if (e === "tenant_not_linked") return refus(403, "tenant_not_linked : cet espace Hub n'est relié à aucun espace Prospection");
+      if (e === "tenant_forbidden") return refus(403, "tenant_forbidden : ce compte n'est pas membre de cet espace Prospection");
+      if (e === "tenant_suspended") return refus(403, "tenant_suspended : cet espace Prospection est suspendu");
+      espaceDemande = e.id;
+    }
+    clientId = personne.clientId;
+    client = personne.clientNom ?? personne.clientId ?? null;
+    journalSujet = `user=${user.id}`;
+    cleDebit = `mcp:${user.id}`;
   }
   const ctx = await buildUserContext(user, null, espaceDemande);
   if (!ctx) return refus(403, "aucun espace Prospection pour ce compte");
@@ -72,7 +97,7 @@ export async function POST(request: NextRequest) {
     return refus(403, "tenant_forbidden : ce compte n'est pas membre de cet espace Prospection");
   }
 
-  if (isRateLimited(`mcp:${user.id}`, DEBIT_MAX, 60_000)) return refus(429, "trop de requêtes MCP : réessayez dans une minute");
+  if (isRateLimited(cleDebit, DEBIT_MAX, 60_000)) return refus(429, "trop de requêtes MCP : réessayez dans une minute");
 
   const brut = await request.text();
   if (brut.length > CORPS_MAX) return refus(413, "requête trop volumineuse");
@@ -84,11 +109,13 @@ export async function POST(request: NextRequest) {
   }
 
   // Atlas affiche les IA branchées : une panne de cette écriture ne doit jamais bloquer l'appel.
-  noterPresence(user.id, identite.clientId, identite.clientNom).catch((e) => console.error("[mcp] présence IA non notée", e));
+  if (!("compte" in identite)) {
+    noterPresence(user.id, identite.clientId, identite.clientNom).catch((e) => console.error("[mcp] présence IA non notée", e));
+  }
 
-  const contexte = { ctx, workspaceId: await resolveInsertWorkspaceId(ctx), client: identite.clientNom ?? identite.clientId ?? null, droits: await droits(ctx.userId, ctx.tenantId), porteeLecture };
+  const contexte = { ctx, workspaceId: await resolveInsertWorkspaceId(ctx), client, droits: await droits(ctx.userId, ctx.tenantId), porteeLecture };
   const journal = (e: { outil: string; issue: string; ms: number }) =>
-    console.info(`[mcp] outil=${e.outil} issue=${e.issue} ms=${e.ms} user=${user.id} client=${identite.clientId ?? "?"} jeton=${jetonApp ? `app${porteeLecture ? "-lecture" : ""}` : "porte"}`);
+    console.info(`[mcp] outil=${e.outil} issue=${e.issue} ms=${e.ms} ${journalSujet} client=${clientId ?? "?"} jeton=${jetonApp ? `app${porteeLecture ? "-lecture" : ""}` : "porte"}`);
 
   const messages = (Array.isArray(corps) ? corps : [corps]) as Message[];
   if (messages.length === 0 || messages.length > 20) return refus(400, "lot JSON-RPC vide ou trop long");
