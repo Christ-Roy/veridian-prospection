@@ -16,7 +16,8 @@ import { ErreurOutil } from "./erreur";
  * `client` : le client IA d'origine (jeton du Hub), pour signer les versions créées par une IA.
  * `droits` : accès avancé et administration Atlas (src/atlas/acces.ts) ; absents, les outils réservés restent cachés.
  */
-export type ContexteOutil = { ctx: UserContext; workspaceId: string | null; client?: string | null; droits?: Droits };
+/** `porteeLecture` : jeton d'app limité à `apps:lecture:prospection` (contrat CLI §5) : seuls les outils en lecture seule. */
+export type ContexteOutil = { ctx: UserContext; workspaceId: string | null; client?: string | null; droits?: Droits; porteeLecture?: boolean };
 
 type Annotations = { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint?: boolean; openWorldHint: boolean };
 
@@ -37,7 +38,10 @@ export { ErreurOutil };
 
 export function outilsVisibles(c: ContexteOutil): Outil[] {
   return OUTILS_ATLAS.filter(
-    (o) => (!o.visible || o.visible(c)) && (!o.acces || (o.acces === "avance" ? !!c.droits?.accesAvance : !!c.droits?.adminAtlas)),
+    (o) =>
+      (!c.porteeLecture || (o.annotations.readOnlyHint && !o.annotations.destructiveHint)) &&
+      (!o.visible || o.visible(c)) &&
+      (!o.acces || (o.acces === "avance" ? !!c.droits?.accesAvance : !!c.droits?.adminAtlas)),
   );
 }
 

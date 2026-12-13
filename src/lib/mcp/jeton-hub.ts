@@ -8,7 +8,12 @@
  */
 import { webcrypto } from "node:crypto";
 
-export class JetonRefuse extends Error {}
+export class JetonRefuse extends Error {
+  /** 401 : le jeton ne vaut rien ; 403 : il est valable mais n'ouvre pas ce qu'il demande (portée, compte de service). */
+  constructor(message: string, readonly status: 401 | 403 = 401) {
+    super(message);
+  }
+}
 
 /** `tenantId` : espace Hub signé par la porte après vérification d'appartenance ; l'app revérifie. */
 export type IdentiteHub = { hubUserId: string; email: string; scope: string; clientId: string | null; clientNom: string | null; jti: string | null; tenantId: string | null };
@@ -92,7 +97,7 @@ function json(segment: string): Record<string, unknown> {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type OptsJeton = { env?: NodeJS.ProcessEnv; fetchImpl?: Fetch; maintenant?: number };
+export type OptsJeton = { env?: NodeJS.ProcessEnv; fetchImpl?: Fetch; maintenant?: number; exigerAdresse?: boolean };
 
 /** Signature, émetteur, audience, dates, sujet et adresse prouvée : le socle commun aux jetons MCP et aux jetons d'action. */
 export async function verifierJwtHub(jeton: string, audience: string, opts: OptsJeton = {}): Promise<Record<string, unknown> & { sub: string; email: string; exp: number }> {
@@ -126,7 +131,7 @@ export async function verifierJwtHub(jeton: string, audience: string, opts: Opts
   if (typeof c.nbf === "number" && c.nbf - DERIVE_S > sec) throw new JetonRefuse("jeton pas encore valide");
   if (typeof c.iat === "number" && c.iat - DERIVE_S > sec) throw new JetonRefuse("jeton émis dans le futur");
   if (typeof c.sub !== "string" || !UUID.test(c.sub)) throw new JetonRefuse("sujet invalide");
-  if (c.email_verified !== true || typeof c.email !== "string") throw new JetonRefuse("adresse non prouvée");
+  if (opts.exigerAdresse !== false && (c.email_verified !== true || typeof c.email !== "string")) throw new JetonRefuse("adresse non prouvée");
   return c as Record<string, unknown> & { sub: string; email: string; exp: number };
 }
 
@@ -143,5 +148,64 @@ export async function verifierJetonHub(jeton: string, opts: OptsJeton = {}): Pro
     clientNom: typeof c.client_name === "string" && c.client_name.trim() ? c.client_name.trim().slice(0, 80) : null,
     jti: typeof c.jti === "string" ? c.jti : null,
     tenantId: typeof c.tenant_id === "string" && UUID.test(c.tenant_id) ? c.tenant_id.toLowerCase() : null,
+  };
+}
+
+/** Clé courte de Prospection dans le registre des apps du Hub (veridian-hub/docs/CONTRAT-CLI.md §2). */
+export function appAudience(env: NodeJS.ProcessEnv = process.env): string {
+  return env.HUB_APP_AUDIENCE || "prospection";
+}
+
+/**
+ * Audience annoncée par un jeton, SANS vérification : sert seulement à choisir le vérificateur (porte MCP ou jeton d'app),
+ * qui revérifie tout, signature comprise. Illisible : liste vide.
+ */
+export function audienceAnnoncee(jeton: string): string[] {
+  try {
+    const c = JSON.parse(Buffer.from(jeton.split(".")[1] ?? "", "base64url").toString("utf8")) as { aud?: unknown };
+    const aud = Array.isArray(c.aud) ? c.aud : [c.aud];
+    return aud.filter((a): a is string => typeof a === "string");
+  } catch {
+    return [];
+  }
+}
+
+const VIE_MAX_APP_S = 900; // contrat CLI §3 : un JWT d'app vit 15 min au plus
+
+/** Jeton d'app d'une personne (contrat CLI §4, §5, §8) : ses droits réels dans Prospection, bornés par la portée du jeton. */
+export type IdentiteApp = IdentiteHub & { ecriture: boolean };
+
+/**
+ * JWT d'app émis par l'échange RFC 8693 du Hub (`veridian jeton prospection`, contrat CLI §7.2). Dans l'ordre du contrat :
+ * signature, `iss`, `aud` = « prospection » (jamais l'URL MCP ni l'audience d'une autre app), `exp`, sujet, portée.
+ * Une personne agit avec SES droits ; un compte de service n'ouvre jamais les données d'un espace (§6.5 : `hub open`).
+ */
+export async function verifierJetonApp(jeton: string, opts: OptsJeton = {}): Promise<IdentiteApp> {
+  const env = opts.env ?? process.env;
+  const app = appAudience(env);
+  const c = await verifierJwtHub(jeton, app, { ...opts, exigerAdresse: false });
+  if (c.act !== undefined) throw new JetonRefuse("jeton d'action refusé ici");
+  const sec = Math.floor((opts.maintenant ?? Date.now()) / 1000);
+  const debut = typeof c.iat === "number" ? c.iat : sec;
+  if (c.exp - debut > VIE_MAX_APP_S + DERIVE_S || c.exp - sec > VIE_MAX_APP_S + DERIVE_S) throw new JetonRefuse("durée de vie excessive");
+
+  if (c.veridian_sujet === "service") throw new JetonRefuse("compte de service : données d'espace fermées (hub open)", 403);
+  if (c.veridian_sujet !== "personne") throw new JetonRefuse("sujet du jeton inconnu");
+  if (c.email_verified !== true || typeof c.email !== "string") throw new JetonRefuse("adresse non prouvée");
+
+  const portees = typeof c.scope === "string" ? c.scope.split(/\s+/) : [];
+  const ecriture = portees.includes(`apps:ecriture:${app}`);
+  // L'écriture inclut la lecture ; la lecture n'ouvre jamais une écriture (même règle que Mail).
+  if (!ecriture && !portees.includes(`apps:lecture:${app}`)) throw new JetonRefuse(`portée insuffisante : apps:lecture:${app} requise`, 403);
+
+  return {
+    hubUserId: c.sub.toLowerCase(),
+    email: c.email,
+    scope: typeof c.scope === "string" ? c.scope : "",
+    clientId: typeof c.client_id === "string" ? c.client_id : null,
+    clientNom: null,
+    jti: typeof c.jti === "string" ? c.jti : null,
+    tenantId: null,
+    ecriture,
   };
 }

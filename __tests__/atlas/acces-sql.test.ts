@@ -96,6 +96,16 @@ describe("outils réservés", () => {
   const ctx = { userId: "u", email: "u@x", tenantId: "t", tenantOwnerId: "u", workspaces: [], isAdmin: true, activeWorkspaceId: null };
   const noms = (droits?: object) => outilsVisibles({ ctx, workspaceId: null, ...(droits ? { droits: droits as never } : {}) }).map((o) => o.name);
 
+  test("jeton d'app en lecture seule (contrat CLI §5) : aucun outil qui écrit, les lectures restent", () => {
+    const droits = { accesAvance: true, adminAtlas: true, plan: "pro", payant: true } as never;
+    const tous = outilsVisibles({ ctx, workspaceId: null, droits });
+    const lecture = outilsVisibles({ ctx, workspaceId: null, droits, porteeLecture: true });
+    expect(tous.some((o) => !o.annotations.readOnlyHint)).toBe(true);
+    expect(lecture.length).toBeGreaterThan(0);
+    expect(lecture.every((o) => o.annotations.readOnlyHint && !o.annotations.destructiveHint)).toBe(true);
+    expect(lecture.map((o) => o.name)).toContain("mes_droits");
+  });
+
   test("sans accès avancé : ni SQL ni clés ; vérification pour tous", () => {
     const n = noms({ accesAvance: false, adminAtlas: false, plan: "freemium", payant: false });
     expect(n).toContain("verifier_entreprises");

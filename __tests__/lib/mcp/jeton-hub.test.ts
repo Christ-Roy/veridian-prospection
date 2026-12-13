@@ -5,7 +5,7 @@
 import { webcrypto } from "node:crypto";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-import { _viderCacheJwks, verifierJetonHub } from "@/lib/mcp/jeton-hub";
+import { _viderCacheJwks, JetonRefuse, verifierJetonApp, verifierJetonHub } from "@/lib/mcp/jeton-hub";
 
 const ENV = { HUB_MCP_ISSUER: "https://hub.test", MCP_PUBLIC_URL: "https://prospection.test/api/mcp" } as unknown as NodeJS.ProcessEnv;
 const MAINTENANT = Date.UTC(2026, 10, 9, 12, 0, 0);
@@ -119,5 +119,59 @@ describe("verifierJetonHub", () => {
   test("Hub injoignable : refus, jamais d'acceptation par défaut", async () => {
     const f = vi.fn(async () => new Response("<html>", { status: 404 }));
     await expect(verifierJetonHub(await signer(hub, claims()), { env: ENV, fetchImpl: f, maintenant: MAINTENANT })).rejects.toThrow(/injoignables/);
+  });
+});
+
+/** JWT d'app d'une personne (contrat CLI §4) : `aud` = « prospection », portées de CETTE app, 15 min au plus. */
+const app = (o: Record<string, unknown> = {}) =>
+  claims({ aud: "prospection", scope: "apps:lecture:prospection apps:ecriture:prospection", client_id: "veridian-cli", veridian_sujet: "personne", orgs: [], ...o });
+const OPTS = () => ({ env: ENV, fetchImpl: jwks(hub), maintenant: MAINTENANT });
+async function refusApp(c: Record<string, unknown>): Promise<JetonRefuse> {
+  try {
+    await verifierJetonApp(await signer(hub, c), OPTS());
+  } catch (e) {
+    if (e instanceof JetonRefuse) return e;
+    throw e;
+  }
+  throw new Error("jeton accepté");
+}
+
+describe("verifierJetonApp (veridian jeton prospection)", () => {
+  test("bonne audience, personne prouvée : acceptée, avec écriture", async () => {
+    const id = await verifierJetonApp(await signer(hub, app()), OPTS());
+    expect(id).toMatchObject({ hubUserId: SUB, email: "robert@exemple.fr", clientId: "veridian-cli", tenantId: null, ecriture: true });
+  });
+
+  test("audience d'une autre app, ou l'URL de la porte MCP : refusée", async () => {
+    expect((await refusApp(app({ aud: "notifuse" }))).message).toMatch(/autre app/);
+    expect((await refusApp(app({ aud: "https://prospection.test/api/mcp" }))).message).toMatch(/autre app/);
+  });
+
+  test("la porte MCP n'accepte pas le JWT d'app (et réciproquement)", async () => {
+    await expect(verifierJetonHub(await signer(hub, app()), OPTS())).rejects.toThrow(/autre app/);
+  });
+
+  test("portée lecture seule : acceptée sans écriture ; aucune portée Prospection : 403", async () => {
+    expect((await verifierJetonApp(await signer(hub, app({ scope: "apps:lecture:prospection" })), OPTS())).ecriture).toBe(false);
+    const r = await refusApp(app({ scope: "apps:ecriture:notifuse mcp" }));
+    expect([r.status, r.message]).toEqual([403, "portée insuffisante : apps:lecture:prospection requise"]);
+  });
+
+  test("compte de service : 403, données d'espace fermées ; sujet inconnu ou absent : refusé", async () => {
+    const s = await refusApp(app({ veridian_sujet: "service", veridian_compte: SUB, email: undefined, email_verified: undefined }));
+    expect([s.status, s.message]).toEqual([403, "compte de service : données d'espace fermées (hub open)"]);
+    expect((await refusApp(app({ veridian_sujet: "robot" }))).message).toBe("sujet du jeton inconnu");
+    expect((await refusApp(app({ veridian_sujet: undefined }))).message).toBe("sujet du jeton inconnu");
+  });
+
+  test("personne sans adresse prouvée, jeton d'action, ou vie de plus de 15 min : refusé", async () => {
+    expect((await refusApp(app({ email_verified: false }))).message).toBe("adresse non prouvée");
+    expect((await refusApp(app({ act: { sub: "app:crm" } }))).message).toMatch(/action/);
+    expect((await refusApp(app({ exp: MAINTENANT / 1000 + 3600 }))).message).toBe("durée de vie excessive");
+  });
+
+  test("signature d'une autre clé : refusée", async () => {
+    const autre = await paire("hub-1");
+    await expect(verifierJetonApp(await signer(autre, app()), OPTS())).rejects.toThrow(/signature/);
   });
 });

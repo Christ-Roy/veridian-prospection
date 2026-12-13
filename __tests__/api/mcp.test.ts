@@ -3,14 +3,15 @@
  */
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-const { verifier, findFirst, buildCtx, espace, presence } = vi.hoisted(() => ({
+const { verifier, verifierApp, findFirst, buildCtx, espace, presence } = vi.hoisted(() => ({
   presence: vi.fn(async () => {}),
   verifier: vi.fn(),
+  verifierApp: vi.fn(),
   findFirst: vi.fn(),
   buildCtx: vi.fn(),
   espace: vi.fn(),
 }));
-vi.mock("@/lib/mcp/jeton-hub", async (orig) => ({ ...(await orig<typeof import("@/lib/mcp/jeton-hub")>()), verifierJetonHub: verifier }));
+vi.mock("@/lib/mcp/jeton-hub", async (orig) => ({ ...(await orig<typeof import("@/lib/mcp/jeton-hub")>()), verifierJetonHub: verifier, verifierJetonApp: verifierApp }));
 vi.mock("@/lib/prisma", () => ({ prisma: { user: { findFirst } } }));
 vi.mock("@/lib/auth/user-context", () => ({ buildUserContext: buildCtx, espaceHub: espace, resolveInsertWorkspaceId: vi.fn(async () => "ws-1") }));
 vi.mock("@/lib/rate-limit", () => ({ isRateLimited: vi.fn(() => false) }));
@@ -20,6 +21,7 @@ vi.mock("@/lib/mcp/protocole", () => ({
 }));
 
 import { POST, GET } from "@/app/api/mcp/route";
+import { traiter } from "@/lib/mcp/protocole";
 import { JetonRefuse } from "@/lib/mcp/jeton-hub";
 import { NextRequest } from "next/server";
 
@@ -131,5 +133,58 @@ describe("POST /api/mcp", () => {
 
   test("GET : 405, pas de flux serveur", async () => {
     expect((await GET()).status).toBe(405);
+  });
+});
+
+describe("POST /api/mcp avec le JWT d'app (veridian jeton prospection, contrat CLI §8)", () => {
+  // Seule l'audience annoncée choisit le vérificateur ; la vérification réelle est dans jeton-hub (signatures éprouvées).
+  const JETON_APP = `e30.${Buffer.from(JSON.stringify({ aud: "prospection" })).toString("base64url")}.sig`;
+  const ORG = "97bca36b-0000-4000-8000-000000000001";
+  const reqApp = (corps: unknown, entetes: Record<string, string> = {}) =>
+    new NextRequest("https://prospection.test/api/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${JETON_APP}`, ...entetes },
+      body: JSON.stringify(corps),
+    });
+  const PERSONNE = { hubUserId: "3f1c2b9e-8a7d-4c6b-9e5f-1a2b3c4d5e6f", email: "a@b.fr", clientId: "veridian-cli", tenantId: null, ecriture: true };
+
+  test("aud prospection : vérifié par le jeton d'app, jamais par la porte ; organisation choisie par X-Veridian-Org", async () => {
+    verifierApp.mockResolvedValue(PERSONNE);
+    findFirst.mockResolvedValue({ id: "u-1", email: "a@b.fr" });
+    espace.mockResolvedValue({ id: "t-org" });
+    buildCtx.mockResolvedValue({ userId: "u-1", tenantId: "t-org", workspaces: [], isAdmin: false });
+    const r = await POST(reqApp(INIT, { "x-veridian-org": ORG.toUpperCase() }));
+    expect(r.status).toBe(200);
+    expect(verifier).not.toHaveBeenCalled();
+    expect(espace).toHaveBeenCalledWith("u-1", ORG);
+    expect(vi.mocked(traiter).mock.calls[0][1]).toMatchObject({ porteeLecture: false });
+  });
+
+  test("personne hors de l'organisation demandée : 403 tenant_forbidden, aucun outil", async () => {
+    verifierApp.mockResolvedValue(PERSONNE);
+    findFirst.mockResolvedValue({ id: "u-1", email: "a@b.fr" });
+    espace.mockResolvedValue("tenant_forbidden");
+    const r = await POST(reqApp(INIT, { "x-veridian-org": ORG }));
+    expect(r.status).toBe(403);
+    expect(await r.text()).toContain("tenant_forbidden");
+    expect(traiter).not.toHaveBeenCalled();
+  });
+
+  test("autre audience ou compte de service : refus dit avec son statut", async () => {
+    verifierApp.mockRejectedValue(new JetonRefuse("compte de service : données d'espace fermées (hub open)", 403));
+    expect((await POST(reqApp(INIT))).status).toBe(403);
+    verifierApp.mockRejectedValue(new JetonRefuse("jeton destiné à une autre app"));
+    expect((await POST(reqApp(INIT))).status).toBe(401);
+    expect(traiter).not.toHaveBeenCalled();
+  });
+
+  test("portée lecture seule : les outils reçoivent porteeLecture ; X-Veridian-Org invalide : 400", async () => {
+    verifierApp.mockResolvedValue({ ...PERSONNE, ecriture: false });
+    findFirst.mockResolvedValue({ id: "u-1", email: "a@b.fr" });
+    buildCtx.mockResolvedValue({ userId: "u-1", tenantId: "t-1", workspaces: [], isAdmin: false });
+    expect((await POST(reqApp(INIT))).status).toBe(200);
+    expect(espace).not.toHaveBeenCalled();
+    expect(vi.mocked(traiter).mock.calls[0][1]).toMatchObject({ porteeLecture: true });
+    expect((await POST(reqApp(INIT, { "x-veridian-org": "pas-un-uuid" }))).status).toBe(400);
   });
 });

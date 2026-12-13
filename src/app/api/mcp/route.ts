@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { buildUserContext, espaceHub, resolveInsertWorkspaceId } from "@/lib/auth/user-context";
 import { isRateLimited } from "@/lib/rate-limit";
-import { JetonRefuse, verifierJetonHub } from "@/lib/mcp/jeton-hub";
+import { appAudience, audienceAnnoncee, JetonRefuse, verifierJetonApp, verifierJetonHub, type IdentiteApp, type IdentiteHub } from "@/lib/mcp/jeton-hub";
 import { traiter, type Message, type Reponse } from "@/lib/mcp/protocole";
 import { droits } from "@/atlas/acces";
 import { noterPresence } from "@/atlas/presence-ia";
@@ -29,13 +29,25 @@ export async function POST(request: NextRequest) {
   const jeton = /^Bearer\s+(.+)$/i.exec(authz)?.[1]?.trim();
   if (!jeton) return refus(401, "jeton du Hub absent : passez par https://app.veridian.site/api/mcp");
 
-  let identite;
+  // Deux jetons du Hub ouvrent cette porte : celui de la porte MCP (`aud` = cette URL, CONTRAT-MCP) et le JWT d'app d'une
+  // personne (`aud` = « prospection », `veridian jeton prospection`, contrat CLI §8). L'audience annoncée choisit le
+  // vérificateur ; chacun revérifie tout, et aucun n'accepte l'audience de l'autre.
+  const jetonApp = audienceAnnoncee(jeton).includes(appAudience());
+  let identite: IdentiteHub | IdentiteApp;
   try {
-    identite = await verifierJetonHub(jeton);
+    identite = jetonApp ? await verifierJetonApp(jeton) : await verifierJetonHub(jeton);
   } catch (e) {
-    if (e instanceof JetonRefuse) return refus(401, `jeton du Hub refusé : ${e.message}`);
+    if (e instanceof JetonRefuse) return refus(e.status, `jeton du Hub refusé : ${e.message}`);
     throw e;
   }
+  // JWT d'app : l'organisation se choisit par l'en-tête X-Veridian-Org (id de l'organisation au Hub) ; l'appartenance est
+  // revérifiée ici comme pour la porte (espaceHub). Sans en-tête : l'espace par défaut de la personne.
+  if (jetonApp) {
+    const org = request.headers.get("x-veridian-org")?.trim().toLowerCase() ?? "";
+    if (org && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(org)) return refus(400, "X-Veridian-Org : identifiant d'organisation invalide");
+    identite = { ...identite, tenantId: org || null };
+  }
+  const porteeLecture = "ecriture" in identite && !identite.ecriture;
 
   const user = await prisma.user.findFirst({
     where: { hubUserId: identite.hubUserId, deletedAt: null },
@@ -74,9 +86,9 @@ export async function POST(request: NextRequest) {
   // Atlas affiche les IA branchées : une panne de cette écriture ne doit jamais bloquer l'appel.
   noterPresence(user.id, identite.clientId, identite.clientNom).catch((e) => console.error("[mcp] présence IA non notée", e));
 
-  const contexte = { ctx, workspaceId: await resolveInsertWorkspaceId(ctx), client: identite.clientNom ?? identite.clientId ?? null, droits: await droits(ctx.userId, ctx.tenantId) };
+  const contexte = { ctx, workspaceId: await resolveInsertWorkspaceId(ctx), client: identite.clientNom ?? identite.clientId ?? null, droits: await droits(ctx.userId, ctx.tenantId), porteeLecture };
   const journal = (e: { outil: string; issue: string; ms: number }) =>
-    console.info(`[mcp] outil=${e.outil} issue=${e.issue} ms=${e.ms} user=${user.id} client=${identite.clientId ?? "?"}`);
+    console.info(`[mcp] outil=${e.outil} issue=${e.issue} ms=${e.ms} user=${user.id} client=${identite.clientId ?? "?"} jeton=${jetonApp ? `app${porteeLecture ? "-lecture" : ""}` : "porte"}`);
 
   const messages = (Array.isArray(corps) ? corps : [corps]) as Message[];
   if (messages.length === 0 || messages.length > 20) return refus(400, "lot JSON-RPC vide ou trop long");
