@@ -1,6 +1,6 @@
-# Mises à jour automatiques (chantier « patch auto », Robert 11/12/2026). Mineures et correctifs groupés une fois par
-# semaine, sécurité groupée à part ; fusion par .github/workflows/fusion-dependances.yml quand toute la CI est verte,
-# puis construction et déploiement par la CI relancée (prospection-ci.yml, workflow_dispatch).
+# GÉNÉRÉ par nomad-veridian/standards/dependabot/generer.py : ne pas éditer à la main.
+# Source : depots.tsv (arbre GitHub) + ignores.tsv (exceptions, avec raison). Fusion auto des patch et
+# mineures : .github/workflows/fusion-dependances.yml (fusion-dependabot). Majeures : une PR groupée.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -8,19 +8,27 @@ updates:
     schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Paris }
     open-pull-requests-limit: 5
     groups:
-      mineures-et-correctifs:
-        update-types: [minor, patch]
       securite:
         applies-to: security-updates
-        patterns: ["*"]
-  # Image de base (node:22-alpine) : ses correctifs Alpine arrivent aussi par `apk upgrade` à chaque construction.
-  # Node impair (23, 25, 27) : sans LTS, en fin de vie six mois après sa sortie ; on ne monte que sur une LTS paire.
+        patterns: ['*']
+        update-types: [minor, patch]
+      mineures-et-correctifs:
+        update-types: [minor, patch]
+      majeures:
+        update-types: [major]
   - package-ecosystem: docker
-    directory: /
+    directories: [/]
     schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Paris }
-    ignore:
-      - dependency-name: node
-        versions: ["23.x", "25.x", "27.x", "29.x"]
+    groups:
+      images:
+        update-types: [minor, patch]
+      images-majeures:
+        update-types: [major]
   - package-ecosystem: github-actions
     directory: /
-    schedule: { interval: monthly }
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Paris }
+    groups:
+      actions:
+        update-types: [minor, patch]
+      actions-majeures:
+        update-types: [major]
