@@ -20,7 +20,7 @@ archives : tag `archive/prospection-v1-20261109`, dump `~/archives/prospection-v
 - Auth.js v5, sessions JWT
 - Playwright (e2e), Vitest (unitaires)
 
-## Vision produit : `docs/VISION-ATLAS.md` fait foi (Robert, 15/11 : Pappers des marchés, lead magnet, chaîne Atlas → Notifuse → CRM → ERP, API)
+## Vision produit : `docs/VISION-ATLAS.md` fait foi (Robert, 15/11 : Pappers des marchés, Atlas → Notifuse → CRM → ERP, API)
 
 Le pipeline commercial part dans Twenty ; Prospection sert à trouver et qualifier un marché.
 Maquette : `docs/maquette/atlas-des-marches.html`.
@@ -30,7 +30,7 @@ Flux (Robert, 09/11) : **analyse du marché → définition de la cible → prio
 2. **Cible** : segment enfant qui hérite et ajoute les filtres de prospection (contact, web, signaux), sur les fiches
    prospectables ; sa part contactable et sa part du marché s'affichent tout de suite. Rangés en dossiers.
 3. **Priorité** : des règles simples « si … alors +N points », suggestions neutres, IA hautement recommandée.
-4. **Export** : Excel ou CSV (`/api/atlas/export`, plans payants, 5 000 lignes, comptées dans le quota du jour), ou `extraire_segment` par l'IA ; tracés.
+4. **Export** : Excel ou CSV (`/api/atlas/export`, plans payants, 5 000 lignes, quota du jour), ou `extraire_segment` ; tracés.
 4b. **Phrase → vue** (VER-130) : `src/atlas/phrase.ts`, outil `vue_depuis_phrase`, sans LLM (zéro coût).
 5. **IA** : carte « Relier mon IA » (voir Mon IA), accueil « avec l'IA / à la main ».
 Pilotage par le MCP (OAuth par le Hub), jamais d'IA payée par l'app.
@@ -52,7 +52,7 @@ Contrat : `veridian-hub/docs/CONTRAT-HUB.md`.
 - **Suspendu = fermé** (parente 26/11) : `OUVERT` (`auth/espaces.ts`) l'exclut, MCP `tenant_suspended`, cache vidé à
   l'acquittement, 403 `no_workspace` dit ; données gardées. **Membre gelé** (§5.21) : `ctx.lectureSeule`, 402, ni extraction, export, envoi.
 - **Aucune porte locale** : ni mot de passe, ni Google, ni Microsoft (fournisseur Credentials retiré). Réouvrir : décision de Robert.
-- **Sans tenant, pas d'accès** : 403 `no_workspace` (sinon tenant factice `00000000-…`). `/api/atlas/*` par session : même site et JSON, sinon 403.
+- **Sans tenant, pas d'accès** : 403 `no_workspace`. `/api/atlas/*` par session : même site et JSON, sinon 403.
 - **CSP à nonce imposée** (VER-265) : `src/lib/csp.ts`.
 - `GET /api/users/by-email` expose `workspaces[].tenant_id`, cible de `update-plan` côté Hub.
 
@@ -86,7 +86,7 @@ Contrat : `veridian-hub/docs/CONTRAT-HUB.md`.
 - IA (§5.24) : UN bouton « Connecter Claude » (`data-veridian-ia`) vers le Hub ; état au Hub (`ia-etat.ts`) ; fils `ia_fils` (HMAC), purgés au retrait.
 - JWT d'app (CLI §8), `aud: prospection` : personne (`X-Veridian-Org`) ou service d'org (son org) ; sans `apps:ecriture` : lecture.
 - Journaux : `obs search '\[mcp\] outil='` ; écran : `[liaisons]`, `[atlas][coordonnees]` (VER-249, `scripts/ops/coordonnees-releve.py`).
-- Envoi vers le CRM et Mail (VER-246) : `docs/LIAISONS.md`, drapeau `ATLAS_LIAISONS`. Clients, API par marché, pages publiques : `docs/CLIENTS-ET-MARCHES.md`.
+- Envoi CRM et Mail (VER-246) : `docs/LIAISONS.md`, `ATLAS_LIAISONS`. Clients, API par marché, pages publiques : `docs/CLIENTS-ET-MARCHES.md`.
 
 ## Déploiement et promotion
 
@@ -142,8 +142,8 @@ fidèle à `docs/maquette`), `src/app/api/` (atlas, mcp, health, contrat Hub), `
 
 ## Commandes
 
-`npm ci`, `npx tsc --noEmit`, `npx vitest run --exclude 'e2e/integration/**'`, intégration : `e2e/integration/` sur base jetable.
-Tests et builds : `lourd <commande>`, jamais en local.
+`npm ci`, `tsc --noEmit`, `vitest run --exclude 'e2e/integration/**'` par `lourd`.
+CLI `prospection-admin`/`prospection` (`cli/`, `appliquer`) ; route sans commande ou `docs/API.md` en retard : push refusé (`api-reference.py`).
 
 ## Multi-tenant
 
