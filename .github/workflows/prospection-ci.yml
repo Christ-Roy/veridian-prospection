@@ -82,6 +82,12 @@ jobs:
       - name: aucun mot de passe littéral dans l'arbre (VER-237, dépôt public)
         run: python3 scripts/ci/check-mots-de-passe.py
 
+      - name: API, CLI et doc alignés (chaque route a sa commande ou son exemption, aucune fuite, docs/API.md à jour)
+        run: python3 scripts/ci/api-reference.py
+
+      - name: Le garde API, CLI et doc vu rouge sur chaque violation (sabotages)
+        run: python3 scripts/ci/test_api_reference.py
+
       - name: Le contrôle de secrets voit, refuse, et n'affiche jamais ce qu'il trouve
         run: bash scripts/ci/check-secrets.epreuve.sh
 

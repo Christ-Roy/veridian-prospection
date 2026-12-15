@@ -18,7 +18,11 @@ fi
 #    Husky lance ce fichier en `sh -e` : chaque code se capture par `|| rc=$?`, sinon le repli ne serait jamais atteint.
 cd "$(git rev-parse --show-toplevel)" || exit 1
 # Le scan des mots de passe littéraux (VER-237, arbre entier) part avec les tests : 13 s mesurés sur le bastion saturé, le 27/11.
+# API, CLI et doc (Robert, 15/12) : une route sans commande ni exemption, une fuite admin vers le client, ou docs/API.md en
+# retard refusent le push ; les sabotages prouvent que le garde rougit (scripts/ci/api-reference.py, test_api_reference.py).
 ETAPES='python3 scripts/ci/check-mots-de-passe.py \
+  && python3 scripts/ci/api-reference.py \
+  && python3 scripts/ci/test_api_reference.py \
   && { [ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error >/dev/null; } \
   && npx prisma generate >/dev/null \
   && npx tsc --noEmit \

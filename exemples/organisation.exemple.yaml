@@ -1,0 +1,25 @@
+# Organisation as code (docs/ORGANISATION-AS-CODE.md) : prospection-admin appliquer exemples/organisation.exemple.yaml --a-blanc
+# Adresses fictives. Le vrai fichier d'un client vit dans son dossier (~/veridian/clients/<client>/prospection/), jamais dans ce dépôt.
+nom: Paysagistes Exemple
+responsable:
+  email: direction@paysagistes-exemple.test
+  nom: Camille Exemple
+# tenant: <tenant_id du Hub>       # facultatif : sinon créée ou retrouvée avec le compte du responsable
+apps: [prospection]
+membres:
+  - commercial@paysagistes-exemple.test
+  - email: adjointe@paysagistes-exemple.test
+    role: admin
+dossiers: [Analyse marché]
+marches:
+  - nom: Paysagistes du Rhône
+    dossier: Analyse marché
+    filtre:
+      conditions:
+        - { champ: naf, op: dans, valeur: ["8130Z"] }
+        - { champ: departement, op: dans, valeur: ["69"] }
+    scoring:                         # score = somme des poids vrais, sur 100 (champs : outil lister_champs)
+      criteres:
+        - { champ: email_envoyable, op: est, valeur: true, poids: 60 }
+        - { champ: https, op: est, valeur: true, poids: 40 }
+# clients: clients.csv               # une colonne siren (ou siret), chemin relatif à ce fichier ; ou une liste de numéros

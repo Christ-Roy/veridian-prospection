@@ -1,0 +1,6 @@
+#!/usr/bin/env python3
+# Prospection, administration Veridian. Code unique : prospection_cli.py.
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from prospection_cli import main
+main("admin")
