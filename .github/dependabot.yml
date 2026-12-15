@@ -16,6 +16,10 @@ updates:
         update-types: [minor, patch]
       majeures:
         update-types: [major]
+    ignore:
+      # versions impaires de Node, sans LTS : jamais en production (PR #43 fermée, exclusion perdue à la génération commune du 15/12)
+      - dependency-name: "node"
+        versions: ["23.x", "25.x", "27.x", "29.x"]
   - package-ecosystem: docker
     directories: [/]
     schedule: { interval: weekly, day: wednesday, time: "01:26", timezone: Europe/Paris }
@@ -24,6 +28,10 @@ updates:
         update-types: [minor, patch]
       images-majeures:
         update-types: [major]
+    ignore:
+      # versions impaires de Node, sans LTS : jamais en production (PR #43 fermée, exclusion perdue à la génération commune du 15/12)
+      - dependency-name: "node"
+        versions: ["23.x", "25.x", "27.x", "29.x"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly, day: wednesday, time: "01:26", timezone: Europe/Paris }
