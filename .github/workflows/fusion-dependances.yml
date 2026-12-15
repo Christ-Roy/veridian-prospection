@@ -9,6 +9,7 @@ on:
   workflow_run:
     workflows: ["Prospection CI/CD", "Prospection — security CVE (Trivy)"]
     types: [completed]
+    branches: ['dependabot/**']
 permissions:
   contents: write
   pull-requests: write
@@ -17,7 +18,7 @@ permissions:
   statuses: read
 jobs:
   fusion:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && startsWith(github.event.workflow_run.head_branch, 'dependabot/') && github.event.workflow_run.actor.login == 'dependabot[bot]'
     uses: Christ-Roy/fusion-dependabot/.github/workflows/fusion-dependances.yml@main
     with:
       ci_workflow: prospection-ci.yml
