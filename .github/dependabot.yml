@@ -5,7 +5,7 @@ version: 2
 updates:
   - package-ecosystem: npm
     directory: /
-    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Paris }
+    schedule: { interval: weekly, day: wednesday, time: "01:26", timezone: Europe/Paris }
     open-pull-requests-limit: 5
     groups:
       securite:
@@ -18,7 +18,7 @@ updates:
         update-types: [major]
   - package-ecosystem: docker
     directories: [/]
-    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Paris }
+    schedule: { interval: weekly, day: wednesday, time: "01:26", timezone: Europe/Paris }
     groups:
       images:
         update-types: [minor, patch]
@@ -26,7 +26,7 @@ updates:
         update-types: [major]
   - package-ecosystem: github-actions
     directory: /
-    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Paris }
+    schedule: { interval: weekly, day: wednesday, time: "01:26", timezone: Europe/Paris }
     groups:
       actions:
         update-types: [minor, patch]
