@@ -442,29 +442,28 @@ def _numeros_clients(c, base: str) -> list[str]:
 
 
 def _arbre(r) -> tuple[dict[str, str], dict[str, str]]:
-    """Dossiers et segments de l'espace (nom -> id), lus dans l'arbre de lister_segments_atlas, quelle que soit sa profondeur."""
+    """Dossiers et segments de l'espace (nom -> id), lus dans la réponse de lister_segments_atlas : `{dossiers: [...],
+    segments: [...]}`. Chaque élément est classé par la liste qui le contient, à toute profondeur (sous-dossiers compris)."""
     dossiers: dict[str, str] = {}
     segments: dict[str, str] = {}
 
-    def visiter(n, dans_dossier=False):
+    def visiter(n, cible: dict[str, str] | None):
         if isinstance(n, list):
             for x in n:
-                visiter(x, dans_dossier)
+                visiter(x, cible)
             return
         if not isinstance(n, dict):
             return
-        genre = n.get("type") or n.get("genre") or ""
-        nom, ident = n.get("nom") or n.get("name"), n.get("id")
-        enfants = [n[k] for k in ("dossiers", "segments", "enfants", "children", "items", "marches") if k in n]
-        if nom and ident:
-            if genre in ("dossier", "folder") or ("segments" in n and "filtre" not in n) or "sous_dossiers" in n:
-                dossiers.setdefault(nom, ident)
-            elif genre in ("segment", "marche", "cible") or "version" in n or "filtre" in n:
-                segments.setdefault(nom, ident)
-        for e in enfants + ([n["sous_dossiers"]] if "sous_dossiers" in n else []):
-            visiter(e)
+        nom, ident = n.get("nom"), n.get("id")
+        if cible is not None and isinstance(nom, str) and isinstance(ident, str):
+            cible.setdefault(nom, ident)
+        for k, v in n.items():
+            if k in ("dossiers", "sous_dossiers"):
+                visiter(v, dossiers)
+            elif k in ("segments", "marches", "cibles"):
+                visiter(v, segments)
 
-    visiter(r)
+    visiter(r, None)
     return dossiers, segments
 
 
@@ -502,7 +501,15 @@ def c_appliquer(a):
         etape("organisation au Hub", ("deja" if isinstance(r, dict) and r.get("already_existed") else "fait") if T else "echec", None if T else r)
     if not T and not a.a_blanc:
         sortie(500, {"plan": plan})
-    # 2. Organisation réglée au Hub, Prospection cochée : le document d'organisation part vers Prospection (membres compris).
+    # 2. Espace Prospection ouvert (provisionné et relié par le Hub) AVANT le réglage : sinon le document d'organisation part
+    #    vers un espace qui n'existe pas encore (tenant_not_linked). Rejouer n'en crée pas un second.
+    if a.a_blanc or not T:
+        etape("espace Prospection", "a_faire")
+    else:
+        rc, r = hub_cli("raw", "POST", f"/api/admin/tenants/{T}/ouvrir", "--data", json.dumps({"apps": ["prospection"]}))
+        etat = next((x.get("etat") for x in (r.get("apps") or []) if x.get("app") == "prospection"), None) if isinstance(r, dict) else None
+        etape("espace Prospection", "fait" if etat in ("ouverte", "deja_ouverte", "deja") else "echec", None if etat else r)
+    # 3. Organisation réglée au Hub, Prospection cochée : le document d'organisation part vers Prospection (membres compris).
     apps = d.get("apps") or ["prospection"]
     if "prospection" not in apps:
         apps = [*apps, "prospection"]
@@ -510,15 +517,9 @@ def c_appliquer(a):
         etape("organisation réglée au Hub (modules)", "a_faire", {"apps": apps})
     else:
         rc, r = hub_cli("org", "regler", T, "--type", d.get("type", "organisation"), "--nom", nom, "--modules", ",".join(apps))
-        ok = rc == 0 and isinstance(r, dict)
+        emissions = r.get("emissions", []) if isinstance(r, dict) else []
+        ok = rc == 0 and all(e.get("etat") == "applique" for e in emissions if e.get("app") == "prospection")
         etape("organisation réglée au Hub (modules)", "fait" if ok else "echec", None if ok else r)
-    # 3. Espace Prospection ouvert (provisionné et relié par le Hub). Rejouer n'en crée pas un second.
-    if a.a_blanc or not T:
-        etape("espace Prospection", "a_faire")
-    else:
-        rc, r = hub_cli("raw", "POST", f"/api/admin/tenants/{T}/ouvrir", "--data", json.dumps({"apps": ["prospection"]}))
-        etat = next((x.get("etat") for x in (r.get("apps") or []) if x.get("app") == "prospection"), None) if isinstance(r, dict) else None
-        etape("espace Prospection", "fait" if etat in ("ouverte", "deja_ouverte", "deja") else "echec", None if etat else r)
     # 4. Membres : pré-inscrits au Hub (ils entrent avec leur adresse prouvée, puis rejoignent l'organisation).
     membres = [{"email": x.strip().lower(), "role": "member"} if isinstance(x, str) else {"email": x["email"].strip().lower(), "role": x.get("role", "member")} for x in d.get("membres") or []]
     if membres:

@@ -126,6 +126,14 @@ class Garde(unittest.TestCase):
         for attendu in ("clés inconnues", "filtre.conditions", "nom en double", "dossier « absent »", "rien n'a été fait"):
             self.assertIn(attendu, p.stderr)
 
+    def test_appliquer_reconnait_dossiers_et_segments_existants(self):
+        # Forme réelle de lister_segments_atlas (relevée en prod le 15/12) : sans elle, appliquer recréait les dossiers.
+        sys.path.insert(0, os.path.join(self.d, "cli"))
+        import prospection_cli
+        r = {"dossiers": [{"id": "d1", "nom": "Analyse marché", "parent_id": None, "sous_dossiers": [{"id": "d2", "nom": "Sous"}]}],
+             "segments": [{"id": "s1", "nom": "Paysagistes", "dossier_id": "d1", "parent_id": None, "version": 1, "scoring": 1}], "peut_ecrire": True}
+        self.assertEqual(prospection_cli._arbre(r), ({"Analyse marché": "d1", "Sous": "d2"}, {"Paysagistes": "s1"}))
+
     def test_exemple_d_organisation_lisible_et_valide(self):
         try:
             import yaml  # noqa: F401

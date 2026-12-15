@@ -10,8 +10,8 @@ Le fichier d'un vrai client vit dans son dossier (`~/veridian/clients/<client>/p
 | Étape | Par | Rejouée |
 |---|---|---|
 | Organisation et compte du responsable | `hub users:create <email> --organisation` (le Hub seul crée une identité) | retrouvée (`deja`) |
+| Espace Prospection ouvert et relié | `POST /api/admin/tenants/<id>/ouvrir` au Hub (provisionnement de Prospection) | `deja` (ouvert AVANT le réglage, sinon le document d'organisation n'a pas où aller) |
 | Organisation réglée, module Prospection coché | `hub org regler` : le document d'organisation part vers Prospection | réappliquée |
-| Espace Prospection ouvert et relié | `POST /api/admin/tenants/<id>/ouvrir` au Hub (provisionnement de Prospection) | `deja` |
 | Membres | `hub org importer` : pré-inscrits, ils entrent avec leur adresse prouvée | ligne par ligne |
 | Dossiers | outil `creer_dossier` | `deja` si le nom existe |
 | Marchés (filtre, colonnes, note) puis scoring | outils `creer_segment`, `definir_scoring` | `deja` si le nom existe |
