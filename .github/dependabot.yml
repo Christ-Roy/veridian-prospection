@@ -16,6 +16,11 @@ updates:
         update-types: [minor, patch]
       majeures:
         update-types: [major]
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+      semver-minor-days: 7
+      semver-patch-days: 3
     ignore:
       # versions impaires de Node, sans LTS : jamais en production (PR #43 fermée, exclusion perdue à la génération commune du 15/12)
       - dependency-name: "node"
@@ -28,6 +33,8 @@ updates:
         update-types: [minor, patch]
       images-majeures:
         update-types: [major]
+    cooldown:
+      default-days: 7
     ignore:
       # versions impaires de Node, sans LTS : jamais en production (PR #43 fermée, exclusion perdue à la génération commune du 15/12)
       - dependency-name: "node"
@@ -40,3 +47,5 @@ updates:
         update-types: [minor, patch]
       actions-majeures:
         update-types: [major]
+    cooldown:
+      default-days: 7
