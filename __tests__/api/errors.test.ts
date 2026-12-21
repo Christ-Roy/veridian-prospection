@@ -162,6 +162,34 @@ describe("POST /api/errors — error cases", () => {
     const body = (await readJson(blocked)) as { reason?: string };
     expect(body?.reason).toBe("rate_limited");
   });
+
+  test("usurpation : changer la gauche de X-Forwarded-For ne remet pas le compteur à zéro (audit 21/12)", async () => {
+    const { POST } = await import("@/app/api/errors/route");
+    // Traefik ajoute à droite l'adresse du pair réel ; la gauche est écrite par le client.
+    const reel = `8.8.4.${Math.floor(Math.random() * 250)}`;
+    for (let i = 0; i < 10; i++) {
+      const r = await POST(postReq({ message: `u${i}` }, `6.6.6.${i}, ${reel}`));
+      expect(r.status).toBe(204);
+    }
+    const blocked = await POST(postReq({ message: "over" }, `7.7.7.7, ${reel}`));
+    expect(blocked.status).toBe(429);
+  });
+
+  test("plafond de l'instance : un flot d'adresses tournantes s'arrête à 300 par minute", async () => {
+    // Horloge avancée de 10 min : les appels des tests précédents sortent de la fenêtre. Dernier test qui poste.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 600_000 });
+    try {
+      const { POST } = await import("@/app/api/errors/route");
+      let refus = 0;
+      for (let i = 0; i < 320; i++) {
+        const r = await POST(postReq({ message: `f${i}` }, `45.${i >> 8}.${i & 255}.1`));
+        if (r.status === 429) refus++;
+      }
+      expect(refus).toBe(20);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("helpers exportés (sabotage-test bait)", () => {

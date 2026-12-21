@@ -32,7 +32,17 @@ vi.mock("@/lib/auth-config", () => ({ auth: async () => null }));
 
 const racine = path.resolve(__dirname, "../../src/app/api");
 const fichiers = (d: string): string[] => readdirSync(d).flatMap((f) => (statSync(path.join(d, f)).isDirectory() ? fichiers(path.join(d, f)) : f === "route.ts" ? [path.join(d, f)] : []));
-const routes = fichiers(racine).filter((f) => /\b(requireHubHmac|verifierAppelHub)\b\s*(<[^>]*>)?\(/.test(readFileSync(f, "utf8"))).map((f) => path.relative(racine, f));
+// Routes PUBLIQUES dont seul le détail est signé : sans signature elles répondent (200), jamais 401. Chacune prouve
+// ailleurs ce qu'elle rend à un anonyme. status : `{ status }` seul (__tests__/api/status.test.ts, audit du 21/12/2026).
+const PUBLIQUES_DETAIL_SIGNE = new Set(["status/route.ts"]);
+const routes = fichiers(racine)
+  .filter((f) => /\b(requireHubHmac|verifierAppelHub)\b\s*(<[^>]*>)?\(/.test(readFileSync(f, "utf8")))
+  .map((f) => path.relative(racine, f))
+  .filter((r) => !PUBLIQUES_DETAIL_SIGNE.has(r));
+
+test("une exception publique existe encore et appelle bien la vérification", () => {
+  for (const r of PUBLIQUES_DETAIL_SIGNE) expect(readFileSync(path.join(racine, r), "utf8")).toMatch(/verifierAppelHub\(/);
+});
 const ID = "11111111-1111-4111-8111-111111111111";
 const CORPS = { hub_user_id: ID, hub_tenant_id: ID, tenant_id: ID, user_id: ID, email: "a@exemple.fr", owner_email: "a@exemple.fr", plan: "pro", role: "member" };
 

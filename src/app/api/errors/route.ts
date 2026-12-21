@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { computeDedupeKey, bucketToHour } from "@/lib/errors/dedupe";
 import { prisma } from "@/lib/prisma";
+import { cleDebitClient } from "@/lib/ip-client";
+import { isRateLimited } from "@/lib/rate-limit";
 
 /**
  * POST /api/errors — client-side error reporting endpoint.
@@ -11,8 +13,10 @@ import { prisma } from "@/lib/prisma";
  *
  * Best-effort : if the DB write fails, the response is still 204 — we never
  * want a logging endpoint to surface errors to the ClientErrorBoundary
- * (which would just re-POST them, hello loop). Rate limit (10/min/IP) is
- * the first line of defense, the dedupe upsert is the second.
+ * (which would just re-POST them, hello loop). Débit : 10/min par client (adresse
+ * vue par le dernier proxy de confiance, jamais la gauche de X-Forwarded-For que le
+ * client écrit) et 300/min pour toute l'instance, contre un flot d'adresses
+ * tournantes (audit du 21/12/2026). Le dédoublonnage par heure vient ensuite.
  */
 
 const MAX_MESSAGE = 1000;
@@ -20,7 +24,8 @@ const MAX_STACK = 2000;
 const MAX_URL = 2000;
 const MAX_USER_AGENT = 200;
 
-const recentErrors = new Map<string, number>();
+const DEBIT_CLIENT = 10;
+const DEBIT_INSTANCE = 300;
 
 type IncomingPayload = {
   message?: unknown;
@@ -40,17 +45,9 @@ function asString(v: unknown, max: number): string | null {
 
 
 export async function POST(request: NextRequest) {
-  const ip = request.headers.get("x-forwarded-for") || "unknown";
   const now = Date.now();
-  const minuteBucket = Math.floor(now / 60_000);
-  const key = `${ip}-${minuteBucket}`;
-  const count = recentErrors.get(key) ?? 0;
-  if (count >= 10) {
+  if (isRateLimited(`errors:${cleDebitClient(request.headers)}`, DEBIT_CLIENT, 60_000) || isRateLimited("errors:instance", DEBIT_INSTANCE, 60_000)) {
     return NextResponse.json({ ok: false, reason: "rate_limited" }, { status: 429 });
-  }
-  recentErrors.set(key, count + 1);
-  for (const [k] of recentErrors) {
-    if (!k.endsWith(`-${minuteBucket}`)) recentErrors.delete(k);
   }
 
   let body: IncomingPayload;

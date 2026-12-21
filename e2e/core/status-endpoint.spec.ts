@@ -24,30 +24,12 @@ const PROSPECTION_URL =
   process.env.PROSPECTION_URL || "https://prospection.staging.veridian.site";
 
 test.describe("/api/status endpoint", () => {
-  test("returns well-formed JSON with all expected fields", async ({ request }) => {
+  test("anonyme : l'état global seul (audit du 21/12/2026)", async ({ request }) => {
     const res = await request.get(`${PROSPECTION_URL}/api/status`);
-    // Accept both 200 (healthy/degraded) and 503 (unhealthy) — both must
-    // return the same shape.
     expect([200, 503]).toContain(res.status());
-
     const body = await res.json();
-
-    // Top-level fields
-    expect(body).toHaveProperty("status");
+    expect(Object.keys(body)).toEqual(["status"]);
     expect(["healthy", "degraded", "unhealthy"]).toContain(body.status);
-    expect(body).toHaveProperty("db");
-    expect(["ok", "fail"]).toContain(body.db);
-    expect(body).toHaveProperty("auth");
-    expect(["ok", "fail"]).toContain(body.auth);
-
-    // Meta
-    expect(body).toHaveProperty("version");
-    expect(body).toHaveProperty("uptime_s");
-    expect(typeof body.uptime_s).toBe("number");
-    expect(body).toHaveProperty("timestamp");
-    expect(body).toHaveProperty("checks_ms");
-    expect(body.checks_ms).toHaveProperty("db");
-    expect(typeof body.checks_ms.db).toBe("number");
   });
 
   test("ne fuite AUCUN compteur business (route publique — pentest T16 L1)", async ({ request }) => {
@@ -59,26 +41,6 @@ test.describe("/api/status endpoint", () => {
     expect(body).not.toHaveProperty("followups_count");
     expect(body).not.toHaveProperty("claude_activity_count");
     expect(body).not.toHaveProperty("workspaces_count");
-  });
-
-  test("timestamp is recent (< 60s old)", async ({ request }) => {
-    const res = await request.get(`${PROSPECTION_URL}/api/status`);
-    const body = await res.json();
-    const ts = new Date(body.timestamp).getTime();
-    const ageMs = Date.now() - ts;
-    expect(ageMs, `timestamp should be < 60s old, got ${ageMs}ms`).toBeLessThan(60_000);
-    expect(ageMs, `timestamp should not be in the future`).toBeGreaterThanOrEqual(-5_000);
-  });
-
-  test("db ping completes under 5s", async ({ request }) => {
-    const res = await request.get(`${PROSPECTION_URL}/api/status`);
-    const body = await res.json();
-    if (body.db === "ok") {
-      expect(
-        body.checks_ms.db,
-        `db check took ${body.checks_ms.db}ms, expected < 5000`
-      ).toBeLessThan(5000);
-    }
   });
 
   test("endpoint is reachable without auth cookies", async ({ request }) => {

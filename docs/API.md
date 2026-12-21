@@ -52,6 +52,7 @@ Format : `docs/ORGANISATION-AS-CODE.md`, exemple : `exemples/organisation.exempl
 | `membres:geler` | Gèle des membres (lecture seule, plan dépassé) : {hub_user_ids?, reason?}. | `POST /api/tenants/[id]/freeze-members` |
 | `organisation` | Document d'organisation servi (GET), ou applique celui du Hub (--json, POST : nom, type, marque, membres). | `GET /api/hub/organisations/sync`<br>`POST /api/hub/organisations/sync` |
 | `outil:admin` | Exécute un outil MCP dans une organisation (--org), avec la connexion de l'opérateur ou un compte de service d'organisation (--compte-service <PRÉFIXE du coffre>). | `POST /api/mcp` |
+| `statut` | Contrôles détaillés (base, authentification) et leurs durées, pour la surveillance. Un anonyme ne lit que l'état global. | `GET /api/status` |
 | `utilisateur` | Un compte et ses espaces, par hub_user_id ou adresse (ce que lit `hub reconcile`). | `GET /api/users/by-email` |
 | `utilisateur:sync` | Copie d'un compte du Hub : {hub_user_id, email?, name?, deleted?, revoke_sessions?}. | `POST /api/hub/users/sync` |
 | `utilisateurs` | Comptes connus de Prospection et leur lien au Hub (relevé de réconciliation). | `GET /api/hub/users` |
@@ -69,7 +70,6 @@ Format : `docs/ORGANISATION-AS-CODE.md`, exemple : `exemples/organisation.exempl
 | Commande | Ce qu'elle fait | Routes |
 |---|---|---|
 | `sante` | État de l'app (base comprise) : 200 ou 503 en 2 s au plus. | `GET /api/health` |
-| `statut` | Contrôles détaillés (base, authentification) et leurs durées, pour la surveillance. | `GET /api/status` |
 | `version` | Commit servi, version et date de construction. | `GET /api/version` |
 
 ## Routes HTTP
@@ -111,7 +111,7 @@ Format : `docs/ORGANISATION-AS-CODE.md`, exemple : `exemples/organisation.exempl
 | GET | `/api/oidc/login` | `src/app/api/oidc/login/route.ts` | écran ou machine : écran : départ vers le Hub (code + PKCE) ; en CLI : `veridian login`. |
 | POST | `/api/oidc/logout` | `src/app/api/oidc/logout/route.ts` | écran ou machine : écran : bouton « Se déconnecter » ; en CLI : `veridian logout`. |
 | POST | `/api/sso/issue-magic-link` | `src/app/api/sso/issue-magic-link/route.ts` | `prospection-admin lien` |
-| GET | `/api/status` | `src/app/api/status/route.ts` | `prospection[-admin] statut` |
+| GET | `/api/status` | `src/app/api/status/route.ts` | `prospection-admin statut` |
 | POST | `/api/tenants/[id]/freeze-members` | `src/app/api/tenants/[id]/freeze-members/route.ts` | `prospection-admin membres:geler` |
 | GET | `/api/tenants/[id]/health` | `src/app/api/tenants/[id]/health/route.ts` | `prospection-admin espace:sante` |
 | POST | `/api/tenants/[id]/purge` | `src/app/api/tenants/[id]/purge/route.ts` | `prospection-admin espace:purger` |

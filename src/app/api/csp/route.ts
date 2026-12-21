@@ -1,12 +1,13 @@
 /** Réception des violations de la CSP (VER-265) : une ligne `csp_violation` par rapport, jamais d'erreur rendue au navigateur. */
 import { CHEMIN_RAPPORT, resumerRapport } from "@/lib/csp";
 import { isRateLimited } from "@/lib/rate-limit";
+import { cleDebitClient } from "@/lib/ip-client";
 
 export const dynamic = "force-dynamic";
 const vide = () => new Response(null, { status: 204 });
 
 export async function POST(req: Request) {
-  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "inconnue";
+  const ip = cleDebitClient(req.headers);
   if (isRateLimited(`csp:${ip}`, 30, 60_000)) return vide();
   const texte = await req.text().catch(() => "");
   if (!texte || texte.length > 16_384) return vide();

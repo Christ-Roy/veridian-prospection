@@ -17,13 +17,25 @@ const { prismaMock } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@/lib/prisma", () => ({ prisma: prismaMock }));
+const { verifierMock } = vi.hoisted(() => ({ verifierMock: vi.fn() }));
 
-import { GET } from "@/app/api/status/route";
-import { readJson } from "./_helpers";
+vi.mock("@/lib/prisma", () => ({ prisma: prismaMock }));
+vi.mock("@/lib/hub/secrets", () => ({ verifierAppelHub: verifierMock }));
+
+import { GET as GETRoute } from "@/app/api/status/route";
+import { oublierReleve } from "@/lib/etat-service";
+import { makeRequest, readJson } from "./_helpers";
+
+// Le détail ne part que sur un appel signé comme le Hub (audit du 21/12/2026).
+const signe = () => makeRequest("/api/status", { headers: { "x-veridian-hub-signature": "ab" } });
+const GET = () => GETRoute(signe());
 
 describe("GET /api/status", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    oublierReleve();
+    verifierMock.mockResolvedValue({ ok: true, cle: "courant", version: "v2" });
+  });
 
   test("returns 200 healthy when DB ping ok + auth Prisma ok", async () => {
     prismaMock.$queryRaw.mockResolvedValue([{ ok: 1, c: BigInt(0) }]);
@@ -96,5 +108,38 @@ describe("GET /api/status", () => {
     expect(body).not.toHaveProperty("followups_count");
     expect(body).not.toHaveProperty("claude_activity_count");
     expect(body).not.toHaveProperty("workspaces_count");
+  });
+
+  // ── Audit du 21/12/2026 : un anonyme ne lit que l'état global ─────────
+  test("anonyme : { status } seul, ni base, ni auth, ni durées, ni version", async () => {
+    prismaMock.$queryRaw.mockResolvedValue([{ ok: 1 }]);
+    prismaMock.user.count.mockResolvedValue(3);
+    const res = await GETRoute(makeRequest("/api/status"));
+    expect(res.status).toBe(200);
+    expect(await readJson(res)).toEqual({ status: "healthy" });
+    expect(verifierMock).not.toHaveBeenCalled();
+  });
+
+  test("anonyme, base tombée : 503 et { status: unhealthy } seul", async () => {
+    prismaMock.$queryRaw.mockRejectedValue(new Error("db down"));
+    prismaMock.user.count.mockResolvedValue(3);
+    const res = await GETRoute(makeRequest("/api/status"));
+    expect(res.status).toBe(503);
+    expect(await readJson(res)).toEqual({ status: "unhealthy" });
+  });
+
+  test("signature fausse : { status } seul", async () => {
+    verifierMock.mockResolvedValue({ ok: false, reason: "bad_signature" });
+    prismaMock.$queryRaw.mockResolvedValue([{ ok: 1 }]);
+    prismaMock.user.count.mockResolvedValue(3);
+    expect(await readJson(await GETRoute(signe()))).toEqual({ status: "healthy" });
+  });
+
+  test("un flot d'appels anonymes ne fait qu'un relevé en base par 5 s", async () => {
+    prismaMock.$queryRaw.mockResolvedValue([{ ok: 1 }]);
+    prismaMock.user.count.mockResolvedValue(3);
+    for (let i = 0; i < 20; i++) await GETRoute(makeRequest("/api/status"));
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prismaMock.user.count).toHaveBeenCalledTimes(1);
   });
 });

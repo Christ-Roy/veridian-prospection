@@ -107,7 +107,7 @@ describe("appel du Hub", () => {
   test("trace la provenance et le secret employé, sans secret, signature, ni adresse de la requête", async () => {
     expect((await verifierAppelHub(req(SECOND), "")).ok).toBe(true);
     expect((await verifierAppelHub(req(TIERS), "")).ok).toBe(false);
-    expect(traces).toEqual(["[hub-hmac] accepte cle=second version=v1 chemin=/api/users/by-email ip=203.0.113.7, 10.0.0.1", "[hub-hmac] refus motif=invalid_signature version=v1 chemin=/api/users/by-email ip=203.0.113.7, 10.0.0.1"]);
+    expect(traces).toEqual(["[hub-hmac] accepte cle=second version=v1 chemin=/api/users/by-email ip=203.0.113.7", "[hub-hmac] refus motif=invalid_signature version=v1 chemin=/api/users/by-email ip=203.0.113.7"]);
   });
   test("une adresse forgée n'écrit pas de fausse ligne au journal", async () => {
     await verifierAppelHub(req(TIERS, { "x-forwarded-for": "1.2.3.4 [hub-hmac] accepte cle=courant" }), "");

@@ -236,9 +236,9 @@ def c_version(a):
     sortie(*public("GET", "/api/version"))
 
 
-@commande("statut", "commun", "Contrôles détaillés (base, authentification) et leurs durées, pour la surveillance.", [("GET", "/api/status")])
+@commande("statut", "admin", "Contrôles détaillés (base, authentification) et leurs durées, pour la surveillance. Un anonyme ne lit que l'état global.", [("GET", "/api/status")])
 def c_statut(a):
-    sortie(*public("GET", "/api/status"))
+    sortie(*hmac_hub("GET", "/api/status"))
 
 
 # --- client : outils MCP (sa connexion Veridian) et API par marché (sa clé atl_)

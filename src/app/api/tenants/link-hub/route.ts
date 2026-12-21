@@ -15,12 +15,13 @@ import { prisma } from "@/lib/prisma";
 import { secretCourant, verifierAppelHub } from "@/lib/hub/secrets";
 import { lierTenantHub, UUID_RE } from "@/lib/hub/link-tenant";
 import { isRateLimited } from "@/lib/rate-limit";
+import { cleDebitClient } from "@/lib/ip-client";
 
 // Le Hub relie tous les tenants d'une traite : plus large que provision (10/min), toujours borné.
 const DEBIT_MAX = 300;
 
 export async function POST(request: NextRequest) {
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  const ip = cleDebitClient(request.headers);
   if (isRateLimited(`link-hub:${ip}`, DEBIT_MAX, 60_000)) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }

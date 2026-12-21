@@ -1,16 +1,18 @@
 /**
  * GET /api/status — detailed state snapshot for monitoring.
  *
- * Public, no auth. Used by the VPS monitoring scripts
- * (/opt/veridian/monitoring/prod-healthcheck.sh) to surface more signal
- * than the minimal /api/health route.
+ * Public : `{ status }` seul (200, ou 503 si la base tombe). Le détail ci-dessous
+ * (base, authentification, durées, version, uptime) ne part que sur un appel signé
+ * comme le Hub (HMAC v2, `prospection-admin statut`) : l'audit du 21/12/2026 a relevé
+ * qu'un anonyme lisait l'état interne. Le résultat est gardé 5 s, pour qu'un flot
+ * d'appels anonymes ne devienne pas un flot de requêtes en base.
  *
  * SÉCURITÉ — cette route est PUBLIQUE : elle NE DOIT PAS exposer les
  * volumes business (entreprises, outreach, workspaces…). Ça divulgue la
  * taille du business à n'importe qui (pentest T16 finding L1). Les
  * compteurs sont servis par GET /api/admin/stats, derrière requireAdmin().
  *
- * Shape:
+ * Forme du détail (appel signé) :
  *   {
  *     status: 'healthy' | 'degraded' | 'unhealthy',
  *     db: 'ok' | 'fail',
@@ -22,34 +24,14 @@
  *     checks_ms: { db, auth },
  *   }
  */
-import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { NextRequest, NextResponse } from "next/server";
+import { verifierAppelHub } from "@/lib/hub/secrets";
+import { releverEtat } from "@/lib/etat-service";
 
 const STARTED_AT = Date.now();
 
-async function checkDb(): Promise<{ ok: boolean; ms: number }> {
-  const start = Date.now();
-  try {
-    const ping = await prisma.$queryRaw<[{ ok: number }]>`SELECT 1 as ok`;
-    return { ok: ping[0]?.ok === 1, ms: Date.now() - start };
-  } catch {
-    return { ok: false, ms: Date.now() - start };
-  }
-}
-
-async function checkAuth(): Promise<{ ok: boolean; ms: number }> {
-  const start = Date.now();
-  try {
-    // Auth.js v5 — vérifie que la table users (Prisma) répond
-    await prisma.user.count();
-    return { ok: true, ms: Date.now() - start };
-  } catch {
-    return { ok: false, ms: Date.now() - start };
-  }
-}
-
-export async function GET() {
-  const [db, auth] = await Promise.all([checkDb(), checkAuth()]);
+export async function GET(request: NextRequest) {
+  const { db, auth } = await releverEtat();
 
   const allOk = db.ok && auth.ok;
   const critical = !db.ok;
@@ -58,6 +40,10 @@ export async function GET() {
     : allOk
       ? "healthy"
       : "degraded";
+
+  const code = critical ? 503 : 200;
+  const signe = request.headers.has("x-veridian-hub-signature") && (await verifierAppelHub(request, "")).ok;
+  if (!signe) return NextResponse.json({ status }, { status: code });
 
   const body = {
     status,
@@ -73,5 +59,5 @@ export async function GET() {
     },
   };
 
-  return NextResponse.json(body, { status: critical ? 503 : 200 });
+  return NextResponse.json(body, { status: code });
 }

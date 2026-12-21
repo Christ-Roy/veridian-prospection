@@ -14,6 +14,7 @@
  *   chemin et requête tels que reçus, encodés. Usage unique : une signature v2 déjà servie est refusée, toutes
  *   instances confondues (table compteurs). Mêmes règles que le CRM et Notifuse.
  */
+import { adresseClient } from "@/lib/ip-client";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -108,7 +109,7 @@ export async function verifierAppelHub(request: NextRequest, corps: string, env:
     if (!accepte) v = { ok: false, reason: "signature_replayed" };
   }
   const propre = (s: string | null) => (s ?? "").replace(/[^0-9a-fA-F.:, ]/g, "").slice(0, 80) || "inconnue";
-  const ligne = `[hub-hmac] ${v.ok ? `accepte cle=${v.cle} version=${v.version}` : `refus motif=${v.reason} version=${v2 ? "v2" : "v1"}`} chemin=${request.nextUrl.pathname} ip=${propre(request.headers.get("x-forwarded-for"))}`;
+  const ligne = `[hub-hmac] ${v.ok ? `accepte cle=${v.cle} version=${v.version}` : `refus motif=${v.reason} version=${v2 ? "v2" : "v1"}`} chemin=${request.nextUrl.pathname} ip=${propre(adresseClient(request.headers))}`;
   if (v.ok) console.log(ligne);
   else console.warn(ligne);
   return v;
