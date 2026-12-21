@@ -104,6 +104,17 @@ job "prospection" {
         "traefik.http.routers.prospectionprod.tls.certresolver=letsencrypt",
         # Fiche 34 (infra) : rejeu des GET et HEAD sur 502, 503, 504, en dernier de la chaîne ; puis le contrôle actif, superficiel.
         "traefik.http.routers.prospectionprod.middlewares=retry-idempotent@file",
+        # 21/12/2026 : X-Robots-Tag noindex (Search Console : pages d'app indexées en double). Routeur AJOUTÉ sous un
+        # nouveau nom (infra scripts/garde-tags-canari.py : jamais modifier un nom existant d'un job à canari), même règle et
+        # mêmes middlewares que l'ancien, priorité 45 : devant lui (37 = longueur de sa règle).
+        "traefik.http.middlewares.prospection-noindex.headers.customresponseheaders.X-Robots-Tag=noindex, nofollow",
+        "traefik.http.routers.prospectionui.rule=Host(`prospection.app.veridian.site`)",
+        "traefik.http.routers.prospectionui.priority=45",
+        "traefik.http.routers.prospectionui.service=prospection",
+        "traefik.http.routers.prospectionui.entrypoints=websecure",
+        "traefik.http.routers.prospectionui.tls=true",
+        "traefik.http.routers.prospectionui.tls.certresolver=letsencrypt",
+        "traefik.http.routers.prospectionui.middlewares=prospection-noindex,retry-idempotent@file", # retry en dernier (fiche 34)
         "traefik.http.services.prospection.loadbalancer.healthcheck.path=/api/version",
         "traefik.http.services.prospection.loadbalancer.healthcheck.interval=5s",
         "traefik.http.services.prospection.loadbalancer.healthcheck.timeout=2s",
