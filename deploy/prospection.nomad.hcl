@@ -245,9 +245,21 @@ HUB_WEBHOOK_TOKEN={{ .HUB_WEBHOOK_TOKEN }}
 OPENROUTER_VERIDIAN_KEY={{ .OPENROUTER_VERIDIAN_KEY }}
 CLICKHOUSE_PASSWORD={{ .CLICKHOUSE_PASSWORD }}
 {{ end }}
-{{ with nomadVar "nomad/jobs/prospection" }}DATABASE_URL=postgresql://prospection:{{ .PG_SAAS_PASSWORD }}@172.26.64.1:15432/prospection?connection_limit=8&pool_timeout=10{{ end }}
+{{ with nomadVar "nomad/jobs/prospection" }}DATABASE_URL=postgresql://prospection:{{ .PG_SAAS_PASSWORD }}@172.26.64.1:15432/prospection?connection_limit=8&pool_timeout=10&sslmode=require&sslcert=/secrets/pg-saas-ac.crt&sslaccept=strict{{ end }}
 EOH
       }
+      # 22/12/2026 (CASA Config 4, nomad-veridian fiche 58) : certificat de l'AC interne de pg-saas (aucun secret), lu dans
+      # pki/pg-saas-ac-publique (politique prospection-lit-ac-pg-saas). Prisma : sslcert = certificat qui VERIFIE le serveur (pas un certificat
+      # client), sslaccept=strict = chaine et nom d'hote verifies (172.26.64.1 est dans les SAN du certificat serveur).
+      template {
+        data        = <<EOH
+{{ with nomadVar "pki/pg-saas-ac-publique" }}{{ .ca_crt }}{{ end }}
+EOH
+        destination = "secrets/pg-saas-ac.crt"
+        perms       = "644"
+        change_mode = "restart"
+      }
+
       resources {
         cpu        = 500
         # 08/11 : reserve = memoire non reprenable mesuree (143 Mio) + 55 %, plafond = pointe (203 Mio) x 5. Avant : 7000 Mio,
