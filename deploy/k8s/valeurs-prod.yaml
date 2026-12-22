@@ -1,0 +1,25 @@
+# Prospection, prod. La CI écrira ici le tag servi (aujourd'hui seule la CI Nomad déploie : rien ne lit ce fichier).
+environnement: prod
+image: { tag: "0e07098" }                  # tag servi en prod au 23/12/2026. TOUJOURS entre guillemets : sans, YAML lit 0e07098 comme le nombre 0
+
+composants:
+  prospection:
+    replicas: 2                            # deux exemplaires sur deux zones, comme count = 2 + spread meta.zone
+    env:
+      DEPLOY_ENV: prod
+      NEXTAUTH_URL: https://prospection.app.veridian.site
+      APP_URL: https://prospection.app.veridian.site
+      NEXT_PUBLIC_SITE_URL: https://prospection.app.veridian.site
+      # ClickHouse ODH RESTE SUR NOMAD au début : sur Nomad, l'adresse est lue au catalogue (nomadService odh-clickhouse).
+      # Ici, en dur : relevée le 23/12/2026 (job odh-clickhouse-critical-app01, app-01 sur le tailnet). Port dynamique Nomad :
+      # il change si l'allocation est replacée. À remplacer, avant la bascule, par une adresse stable (voir SECRETS.md, « Écarts »).
+      CLICKHOUSE_URL: http://100.96.29.49:28123/
+    routes:
+      # Routeurs prospectionprod + prospectionui du HCL : X-Robots-Tag noindex, rejeu des GET/HEAD sur 502-504 en dernier.
+      - nom: prod
+        hotes: [prospection.app.veridian.site]
+        middlewares: [noindex, nouvel-essai]
+      # Routeurs prospection + prospectionsec : nom de laboratoire, réservé au tailnet (internal-only).
+      - nom: lab
+        hotes: [prospection-lab.veridian.site]
+        interne: true

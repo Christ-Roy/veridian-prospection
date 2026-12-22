@@ -1,0 +1,53 @@
+# Prospection (Atlas) sur k3s : ce qui est commun à tous les environnements. Contrat : ~/veridian-cluster/docs/CONTRAT-APP.md.
+# PRÉPARÉ, PAS BASCULÉ (23/12/2026) : la prod reste deploy/prospection.nomad.hcl, la CI Nomad ne change pas.
+# Traduction champ par champ de ce HCL ; tout écart est dit en commentaire.
+app: prospection
+domaine: saas
+image: { depot: ghcr.io/christ-roy/prospection }
+
+composants:
+  prospection:
+    # UID lu dans l'image servie (0e07098, `id` dans l'allocation prod) : uid=1001(nextjs) gid=65533(nogroup).
+    # Le Dockerfile crée le groupe nodejs (1001) mais `adduser --system` range nextjs dans nogroup : on reprend le réel.
+    utilisateur: 1001
+    groupe: 65533
+    ports: { http: 3000 }
+    # Nomad : cpu 500 MHz → 250m. Mémoire mesurée le 23/12 : 74 et 78 Mio en régime, 300 Mio au plus haut depuis le
+    # démarrage, pointe 203 Mio relevée le 08/11. 256Mi couvre le régime et les pointes courantes ; plafond inchangé (1 Gio).
+    ressources: { cpu: 250m, memoire: 256Mi, memoireMax: 1Gi }
+    tmpfs: { /tmp: 64Mi, /app/.next/cache: 128Mi }
+    # Traefik relit son catalogue : l'ancien pod sert encore 30 s pendant qu'il l'oublie (shutdown_delay du HCL).
+    videAvantArret: 30
+    secrets: [prospection-app]            # toutes les clés de la Variable nomad/jobs/prospection, mêmes noms
+    envSecret:
+      PG_SAAS_PASSWORD: { secret: prospection-app, cle: PG_SAAS_PASSWORD }
+    env:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      AUTH_TRUST_HOST: "true"
+      TRIAL_DAYS: "7"
+      NEXT_PUBLIC_TRIAL_DAYS: "7"        # inliné au build : ici pour la parité avec le HCL, sans effet sur le bundle
+      VAPID_SUBJECT: mailto:contact@veridian.site
+      NEXT_PUBLIC_HUB_URL: https://app.veridian.site
+      HUB_API_URL: https://app.veridian.site
+      OIDC_ISSUER: https://app.veridian.site/oidc
+      ATLAS_LIAISONS: "crm=*;notifuse=*"
+      ATLAS_GRATUIT_COORDONNEES: "fiches:20"
+      VERIDIAN_HMAC_REQUIRE_V2: "1"      # CONTRAT-HUB §6.1 : v1 refusée
+      ATLAS_PUBLIC_INDEX: "1"
+      LIAISON_URL_CRM: https://crm.app.veridian.site/mcp
+      LIAISON_URL_NOTIFUSE: https://notifuse.app.veridian.site/api/veridian/actions
+      CLICKHOUSE_USER: prospection_ro
+      # pg-saas en TLS vérifié (CASA, 22/12) : sslcert = l'AC qui vérifie le SERVEUR, sslaccept=strict = chaîne et nom d'hôte.
+      DATABASE_URL: "postgresql://prospection:$(PG_SAAS_PASSWORD)@pg-saas-rw.bases.svc:5432/prospection?connection_limit=8&pool_timeout=10&sslmode=require&sslcert=/ac/ca.crt&sslaccept=strict"
+    fichiersSecrets: { /ac: pg-saas-ca }
+    sondes:
+      # /api/version ne touche ni la base ni ClickHouse : c'est le contrôle superficiel du HCL (check et Traefik).
+      demarrage: { http: /api/version, toutesLes: 5 }
+      pret: { http: /api/version, toutesLes: 5, delaiMax: 2 }
+      # PAS /api/health en sonde de vie : il rend 503 dès que la base ne répond pas en 2 s (src/app/api/health/route.ts),
+      # donc une panne de pg-saas ferait redémarrer tous les pods en boucle. ClickHouse absent, lui, n'y rend que « degraded » (200).
+      # Ce que ce choix perd : sur Nomad, /api/health + check_restart relancent une allocation dont une connexion Prisma
+      # s'est figée (requête qui attend sans fin sur une connexion muette, src/lib/db-bornes.ts). Voir SECRETS.md, « Écarts ».
+      vie: { http: /api/version, toutesLes: 15, delaiMax: 5, echecs: 4 }
