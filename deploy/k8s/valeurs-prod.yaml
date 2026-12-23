@@ -4,6 +4,7 @@ image: { tag: "08ab72b" }                  # tag servi par Nomad au 23/12/2026 (
 
 composants:
   prospection:
+    recharger: [prospection-app]   # Reloader : pods renouveles un par un si un de ces Secrets change (jamais pg-saas-ca)
     replicas: 2                            # deux exemplaires sur deux zones, comme count = 2 + spread meta.zone
     env:
       DEPLOY_ENV: prod
