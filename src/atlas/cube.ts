@@ -43,7 +43,7 @@ export const EntreeCubeSchema = z.object({
   effectifs: z.array(z.string().regex(/^(NN|\d{2})$/)).max(20).optional().describe("Tranches d'effectif SIRENE (NN, 00, 01…53)"),
   creation_min: z.number().int().min(1800).max(2100).optional(),
   creation_max: z.number().int().min(1800).max(2100).optional(),
-  noms: z.array(z.string().regex(/^[a-z0-9]{2,40}$/)).max(5).optional().describe("Radicaux de mots du nom (chass, veterin) : tous présents ; compté sur la base complète, sans signaux"),
+  noms: z.array(z.string().regex(/^[a-z0-9]{2,40}-?$/)).max(5).optional().describe("Radicaux de mots du nom (chass, veterin ; « mari- » = formes de métier seules : mariage, marieur) : tous présents ; compté sur la base complète, sans signaux"),
   statut: z.enum(["actif", "ferme", "tous"]).default("actif"),
   axe: z.enum(Object.keys(AXES_CUBE) as [AxeCube, ...AxeCube[]]).optional(),
   limite: z.number().int().min(1).max(500).default(120),

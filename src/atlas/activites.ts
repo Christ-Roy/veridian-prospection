@@ -22,11 +22,24 @@ export function normaliser(s: string): string {
   return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
-/** Mots significatifs (3 lettres et plus, sans les mots vides), réduits à leur radical (pluriel, -eur, -age…). */
+/**
+ * Mots significatifs (3 lettres et plus, sans les mots vides), réduits à leur radical (pluriel, -eur, -age…).
+ * Un radical COURT (moins de 5 lettres) obtenu en retirant un suffixe de métier (-age, -eur, -euse, -ier, -ière)
+ * porte la marque DERIVE (« mari- ») : sa famille ne garde que les formes de métier (mariage, marieur), jamais le
+ * mot nu ni son pluriel (23/12 : « mariage » ramenait les 352 472 « Marie » de la base maître ; « garage » aurait
+ * ramené « gare » et « gars »). « elev- » garde éleveur et élevage, sans « élève ».
+ */
+export const DERIVE = "-";
+const SUFFIXE_METIER = /(eurs?|euses?|ages?|ieres?|iers?)$/;
 export function motsCles(mots: string): string[] {
   const vides = new Set(["les", "des", "pour", "avec", "sans", "dans", "aux", "une", "est", "par", "sur", "and"]);
   return [...new Set(normaliser(mots).split(/[^a-z0-9]+/).filter((m) => m.length >= 3 && !vides.has(m)))]
-    .map((m) => (m.length > 5 ? m.replace(/(eurs?|euses?|ages?|ieres?|iers?|es|s|x|e)$/, "") : m.replace(/(s|x)$/, "")))
+    .map((m) => {
+      if (m.length <= 5) return m.replace(/(s|x)$/, "");
+      const metier = m.replace(SUFFIXE_METIER, "");
+      if (metier !== m) return metier.length < 5 ? metier + DERIVE : metier;
+      return m.replace(/(es|s|x|e)$/, "");
+    })
     .slice(0, 5);
 }
 
@@ -35,14 +48,18 @@ export function motsCles(mots: string): string[] {
  * début de mot : « chass » ne doit pas attraper « Chasseneuil » ni « châssis ». Même motif en SQL et en JS.
  */
 export const SUFFIXES_FAMILLE = ["", "e", "es", "s", "x", "eur", "eurs", "euse", "euses", "age", "ages", "ier", "iers", "iere", "ieres"];
+/** Les formes de métier seules, pour un radical marqué DERIVE. */
+export const SUFFIXES_METIER = SUFFIXES_FAMILLE.filter((s) => s.length >= 3);
 export const FAMILLE = `(${SUFFIXES_FAMILLE.filter(Boolean).join("|")})?`;
-/** Les mots entiers d'une famille (chass → chasse, chasseur, chasseurs…), pour les index de jetons d'ODH. */
+const suffixes = (radical: string) => (radical.endsWith(DERIVE) ? SUFFIXES_METIER : SUFFIXES_FAMILLE);
+/** Les mots entiers d'une famille (chass → chasse, chasseur, chasseurs… ; mari- → mariage, marieur…), pour les index de jetons d'ODH. */
 export function formesFamille(radical: string): string[] {
   const r = radical.replace(/[^a-z0-9]/g, "");
-  return SUFFIXES_FAMILLE.map((s) => r + s);
+  return suffixes(radical).map((s) => r + s);
 }
 export function motifMot(radical: string): string {
-  return `(^|[^a-z0-9])${radical.replace(/[^a-z0-9]/g, "")}${FAMILLE}([^a-z0-9]|$)`;
+  const famille = radical.endsWith(DERIVE) ? `(${SUFFIXES_METIER.join("|")})` : FAMILLE;
+  return `(^|[^a-z0-9])${radical.replace(/[^a-z0-9]/g, "")}${famille}([^a-z0-9]|$)`;
 }
 
 /** Sous-classes dont le libellé contient TOUS les mots (familles de mots entiers). */

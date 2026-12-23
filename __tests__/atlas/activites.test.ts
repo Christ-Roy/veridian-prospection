@@ -5,7 +5,7 @@
 import { describe, expect, test } from "vitest";
 
 import { FiltreInvalide } from "@/atlas/filtres";
-import { classerActivites, codesParLibelle, motifMot, motsCles, normaliser, validerActivites } from "@/atlas/activites";
+import { classerActivites, codesParLibelle, formesFamille, motifMot, motsCles, normaliser, validerActivites } from "@/atlas/activites";
 import { SourceClickHouse, SourceSimulee } from "@/atlas/source";
 
 describe("mots et libellés", () => {
@@ -13,7 +13,26 @@ describe("mots et libellés", () => {
     expect(normaliser("Élevage")).toBe("elevage");
     expect(motsCles("Les chasseurs")).toEqual(["chass"]);
     expect(motsCles("toilettage pour chiens")).toEqual(["toilett", "chien"]);
-    expect(motsCles("éleveurs")).toEqual(["elev"]);
+    expect(motsCles("éleveurs")).toEqual(["elev-"]);
+  });
+  test("23/12 : un radical court tiré d'un métier ne ramène pas le mot nu (mariage ≠ Marie, garage ≠ gare)", () => {
+    expect(motsCles("mariage")).toEqual(["mari-"]);
+    const mariage = formesFamille(motsCles("mariage")[0]);
+    expect(mariage).toContain("mariage");
+    expect(mariage).not.toContain("marie");
+    expect(mariage).not.toContain("mari");
+    expect(formesFamille(motsCles("garage")[0])).not.toEqual(expect.arrayContaining(["gare"]));
+    expect(formesFamille(motsCles("garage")[0])).toContain("garage");
+    // éleveur et élevage restent une famille, sans « élève »
+    expect(formesFamille(motsCles("éleveurs")[0])).toEqual(expect.arrayContaining(["eleveur", "elevage"]));
+    expect(formesFamille(motsCles("éleveurs")[0])).not.toContain("eleve");
+    // même règle côté expression (source simulée, libellés NAF)
+    const r = new RegExp(motifMot(motsCles("mariage")[0]));
+    expect(r.test("agence mariage lyon")).toBe(true);
+    expect(r.test("marie dupont")).toBe(false);
+    // un radical long garde toute sa famille, un mot court typé garde le sien
+    expect(formesFamille(motsCles("chasseurs")[0])).toContain("chasse");
+    expect(formesFamille(motsCles("Marie")[0])).toContain("marie");
   });
   test("libellés officiels : chasse → 0170Z, élevage de chiens → 0149Z jamais en dur", () => {
     expect(codesParLibelle(motsCles("chasse"))).toContain("0170Z");
