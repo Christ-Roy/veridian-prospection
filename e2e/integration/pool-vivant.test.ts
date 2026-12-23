@@ -13,7 +13,8 @@ afterAll(async () => {
 describe("suivi des requêtes du client partagé", () => {
   test("une requête SQL brute en cours est comptée, puis sort du suivi", async () => {
     // Une PrismaPromise ne part qu'à son premier `then` : on la lance tout de suite.
-    const enVol = prisma.$queryRaw`SELECT pg_sleep(0.5)`.then((r) => r);
+    // pg_sleep rend une colonne `void`, que Prisma ne sait pas lire (P2010) : la requête rend un entier.
+    const enVol = prisma.$queryRaw`SELECT 1 AS fait FROM pg_sleep(0.5)`.then((r) => r);
     await new Promise((r) => setTimeout(r, 150));
     expect(etatPool().en_cours).toBeGreaterThanOrEqual(1);
     await enVol;
