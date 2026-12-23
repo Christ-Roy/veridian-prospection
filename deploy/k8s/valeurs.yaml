@@ -40,14 +40,30 @@ composants:
       LIAISON_URL_NOTIFUSE: https://notifuse.app.veridian.site/api/veridian/actions
       CLICKHOUSE_USER: prospection_ro
       # pg-saas en TLS vérifié (CASA, 22/12) : sslcert = l'AC qui vérifie le SERVEUR, sslaccept=strict = chaîne et nom d'hôte.
-      DATABASE_URL: "postgresql://prospection:$(PG_SAAS_PASSWORD)@pg-saas-rw.bases.svc:5432/prospection?connection_limit=8&pool_timeout=10&sslmode=require&sslcert=/ac/ca.crt&sslaccept=strict"
+      DATABASE_URL: "postgresql://prospection:$(PG_SAAS_PASSWORD)@prospection-pg.bases.svc:5432/prospection?connection_limit=8&pool_timeout=10&sslmode=require&sslcert=/ac/ca.crt&sslaccept=strict"
     fichiersSecrets: { /ac: pg-saas-ca }
     sondes:
       # /api/version ne touche ni la base ni ClickHouse : c'est le contrôle superficiel du HCL (check et Traefik).
       demarrage: { http: /api/version, toutesLes: 5 }
       pret: { http: /api/version, toutesLes: 5, delaiMax: 2 }
-      # PAS /api/health en sonde de vie : il rend 503 dès que la base ne répond pas en 2 s (src/app/api/health/route.ts),
-      # donc une panne de pg-saas ferait redémarrer tous les pods en boucle. ClickHouse absent, lui, n'y rend que « degraded » (200).
-      # Ce que ce choix perd : sur Nomad, /api/health + check_restart relancent une allocation dont une connexion Prisma
-      # s'est figée (requête qui attend sans fin sur une connexion muette, src/lib/db-bornes.ts). Voir SECRETS.md, « Écarts ».
-      vie: { http: /api/version, toutesLes: 15, delaiMax: 5, echecs: 4 }
+      # PAS /api/health en sonde de vie : il rend 503 dès que la base ne répond pas en 2 s, une panne de pg-saas ferait
+      # redémarrer tous les pods en boucle. /api/vivant (src/lib/pool-vivant.ts) n'échoue que si une requête Prisma est en
+      # cours depuis plus de 90 s : la connexion muette que check_restart couvre sur Nomad. Base ou ClickHouse absents : 200.
+      vie: { http: /api/vivant, toutesLes: 15, delaiMax: 5, echecs: 4 }
+
+  # Migrations Prisma, jouées et réussies AVANT la nouvelle version (Job PreSync). Image construite par la CI à côté de
+  # celle de prod (Dockerfile, `target: migrations`), même tag. Ne reçoit que le mot de passe de la base, pas les secrets de l'app.
+  migrations:
+    type: avantDeploiement
+    image: { depot: ghcr.io/christ-roy/prospection-migrations }
+    utilisateur: 1001
+    groupe: 65533
+    ressources: { cpu: 100m, memoire: 256Mi, memoireMax: 512Mi }
+    tmpfs: { /tmp: 64Mi }
+    dureeMax: 900
+    envSecret:
+      PG_SAAS_PASSWORD: { secret: prospection-app, cle: PG_SAAS_PASSWORD }
+    env:
+      # statement_timeout 60 s sur le rôle : une migration longue commence par `SET statement_timeout = 0;` (CLAUDE.md).
+      DATABASE_URL: "postgresql://prospection:$(PG_SAAS_PASSWORD)@prospection-pg.bases.svc:5432/prospection?connection_limit=2&sslmode=require&sslcert=/ac/ca.crt&sslaccept=strict"
+    fichiersSecrets: { /ac: pg-saas-ca }

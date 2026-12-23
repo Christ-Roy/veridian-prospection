@@ -71,6 +71,7 @@ Format : `docs/ORGANISATION-AS-CODE.md`, exemple : `exemples/organisation.exempl
 |---|---|---|
 | `sante` | État de l'app (base comprise) : 200 ou 503 en 2 s au plus. | `GET /api/health` |
 | `version` | Commit servi, version et date de construction. | `GET /api/version` |
+| `vivant` | Sonde de vie : 503 seulement si le pool de connexions à la base est figé, jamais quand la base est absente. | `GET /api/vivant` |
 
 ## Routes HTTP
 
@@ -133,6 +134,7 @@ Format : `docs/ORGANISATION-AS-CODE.md`, exemple : `exemples/organisation.exempl
 | POST | `/api/veridian/actions/[action]` | `src/app/api/veridian/actions/[action]/route.ts` | écran ou machine : machine : action entre apps avec un jeton d'action émis par le Hub à une autre app ; aucun humain. |
 | POST | `/api/veridian/workspaces/[workspaceId]/attach-member` | `src/app/api/veridian/workspaces/[workspaceId]/attach-member/route.ts` | `prospection-admin membre:attacher` |
 | GET | `/api/version` | `src/app/api/version/route.ts` | `prospection[-admin] version` |
+| GET | `/api/vivant` | `src/app/api/vivant/route.ts` | `prospection[-admin] vivant` |
 | GET | `/auth/callback` | `src/app/auth/callback/route.ts` | écran ou machine : écran : retour OIDC du Hub (code + PKCE) ; en CLI : `veridian login`. |
 | GET | `/auth/session-ended` | `src/app/auth/session-ended/route.ts` | écran ou machine : écran : page de session terminée. |
 

@@ -78,6 +78,7 @@ describe("routes publiques — bypass total de edgeAuth", () => {
     "/api/tenants/provision",
     "/api/auth/token",
     "/api/health",
+    "/api/vivant",
     "/api/status",
     "/api/errors",
   ];

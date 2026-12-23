@@ -41,6 +41,7 @@ export const authConfig = {
         "/auth/",
         "/api/auth/",
         "/api/health",
+        "/api/vivant",
         "/api/status",
         "/api/errors",
         "/api/tenants/provision",

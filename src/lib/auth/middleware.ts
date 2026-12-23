@@ -78,6 +78,7 @@ export async function updateSession(request: NextRequest, suite: () => NextRespo
     path.startsWith("/api/tenants/provision") ||
     path.startsWith("/api/auth/token") ||
     path.startsWith("/api/health") ||
+    path.startsWith("/api/vivant") ||
     path.startsWith("/api/status") ||
     path.startsWith("/api/errors");
 

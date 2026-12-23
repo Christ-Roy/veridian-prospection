@@ -150,7 +150,7 @@ jobs:
       - name: Run integration tests (isolation entre espaces, extraction et quota)
         env:
           DATABASE_URL: postgresql://postgres:testpass@localhost:5432/prospection_test
-        run: npx vitest run e2e/integration/atlas-isolation.test.ts e2e/integration/atlas-extraction.test.ts e2e/integration/compteurs.test.ts e2e/integration/workspace-admins.test.ts
+        run: npx vitest run e2e/integration/atlas-isolation.test.ts e2e/integration/atlas-extraction.test.ts e2e/integration/compteurs.test.ts e2e/integration/workspace-admins.test.ts e2e/integration/pool-vivant.test.ts
 
   # ── Build + push image GHCR (main : push, ou lancement manuel sans image_existante) ──
   # Le lancement manuel sans image construit et déploie : c'est ainsi que la fusion automatique des PR Dependabot
@@ -229,6 +229,49 @@ jobs:
             NEXT_PUBLIC_TRIAL_DAYS=7
             COMMIT_SHA=${{ github.sha }}
             BUILT_AT=${{ steps.build_time.outputs.built_at }}
+
+  # ── Image des migrations (k3s, composant avantDeploiement) : même Dockerfile, `target: migrations` ──
+  # Job À PART : la prod (Nomad) n'en dépend pas, un échec ici ne bloque aucun déploiement. Même tag que l'image de prod.
+  docker-migrations:
+    name: Build + push GHCR (image des migrations)
+    needs: [build, integration]
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.image_existante == ''))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - id: sha
+        run: echo "sha7=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.CR_PAT }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: migrations
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-migrations:${{ steps.sha.outputs.sha7 }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-migrations:latest
+          cache-from: type=gha
+          no-cache-filters: migrations   # apk upgrade réellement rejoué (même raison que `runner`)
+          pull: true
+      # La cible se prouve sur elle-même : CLI à la version du verrou, schéma présent, utilisateur non root.
+      - name: Épreuve de l'image des migrations
+        run: |
+          I="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-migrations:${{ steps.sha.outputs.sha7 }}"
+          attendu="$(node -p 'require("./package-lock.json").packages["node_modules/prisma"].version')"
+          docker run --rm --read-only --tmpfs /tmp "$I" node node_modules/prisma/build/index.js --version | tee /tmp/v.txt
+          grep -q "^prisma *: *$attendu" /tmp/v.txt || { echo "::error::prisma attendu $attendu"; exit 1; }
+          docker run --rm "$I" test -f prisma/schema.prisma
+          [ "$(docker run --rm "$I" id -u)" = 1001 ] || { echo "::error::l'image ne tourne pas en 1001"; exit 1; }
 
   # ── Déploiement prod : UN SEUL chemin (GITOPS-APPS.md §1) ───────────────
   # Le HCL du commit et l'image de ce commit partent au bastion par le verbe

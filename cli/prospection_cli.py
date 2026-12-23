@@ -236,6 +236,11 @@ def c_version(a):
     sortie(*public("GET", "/api/version"))
 
 
+@commande("vivant", "commun", "Sonde de vie : 503 seulement si le pool de connexions à la base est figé, jamais quand la base est absente.", [("GET", "/api/vivant")])
+def c_vivant(a):
+    sortie(*public("GET", "/api/vivant"))
+
+
 @commande("statut", "admin", "Contrôles détaillés (base, authentification) et leurs durées, pour la surveillance. Un anonyme ne lit que l'état global.", [("GET", "/api/status")])
 def c_statut(a):
     sortie(*hmac_hub("GET", "/api/status"))

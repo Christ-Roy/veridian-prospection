@@ -31,6 +31,26 @@ ARG COMMIT_SHA=unknown
 ENV COMMIT_SHA=$COMMIT_SHA
 RUN npx prisma generate && npm run build
 
+# Image des migrations (k3s : composant `avantDeploiement`, deploy/k8s/valeurs.yaml), construite par la CI avec
+# `target: migrations` et publiée sous ghcr.io/christ-roy/prospection-migrations:<sha7>. Elle porte le CLI prisma, à la
+# version du verrou, et prisma/ ; rien de l'app. 🔴 Cette étape reste AVANT `runner` : une construction sans `target`
+# produit la DERNIÈRE étape, qui doit rester l'image de prod.
+FROM base AS migrations
+WORKDIR /migrations
+ENV NODE_ENV=production CHECKPOINT_DISABLE=1 PRISMA_HIDE_UPDATE_MESSAGE=1
+COPY package-lock.json /tmp/verrou.json
+RUN apk upgrade --no-cache && apk add --no-cache openssl && \
+    V="$(node -p 'require("/tmp/verrou.json").packages["node_modules/prisma"].version')" && \
+    echo '{"private":true}' > package.json && \
+    npm install --no-audit --no-fund --omit=dev "prisma@$V" && \
+    rm -rf /tmp/verrou.json /root/.npm /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack && \
+    adduser --system --uid 1001 nextjs
+COPY prisma ./prisma
+USER nextjs
+# DATABASE_URL vient de l'environnement (secret de l'app), avec TLS vérifié vers pg-saas.
+CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy", "--schema", "prisma/schema.prisma"]
+
 FROM base AS runner
 WORKDIR /app
 ENV NODE_ENV=production
