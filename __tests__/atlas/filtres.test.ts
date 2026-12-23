@@ -71,7 +71,7 @@ describe("compilerFiltre", () => {
   });
 
   test("colonnes : catalogue seulement, siren toujours inclus, 25 au plus", () => {
-    expect(colonnesSql(["nom"]).sql).toBe("siren AS siren, legal_name AS nom");
+    expect(colonnesSql(["nom"]).sql).toBe("siren AS c_siren, legal_name AS c_nom");
     expect(() => colonnesSql(["nom", "secret"])).toThrow(/colonne inconnue/);
   });
 });

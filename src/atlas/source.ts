@@ -12,7 +12,7 @@ import { compilerCube, libelleCube, mesures, TABLE_CUBE, type ResultatCube } fro
 import { libelleValeur } from "./libelles";
 import { NAF_LIBELLES } from "./naf";
 import { TABLES_SQL } from "./sql";
-import { parmiSirens, FiltreInvalide, FiltreSchema, ScoringSchema, colonnesSql, compilerFiltre, type Condition, type SqlParam } from "./filtres";
+import { parmiSirens, FiltreInvalide, FiltreSchema, ScoringSchema, aliasColonne, colonnesSql, compilerFiltre, type Condition, type SqlParam } from "./filtres";
 
 /**
  * Codes d'activité proposés à la recherche par métier : forme NAF et libellé officiel. « 0000Z », le code bouche-trou d'ODH
@@ -382,11 +382,11 @@ export class SourceClickHouse implements SourceMarche {
     if (!/^(\d{2,3}|2A|2B)$/.test(departement)) throw new FiltreInvalide("département invalide");
     const { where, params } = compilerFiltre(filtre);
     params.dep = { type: "String", valeur: departement };
-    const sql = `SELECT siren, legal_name AS nom, city AS commune, latitude AS lat, longitude AS lon, email != '' AS email, primary_domain != '' AS site
+    const sql = `SELECT siren, legal_name AS nom, city AS commune, latitude AS lat, longitude AS lon, email != '' AS a_email, primary_domain != '' AS a_site
       FROM ${TABLE} WHERE ${where} AND department = {dep:String} AND latitude IS NOT NULL AND longitude IS NOT NULL
       ORDER BY priority_score_v2 DESC NULLS LAST, siren LIMIT ${Math.min(1000, Math.max(1, Math.trunc(limite)))}`;
     const r = await this.requete<Record<string, unknown>>(sql, params);
-    return r.map((x) => ({ siren: String(x.siren), nom: String(x.nom), commune: String(x.commune), lat: Number(x.lat), lon: Number(x.lon), email: Number(x.email) === 1, site: Number(x.site) === 1 }));
+    return r.map((x) => ({ siren: String(x.siren), nom: String(x.nom), commune: String(x.commune), lat: Number(x.lat), lon: Number(x.lon), email: Number(x.a_email) === 1, site: Number(x.a_site) === 1 }));
   }
 
   async verifier(sirens: readonly string[]): Promise<Verification[]> {
@@ -395,7 +395,7 @@ export class SourceClickHouse implements SourceMarche {
     const p = { s: { type: "Array(String)", valeur: liste } as SqlParam };
     const fiches = await this.requete<Record<string, unknown>>(
       `SELECT siren, legal_name AS nom, city AS commune, department AS departement, naf_code AS naf, primary_domain AS site,
-        ${ENVOYABLE_EMAIL} AS email_envoyable, ${ENVOYABLE_TELEPHONE} AS telephone_envoyable, size_band, deliverable FROM ${TABLE} WHERE siren IN {s:Array(String)}`,
+        ${ENVOYABLE_EMAIL} AS v_email_envoyable, ${ENVOYABLE_TELEPHONE} AS v_telephone_envoyable, size_band, deliverable FROM ${TABLE} WHERE siren IN {s:Array(String)}`,
       p,
     );
     const vues = new Set(fiches.map((f) => String(f.siren)));
@@ -404,7 +404,7 @@ export class SourceClickHouse implements SourceMarche {
     const maitre = reste.length
       ? await this.requete<Record<string, unknown>>(
           `SELECT siren, legal_name AS nom, city AS commune, department AS departement, naf_code AS naf, administrative_status AS statut,
-            has_site, email_envoyable = 1 AND prospectable = 1 AS email_envoyable, telephone_envoyable = 1 AND prospectable = 1 AS telephone_envoyable
+            has_site, email_envoyable = 1 AND prospectable = 1 AS v_email_envoyable, telephone_envoyable = 1 AND prospectable = 1 AS v_telephone_envoyable
             FROM ${TABLE_MAITRE} WHERE siren IN {s:Array(String)}`,
           { s: { type: "Array(String)", valeur: reste } },
         )
@@ -422,7 +422,7 @@ export class SourceClickHouse implements SourceMarche {
       const site = v(f.site);
       parSiren.set(String(f.siren), {
         siren: String(f.siren), trouvee: true, nom: v(f.nom), active: true, commune: v(f.commune), departement: v(f.departement), naf: v(f.naf),
-        site, a_site: !!site, email_envoyable: Number(f.email_envoyable) === 1, telephone_utilisable: Number(f.telephone_envoyable) === 1, contactable: Number(f.deliverable) === 1,
+        site, a_site: !!site, email_envoyable: Number(f.v_email_envoyable) === 1, telephone_utilisable: Number(f.v_telephone_envoyable) === 1, contactable: Number(f.deliverable) === 1,
         logiciels: pile(String(f.siren)),
         ...(site && f.size_band === "grande" ? { site_incertain: true } : {}),
       });
@@ -431,7 +431,7 @@ export class SourceClickHouse implements SourceMarche {
       if (parSiren.has(String(m.siren))) continue;
       parSiren.set(String(m.siren), {
         siren: String(m.siren), trouvee: true, nom: v(m.nom), active: m.statut === "A", commune: v(m.commune), departement: v(m.departement), naf: v(m.naf),
-        site: null, a_site: Number(m.has_site) === 1, email_envoyable: Number(m.email_envoyable) === 1, telephone_utilisable: Number(m.telephone_envoyable) === 1, contactable: false,
+        site: null, a_site: Number(m.has_site) === 1, email_envoyable: Number(m.v_email_envoyable) === 1, telephone_utilisable: Number(m.v_telephone_envoyable) === 1, contactable: false,
         logiciels: pile(String(m.siren)),
       });
     }
@@ -584,7 +584,7 @@ export class SourceClickHouse implements SourceMarche {
       const c = compilerMaitre(filtre);
       c.params.dep = { type: "String", valeur: departement };
       const sql = `SELECT city AS nom, postal_code AS cp, count() AS entreprises, countIf(prospectable = 1) AS contactables,
-        countIf(email_envoyable = 1 AND prospectable = 1) AS email_envoyable, countIf(telephone_envoyable = 1 AND prospectable = 1) AS telephone_envoyable
+        countIf(email_envoyable = 1 AND prospectable = 1) AS n_email_envoyable, countIf(telephone_envoyable = 1 AND prospectable = 1) AS n_telephone_envoyable
         FROM ${TABLE_MAITRE} WHERE ${c.where} AND department = {dep:String} GROUP BY nom, cp`;
       try {
         const r = await this.requete<Record<string, string>>(sql, c.params);
@@ -593,7 +593,7 @@ export class SourceClickHouse implements SourceMarche {
           repli: false,
           lignes: r.map((x) => ({
             insee: null, nom: x.nom, code_postal: x.cp || null,
-            mesures: { entreprises: Number(x.entreprises), contactables: Number(x.contactables), email_envoyable: Number(x.email_envoyable), telephone_envoyable: Number(x.telephone_envoyable) },
+            mesures: { entreprises: Number(x.entreprises), contactables: Number(x.contactables), email_envoyable: Number(x.n_email_envoyable), telephone_envoyable: Number(x.n_telephone_envoyable) },
           })),
         };
       } catch (e) {
@@ -604,8 +604,8 @@ export class SourceClickHouse implements SourceMarche {
     }
     const { where, params } = compilerFiltre(filtre);
     params.dep = { type: "String", valeur: departement };
-    const sql = `SELECT commune_insee AS insee, any(city) AS nom, count() AS entreprises, countIf(${ENVOYABLE_EMAIL}) AS email_envoyable,
-      countIf(${ENVOYABLE_TELEPHONE}) AS telephone_envoyable, countIf(primary_domain = '') AS sans_site, countIf(email != '') AS avec_email
+    const sql = `SELECT commune_insee AS insee, any(city) AS nom, count() AS entreprises, countIf(${ENVOYABLE_EMAIL}) AS n_email_envoyable,
+      countIf(${ENVOYABLE_TELEPHONE}) AS n_telephone_envoyable, countIf(primary_domain = '') AS sans_site, countIf(email != '') AS avec_email
       FROM ${TABLE} WHERE ${where} AND department = {dep:String} GROUP BY insee`;
     const r = await this.requete<Record<string, string>>(sql, params);
     return {
@@ -614,8 +614,8 @@ export class SourceClickHouse implements SourceMarche {
       lignes: r.map((x) => ({
         insee: x.insee || null, nom: x.nom, code_postal: null,
         mesures: {
-          entreprises: Number(x.entreprises), contactables: Number(x.entreprises), email_envoyable: Number(x.email_envoyable),
-          telephone_envoyable: Number(x.telephone_envoyable), sans_site: Number(x.sans_site), avec_email: Number(x.avec_email),
+          entreprises: Number(x.entreprises), contactables: Number(x.entreprises), email_envoyable: Number(x.n_email_envoyable),
+          telephone_envoyable: Number(x.n_telephone_envoyable), sans_site: Number(x.sans_site), avec_email: Number(x.avec_email),
         },
       })),
     };
@@ -704,7 +704,7 @@ function regrouper(l: Record<string, unknown>): Fiche {
 function normaliser(l: Ligne, champs: Champ[]): Ligne {
   const out: Ligne = {};
   for (const c of champs) {
-    const v = l[c.id];
+    const v = l[aliasColonne(c.id)] ?? l[c.id];
     if (v === null || v === undefined || v === "") out[c.id] = c.type === "texte" || c.type === "liste" ? (v ?? null) : null;
     else if (c.type === "nombre") out[c.id] = Number(v);
     else if (c.type === "oui_non") out[c.id] = Number(v) === 1;

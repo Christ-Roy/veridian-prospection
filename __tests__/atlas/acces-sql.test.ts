@@ -161,7 +161,7 @@ describe("pile logicielle d'ODH", () => {
     expect(f.where).toContain("siren NOT IN (SELECT siren FROM odh.company_tech_stack_current WHERE hasAny(families_fort, {p1:Array(String)}))");
     expect(compilerFiltre({ conditions: [{ champ: "logiciel", op: "renseigne", valeur: true }] }).where).toContain("WHERE notEmpty(tools_fort))");
     const c = colonnesSql(["nom", "logiciel", "type_logiciel"]);
-    expect(c.sql).toContain("arrayStringConcat(j0.__logiciel, ', ') AS logiciel");
+    expect(c.sql).toContain("arrayStringConcat(j0.__logiciel, ', ') AS c_logiciel");
     expect(c.jointures).toBe("LEFT JOIN (SELECT siren, tools_fort AS __logiciel, families_fort AS __type_logiciel FROM odh.company_tech_stack_current) AS j0 USING (siren)");
     expect(colonnesSql(["nom"]).jointures).toBe("");
   });
@@ -183,7 +183,7 @@ describe("envoyable = adresse valable ET fiche livrable (ODH, 17/11)", () => {
     const { compilerFiltre, colonnesSql } = await import("@/atlas/filtres");
     expect(compilerFiltre({ conditions: [{ champ: "email_envoyable", op: "est", valeur: true }] }).where).toContain("(email_envoyable = 1 AND deliverable = 1) = 1");
     expect(compilerFiltre({ conditions: [{ champ: "telephone_envoyable", op: "est", valeur: true }] }).where).toContain("(telephone_envoyable = 1 AND deliverable = 1) = 1");
-    expect(colonnesSql(["email_envoyable"]).sql).toContain("(email_envoyable = 1 AND deliverable = 1) AS email_envoyable");
+    expect(colonnesSql(["email_envoyable"]).sql).toContain("(email_envoyable = 1 AND deliverable = 1) AS c_email_envoyable");
     const { compilerMaitre } = await import("@/atlas/maitre");
     expect(compilerMaitre({ conditions: [{ champ: "email_envoyable", op: "est", valeur: true }] }).where).toContain("(email_envoyable = 1 AND prospectable = 1) = 1");
   });
@@ -202,7 +202,7 @@ describe("signaux d'évolution d'ODH (ODH-0272)", () => {
     expect(compilerFiltre({ conditions: [{ champ: "signal_90j", op: "dans", valeur: ["dirigeant_change"] }] }).where).toContain("hasAny(sig_types_90d, {p0:Array(String)})");
     expect(compilerFiltre({ conditions: [{ champ: "signal_12_mois", op: "hors", valeur: ["radiation"] }] }).where).toContain("NOT hasAny(sig_types_365d,");
     expect(compilerFiltre({ conditions: [{ champ: "signal_90j", op: "renseigne", valeur: true }] }).where).toContain("notEmpty(sig_types_90d)");
-    expect(colonnesSql(["signal_90j"]).sql).toContain("arrayStringConcat(sig_types_90d, ', ') AS signal_90j");
+    expect(colonnesSql(["signal_90j"]).sql).toContain("arrayStringConcat(sig_types_90d, ', ') AS c_signal_90j");
   });
 
   test("événements de la fiche lisibles, entrée abîmée ignorée", async () => {

@@ -181,6 +181,12 @@ export function clauseClients(v: unknown, p: (type: string, v: unknown) => strin
 }
 
 /** Expressions SELECT pour les colonnes choisies (ids du catalogue), alias = id. */
+/**
+ * Alias d'une colonne rendue : préfixé, car ClickHouse substitue un alias à la colonne du même nom jusque dans le WHERE
+ * (`email_envoyable` est à la fois un champ et une colonne d'ODH ; 23/12, erreur 184 sur repartir_communes).
+ */
+export const aliasColonne = (id: string) => `c_${id}`;
+
 export function colonnesSql(ids: readonly string[]): { sql: string; champs: Champ[]; jointures: string } {
   const champs = [...new Set(["siren", ...ids])].map((id) => {
     const c = CHAMP.get(id);
@@ -194,10 +200,10 @@ export function colonnesSql(ids: readonly string[]): { sql: string; champs: Cham
     return { table, alias: `j${k}`, sql: `LEFT JOIN (SELECT siren, ${cols.map((c) => `${c.sql} AS __${c.id}`).join(", ")} FROM ${table}) AS j${k} USING (siren)` };
   });
   const select = champs.map((c) => {
-    if (c.tableau) return `arrayStringConcat(${c.sql}, ', ') AS ${c.id}`;
-    if (!c.ensemble) return `${c.sql} AS ${c.id}`;
+    if (c.tableau) return `arrayStringConcat(${c.sql}, ', ') AS ${aliasColonne(c.id)}`;
+    if (!c.ensemble) return `${c.sql} AS ${aliasColonne(c.id)}`;
     const j = jointures.find((x) => x.table === c.ensemble!.table)!;
-    return `arrayStringConcat(${j.alias}.__${c.id}, ', ') AS ${c.id}`;
+    return `arrayStringConcat(${j.alias}.__${c.id}, ', ') AS ${aliasColonne(c.id)}`;
   });
   return { sql: select.join(", "), champs, jointures: jointures.map((j) => j.sql).join(" ") };
 }
