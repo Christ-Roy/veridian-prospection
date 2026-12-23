@@ -71,6 +71,7 @@ Contrat : `veridian-hub/docs/CONTRAT-HUB.md`.
   Un outil = une entrée dans `OUTILS_ATLAS`, relue seule par le Hub.
 - ClickHouse (`src/atlas/source.ts`) : compte `prospection_ro`, 12 requêtes simultanées pour toute l'app, aucun
   réglage par requête (profil readonly). File de 3 par conteneur et rejeu du code 202 : ne pas les retirer.
+  Limite dépassée : `LimiteDepassee`, 400 lisible ; injoignable : `SourceIndisponible`, 503 (`limites-source.test.ts`).
   Champs : liste blanche `src/atlas/champs.ts`, filtres en paramètres typés (`filtres.ts`).
   Envoyable : `email_envoyable = 1 AND deliverable = 1` (base maître : `prospectable`).
 - Cube de marché ODH-0245 (`odh.market_cube_current`, `src/atlas/cube.ts`, outil `analyser_marche`, vue « Taille du

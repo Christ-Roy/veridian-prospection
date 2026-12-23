@@ -77,7 +77,7 @@ export function compilerFiltre(brut: unknown, scoringBrut?: unknown): Compile & 
     return `{${nom}:${type}}`;
   };
 
-  f.conditions.forEach((c, i) => clauses.push(compilerCondition(c, i, p)));
+  f.conditions.forEach((c, i) => clauses.push(compilerCondition(c, i, p, f.conditions)));
   if (scoringBrut === undefined) return { where: clauses.join(" AND "), params };
 
   const s = lire(ScoringSchema, scoringBrut);
@@ -87,7 +87,35 @@ export function compilerFiltre(brut: unknown, scoringBrut?: unknown): Compile & 
   return { where: clauses.join(" AND "), params, score };
 }
 
-function compilerCondition(c: Condition, i: number, p: (type: string, v: unknown) => string): string {
+/**
+ * Codes de la base maître pour un département de la vue prospectable : la base maître range la Corse sous « 20 »,
+ * Saint-Barthélemy et Saint-Martin sous « 971 », la Polynésie et la Nouvelle-Calédonie sous « 987 » et « 988 »
+ * (mesuré le 23/12 : 7 453 fiches corses sous « 20 », 566 sous « 971 », 118 sous « 98 »).
+ */
+const DEPARTEMENT_MAITRE: Record<string, string[]> = { "2A": ["20"], "2B": ["20"], "977": ["971"], "978": ["971"], "98": ["987", "988"] };
+
+/**
+ * Restrictions de la recherche par nom dans la base maître, reprises des conditions « dans » sur le NAF et le
+ * département du même filtre. Sans elles, un nom courant lit toute la base maître : « mariage » (famille de
+ * « mari », donc « marie », 352 000 entreprises) lisait 20,6 M lignes et dépassait les 15 M du compte (23/12).
+ * Le NAF ouvre la clé de tri de la base maître, le département son index : le même filtre lit 11,9 M lignes.
+ * Écart connu : environ 0,1 % des fiches n'ont pas le même lieu dans les deux bases (déménagement, département
+ * vide côté maître) ; une recherche par nom croisée avec leur département les perd.
+ */
+function prefiltreMaitre(conditions: readonly Condition[], p: (type: string, v: unknown) => string): string[] {
+  const sortie: string[] = [];
+  for (const c of conditions) {
+    if (c.op !== "dans" || (c.champ !== "naf" && c.champ !== "departement")) continue;
+    const l = Array.isArray(c.valeur) ? c.valeur.map(String) : typeof c.valeur === "string" ? [c.valeur] : [];
+    if (!l.length) continue;
+    if (c.champ === "naf") sortie.push(`naf_code IN ${p("Array(String)", l.map((x) => x.replace(/[.\s]/g, "").toUpperCase()))}`);
+    else sortie.push(`department IN ${p("Array(String)", [...new Set(l.flatMap((d) => [d, ...(DEPARTEMENT_MAITRE[d] ?? [])]))])}`);
+  }
+  return sortie;
+}
+
+/** `voisines` : les conditions du même filtre (ET), pour restreindre la recherche par nom ; aucune dans un critère de scoring. */
+function compilerCondition(c: Condition, i: number, p: (type: string, v: unknown) => string, voisines: readonly Condition[] = []): string {
   const champ = CHAMP.get(c.champ);
   if (!champ) {
     // « code_naf » → naf, « ville » n'a pas de voisin : on renvoie au catalogue.
@@ -138,7 +166,7 @@ function compilerCondition(c: Condition, i: number, p: (type: string, v: unknown
       if (champ.id === "nom" && c.op === "contient") {
         // Même recherche que le marché (mots entiers de la famille, enseigne comprise) : un même mot rend le même nombre partout.
         const mots = motsCles(v);
-        if (mots.length) return `siren IN (SELECT siren FROM odh.company_master_current WHERE ${mots.map((m) => `hasAnyTokens(name_terms, ${p("Array(String)", formesFamille(m))})`).join(" AND ")})`;
+        if (mots.length) return `siren IN (SELECT siren FROM odh.company_master_current WHERE ${[...mots.map((m) => `hasAnyTokens(name_terms, ${p("Array(String)", formesFamille(m))})`), ...prefiltreMaitre(voisines, p)].join(" AND ")})`;
       }
       return c.op === "egal" ? `${col} = ${p("String", v)}` : `positionCaseInsensitiveUTF8(${col}, ${p("String", v)}) > 0`;
     case "liste": {

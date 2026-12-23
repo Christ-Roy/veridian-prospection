@@ -3,6 +3,7 @@
  * vue odh.company_prospection_current). Sans CLICKHOUSE_PASSWORD (dev, tests, avant la création du
  * compte) : source simulée déterministe, signalée par `simulee: true` dans chaque réponse.
  */
+import { SourceIndisponible } from "@/lib/mcp/erreur";
 import { CHAMP, CHAMPS, type Champ } from "./champs";
 import { classerActivites, motifMot, motsCles, type CodeActivite } from "./activites";
 import type { Arret } from "./parcours";
@@ -200,10 +201,15 @@ export class FileAttente {
 }
 
 export const MESSAGE_SANS_FILTRE = "Pour lister les entreprises, précisez une activité (NAF), un nom ou un département : les totaux de la France entière sont dans analyser_marche.";
-export const MESSAGE_TROP_LARGE = "Filtre trop large pour lister ici : ajoutez une activité (NAF) ou un nom.";
+export const MESSAGE_TROP_LARGE = "Filtre trop large pour être lu en entier : resserrez-le par une activité (NAF), un département ou un nom plus précis.";
 /** Limites du compte dépassées (lignes lues, durée, octets) : un filtre trop large, pas une panne. */
 const LIMITE_DEPASSEE = /Code: (158|159|307)\b|TOO_MANY_ROWS|TIMEOUT_EXCEEDED|TOO_MANY_BYTES/;
 const TROP_DE_REQUETES = /TOO_MANY_SIMULTANEOUS_QUERIES|Code: 202\b/;
+/** Mémoire du compte épuisée (code 241, souvent par des requêtes voisines) : passager, on le dit comme une indisponibilité. */
+const MEMOIRE_EPUISEE = /Code: 241\b|MEMORY_LIMIT_EXCEEDED/;
+
+/** Limite du compte dépassée. Le message garde le texte de ClickHouse (les replis le lisent) ; l'outil rend MESSAGE_TROP_LARGE. */
+export class LimiteDepassee extends Error {}
 
 export class SourceClickHouse implements SourceMarche {
   readonly simulee = false;
@@ -231,14 +237,28 @@ export class SourceClickHouse implements SourceMarche {
     // Aucun réglage dans l'URL : le profil prospection_ro impose lecture seule, 10 s, 15 M lignes lues
     // et 200 000 lignes de résultat, et refuse toute modification de réglage par requête.
     for (const [nom, p] of Object.entries(params)) u.searchParams.set(`param_${nom}`, valeurParam(p));
-    const res = await this.fetchImpl(u, {
-      method: "POST",
-      headers: { "X-ClickHouse-User": this.cfg.user, "X-ClickHouse-Key": this.cfg.password, "Content-Type": "text/plain" },
-      body: `${sql} FORMAT JSON`,
-      signal: AbortSignal.timeout(15_000),
-    });
-    const texte = await res.text();
-    if (!res.ok) throw new Error(`ClickHouse ${res.status} : ${texte.slice(0, 200)}`);
+    let res: Response;
+    let texte: string;
+    try {
+      res = await this.fetchImpl(u, {
+        method: "POST",
+        headers: { "X-ClickHouse-User": this.cfg.user, "X-ClickHouse-Key": this.cfg.password, "Content-Type": "text/plain" },
+        body: `${sql} FORMAT JSON`,
+        signal: AbortSignal.timeout(15_000),
+      });
+      texte = await res.text();
+    } catch (e) {
+      // Connexion refusée, nom introuvable, 15 s sans réponse : ClickHouse est injoignable (coupure du 23/12, 11:44).
+      throw new SourceIndisponible(e instanceof Error ? `${e.name} : ${e.message}` : String(e));
+    }
+    if (!res.ok) {
+      const brut = `ClickHouse ${res.status} : ${texte.slice(0, 200)}`;
+      if (LIMITE_DEPASSEE.test(texte)) throw new LimiteDepassee(brut);
+      if (TROP_DE_REQUETES.test(texte)) throw new Error(brut);
+      // Sans « Code: » dans la réponse, ce n'est pas ClickHouse qui a répondu (relais en 502, 503, 504) : panne passagère.
+      if (MEMOIRE_EPUISEE.test(texte) || !/Code: \d+/.test(texte)) throw new SourceIndisponible(brut);
+      throw new Error(brut);
+    }
     return (JSON.parse(texte) as { data: T[] }).data;
   }
 

@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { getUserContext, refusSansContexte, resolveInsertWorkspaceId } from "@/lib/auth/user-context";
 import { isRateLimited } from "@/lib/rate-limit";
-import { ErreurOutil } from "@/lib/mcp/erreur";
+import { ErreurOutil, SourceIndisponible } from "@/lib/mcp/erreur";
 import { OUTILS_ATLAS } from "@/atlas/outils-mcp";
 import { outilsVisibles } from "@/lib/mcp/outils";
 import { contexteDepuisCle, droits } from "@/atlas/acces";
@@ -48,7 +48,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     return NextResponse.json(await avecClients(ctx.tenantId, () => selonPlan(outil, args.data as Record<string, unknown>, c)), { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    if (e instanceof ErreurOutil) return NextResponse.json({ error: e.message }, { status: 400 });
+    if (e instanceof SourceIndisponible) console.warn(`[atlas] ${nom} : source indisponible (${e.cause_technique})`);
+    if (e instanceof ErreurOutil) return NextResponse.json({ error: e.message }, { status: e.status });
     console.error(`[atlas] ${nom} :`, e);
     return NextResponse.json({ error: "Erreur interne" }, { status: 500 });
   }

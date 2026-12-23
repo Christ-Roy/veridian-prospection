@@ -16,6 +16,8 @@ export function messageErreur(status: number, corps: unknown): string {
   if (status === 403 && texte === "no_workspace") return String((corps as { message?: unknown }).message ?? "Aucun espace Prospection ouvert pour ce compte.");
   if (status === 404) return "Cette action n'est pas permise sur votre espace.";
   if (status === 429) return "Trop de requêtes, patientez quelques secondes.";
+  // 503 : la base du marché est momentanément injoignable ; le serveur le dit en clair.
+  if (status === 503 && texte) return texte;
   if (status >= 500) return "Erreur du serveur, réessayez.";
   return texte || `Erreur ${status}`;
 }

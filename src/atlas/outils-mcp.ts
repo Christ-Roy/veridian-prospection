@@ -25,7 +25,7 @@ import { LIGNES_MAX_SQL, TABLES_SQL, verifierRequete } from "./sql";
 import { FiltreInvalide } from "./filtres";
 import { proposerPriorite } from "./suggestion";
 import { importerVentes, retirerVentes, totaux, VENTES_PAR_APPEL, type VenteEntree } from "./ventes";
-import { sourceMarche } from "./source";
+import { LimiteDepassee, MESSAGE_TROP_LARGE, sourceMarche } from "./source";
 import { proposerVue } from "./phrase";
 import { affichageMonIA, etatMonIA } from "@/lib/hub/ia-etat";
 import { liensIA } from "@/lib/hub/liens-ia-client";
@@ -48,6 +48,8 @@ function lisible<T>(f: (a: Record<string, unknown>, c: ContexteOutil) => Promise
     try {
       return await f(a, c);
     } catch (e) {
+      // Limite du compte (15 M lignes lues, 10 s) : un filtre trop large, que l'appelant resserre.
+      if (e instanceof LimiteDepassee) throw new ErreurOutil(MESSAGE_TROP_LARGE);
       if (e instanceof FiltreInvalide || e instanceof seg.Introuvable || e instanceof seg.Refus || e instanceof RefusAcces || e instanceof RefusExtraction) throw new ErreurOutil(e.message);
       throw e;
     }

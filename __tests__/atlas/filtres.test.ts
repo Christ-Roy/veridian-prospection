@@ -31,8 +31,10 @@ describe("compilerFiltre", () => {
     expect(where).toContain("label_rge = 1");
     expect(where).toContain("primary_domain = ''");
     // Le nom se cherche par les mots entiers de la base maître, comme le marché : le même mot rend le même nombre.
-    expect(where).toContain("siren IN (SELECT siren FROM odh.company_master_current WHERE hasAnyTokens(name_terms, {p4:Array(String)}))");
+    // Le département du filtre restreint la base maître (23/12 : sans lui, un nom courant y lisait 20 M lignes).
+    expect(where).toContain("siren IN (SELECT siren FROM odh.company_master_current WHERE hasAnyTokens(name_terms, {p4:Array(String)}) AND department IN {p5:Array(String)})");
     expect(params.p4.valeur).toContain("plomberie");
+    expect(params.p5.valeur).toEqual(["69", "38"]);
     expect(compilerFiltre({ conditions: [{ champ: "nom", op: "contient", valeur: "3M" }] }).where).toContain("positionCaseInsensitiveUTF8(legal_name, {p0:String}) > 0");
     expect(compilerFiltre({ conditions: [{ champ: "nom", op: "egal", valeur: "ATELIER" }] }).where).toContain("legal_name = {p0:String}");
     expect(compilerFiltre({ conditions: [{ champ: "commune", op: "contient", valeur: "lyon" }] }).where).toContain("positionCaseInsensitiveUTF8(city, {p0:String}) > 0");
