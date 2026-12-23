@@ -5,6 +5,10 @@ image: { tag: "8dac45a" }                  # tag servi par Nomad au 23/12/2026 (
 composants:
   prospection:
     replicas: 2                            # deux exemplaires sur deux zones, comme count = 2 + spread meta.zone
+    # Étalement en préférence (23/12) : chaque nœud est sa zone et veridian-lib 1.2.0 compte les pods de l'ANCIENNE
+    # version ; avec un pod sur ovh-prod et un sur rise, le nouveau ne pouvait aller que sur app-01, plein (99 %
+    # de mémoire réservée) : 8dac45a est resté en attente. Repasser à true quand la lib pose matchLabelKeys: [pod-template-hash].
+    placement: { zonesStrictes: false }
     env:
       DEPLOY_ENV: prod
       NEXTAUTH_URL: https://prospection.app.veridian.site
