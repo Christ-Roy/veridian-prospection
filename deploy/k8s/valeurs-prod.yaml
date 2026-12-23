@@ -1,6 +1,6 @@
 # Prospection, prod. La CI écrira ici le tag servi (aujourd'hui seule la CI Nomad déploie : rien ne lit ce fichier).
 environnement: prod
-image: { tag: "0e07098" }                  # tag servi en prod au 23/12/2026. TOUJOURS entre guillemets : sans, YAML lit 0e07098 comme le nombre 0
+image: { tag: "dcae639" }                  # tag servi par Nomad au 23/12/2026 (job v204+, relevé avant la bascule). TOUJOURS entre guillemets : sans, YAML lit 0e07098 comme le nombre 0
 
 composants:
   prospection:
