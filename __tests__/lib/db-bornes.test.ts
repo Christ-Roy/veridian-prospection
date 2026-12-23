@@ -175,4 +175,11 @@ describe("bornes de connexion PostgreSQL", () => {
     expect(r.etat).toBe("rejetee");
     expect(r.ms).toBeLessThan(20_000);
   }, 30_000);
+
+  test("k3s : la sonde de vie est /api/vivant, jamais /api/health (une base absente redémarrerait tous les pods)", () => {
+    const v = readFileSync(path.resolve(__dirname, "../../deploy/k8s/valeurs.yaml"), "utf8");
+    const vie = v.match(/^\s*vie:\s*\{[^}]*\}/m)?.[0] ?? "";
+    expect(vie).toMatch(/http:\s*\/api\/vivant/);
+    expect(vie).not.toMatch(/\/api\/health/);
+  });
 });

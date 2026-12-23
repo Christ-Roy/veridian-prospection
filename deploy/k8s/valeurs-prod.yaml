@@ -1,4 +1,4 @@
-# Prospection, prod. La CI écrira ici le tag servi (aujourd'hui seule la CI Nomad déploie : rien ne lit ce fichier).
+# Prospection, prod, sur k3s depuis le 23/12/2026. La CI (job deploy-prod) commite ici le tag : c'est ce commit qui déploie.
 environnement: prod
 image: { tag: "dcae639" }                  # tag servi par Nomad au 23/12/2026 (job v204+, relevé avant la bascule). TOUJOURS entre guillemets : sans, YAML lit 0e07098 comme le nombre 0
 

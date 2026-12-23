@@ -12,10 +12,10 @@
 #   4. integration : vitest e2e/integration vs Postgres éphémère                                   (~60s)
 #   5. docker      : buildx + push GHCR (latest + sha) + cache GHA (push main uniquement)          (~3min cold / ~30s warm)
 #
-# Promotion prod : séparée de cette CI. Un push main construit et publie
-# l'image immuable, puis la promotion runtime passe par le job Nomad versionné,
-# avec `nomad-v plan` et vérification explicite du SHA actif. Dokploy est
-# décommissionné et ne doit plus recevoir aucun appel.
+#   6. docker-migrations : image prospection-migrations (target: migrations), même tag
+#   7. deploy-prod : commite le tag dans deploy/k8s/valeurs-prod.yaml ; Argo CD (k3s) déploie, le job lit le commit servi.
+#
+# Prod sur k3s depuis le 23/12/2026 (job Nomad arrêté, HCL gardé pour le retour arrière).
 
 name: Prospection CI/CD
 
@@ -27,7 +27,7 @@ on:
   workflow_dispatch:
     inputs:
       image_existante:
-        description: "Redéployer le jobspec de main avec une image DÉJÀ construite (sha7) : changement de tags Traefik en place, sans canari (fiche 34 de l'infra). Vide = construit et déploie la tête de main (relance après une fusion Dependabot, qui ne déclenche pas de push)."
+        description: "Déployer une image DÉJÀ construite (sha7, prospection et prospection-migrations) en committant son tag dans deploy/k8s/valeurs-prod.yaml (retour à une version précédente). Vide = construit et déploie la tête de main (relance après une fusion Dependabot, qui ne déclenche pas de push)."
         required: false
         default: ""
 
@@ -273,108 +273,70 @@ jobs:
           docker run --rm "$I" test -f prisma/schema.prisma
           [ "$(docker run --rm "$I" id -u)" = 1001 ] || { echo "::error::l'image ne tourne pas en 1001"; exit 1; }
 
-  # ── Déploiement prod : UN SEUL chemin (GITOPS-APPS.md §1) ───────────────
-  # Le HCL du commit et l'image de ce commit partent au bastion par le verbe
-  # `veridian-ci-deploy prospection` (clé à commande forcée) : put-job, plan,
-  # deploy (canari, fusible des tags, garde-fous), smoke. Aucun `nomad job run`
-  # direct, aucun défaut d'image figé (contrôle `contrat image_tag` ci-dessus).
+  # ── Déploiement prod sur k3s (bascule du 23/12/2026, ~/veridian-cluster/docs/PROCEDURE.md) ──
+  # Déployer = committer le tag dans deploy/k8s/valeurs-prod.yaml : Argo CD suit `main`, joue le Job `migrations`
+  # (PreSync, image prospection-migrations du même tag) puis remplace les pods un par un. Retour arrière : annuler ce commit.
+  # Logique de ~/veridian-cluster/scripts/deployer-tag.sh, reprise ici : son action (.github/actions/deployer) vit dans un
+  # dépôt privé d'une autre organisation, que ce workflow ne peut pas appeler. Nomad : job arrêté, HCL gardé pour le retour.
   deploy-prod:
-    name: Deploy prod (verbe bastion veridian-ci-deploy)
-    needs: [docker]
-    # Push : l'image qui vient d'être construite. Lancement manuel avec `image_existante` : la même image que la prod
-    # (le jobspec seul change, donc une mise à jour EN PLACE quand seuls les tags bougent ; jamais de canari qui chevauche).
+    name: Deploy prod (k3s, tag commité dans deploy/k8s)
+    needs: [docker, docker-migrations]
     if: >-
       always() && github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && needs.docker.result == 'success') ||
-       (github.event_name == 'workflow_dispatch' && (inputs.image_existante != '' || needs.docker.result == 'success')))
+      ((needs.docker.result == 'success' && needs.docker-migrations.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && inputs.image_existante != ''))
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     concurrency:
       group: deploy-prod
       cancel-in-progress: false
     env:
-      IMAGE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.image_existante || needs.docker.outputs.sha7 }}
+      IMAGE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.image_existante != '' && inputs.image_existante || needs.docker.outputs.sha7 }}
       PROD_URL: https://prospection.app.veridian.site
+      VALEURS: deploy/k8s/valeurs-prod.yaml
     steps:
       - uses: actions/checkout@v7
+        with: { ref: main }
 
-      - name: Image demandée (lancement manuel)
-        if: github.event_name == 'workflow_dispatch' && inputs.image_existante != ''
+      - name: Tag valide
         run: |
-          [[ "$IMAGE_TAG" =~ ^[0-9a-f]{7}$ ]] || { echo "::error::image_existante doit être un sha7 (ex. ab363b9), reçu « $IMAGE_TAG »"; exit 1; }
-          echo "Redéploiement du jobspec de main avec l'image existante $IMAGE_TAG (aucune construction)."
+          [[ "$IMAGE_TAG" =~ ^[0-9a-f]{7}$ ]] || { echo "::error::tag attendu : un sha7, reçu « $IMAGE_TAG »"; exit 1; }
 
-      - name: Clé de déploiement (bastion)
+      - name: Committer le tag (c'est ce commit qui déploie)
         run: |
-          mkdir -p ~/.ssh && umask 077
-          printf '%s\n' "${{ secrets.NOMAD_DEPLOY_SSH_KEY }}" > ~/.ssh/id_ed25519
-          # Empreinte publique : permet de la relier à la ligne de authorized_keys
-          # (prospection-ci-deploy, cles-ci.tsv). Jamais la clé elle-même.
-          ssh-keygen -lf ~/.ssh/id_ed25519
-          ssh-keyscan -H "${{ secrets.NOMAD_BASTION_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
-
-      - name: put-job prod (HCL du commit, sur stdin)
-        run: |
-          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes \
-            "${{ secrets.NOMAD_BASTION_USER }}@${{ secrets.NOMAD_BASTION_HOST }}" \
-            "put-job prod $IMAGE_TAG" < deploy/prospection.nomad.hcl
-
-      - name: plan prod (lecture seule)
-        run: |
-          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes \
-            "${{ secrets.NOMAD_BASTION_USER }}@${{ secrets.NOMAD_BASTION_HOST }}" \
-            "plan prod $IMAGE_TAG"
-
-      # Migrations Prisma avant le code qui en dépend. La base vit sur la grappe
-      # pg-saas depuis le 09/11 : le verbe `migrate` y joue `prisma migrate deploy`
-      # (idempotent), le secret reste au bastion.
-      - name: migrations prod (pg-saas, avant le déploiement)
-        run: |
-          tar czf - prisma | ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes \
-            "${{ secrets.NOMAD_BASTION_USER }}@${{ secrets.NOMAD_BASTION_HOST }}" \
-            "put-migrations prod $IMAGE_TAG"
-          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes \
-            "${{ secrets.NOMAD_BASTION_USER }}@${{ secrets.NOMAD_BASTION_HOST }}" \
-            "migrate prod $IMAGE_TAG"
-
-      - name: deploy prod (canari, suivi jusqu'à terminal)
-        run: |
-          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes \
-            "${{ secrets.NOMAD_BASTION_USER }}@${{ secrets.NOMAD_BASTION_HOST }}" \
-            "deploy prod $IMAGE_TAG"
-
-      - name: smoke prod (bastion puis public, retry)
-        run: |
-          # Le smoke du bastion se reprend aussi : un 503 passager juste après la bascule des copies avait mis le
-          # déploiement en rouge au premier essai alors que la prod répondait 200 trente secondes plus tard (11/12).
-          for i in $(seq 1 6); do
-            ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes \
-              "${{ secrets.NOMAD_BASTION_USER }}@${{ secrets.NOMAD_BASTION_HOST }}" "smoke prod" && break
-            [ "$i" = 6 ] && { echo "::error::smoke bastion en échec"; exit 1; }
-            echo "[$i/6] smoke bastion en échec, reprise dans 10 s"; sleep 10
+          python3 - "$VALEURS" "$IMAGE_TAG" <<'P'
+          import re,sys
+          f,tag=sys.argv[1:]
+          l=open(f).read().split('\n'); n=0
+          for i,x in enumerate(l):
+              if x.startswith('image:') and re.search(r'tag:\s*"[^"]*"',x):
+                  l[i]=re.sub(r'tag:\s*"[^"]*"','tag: "%s"'%tag,x,count=1); n+=1
+          if n!=1: print("::error::%d ligne(s) image: { tag: \"...\" } dans %s (attendu 1)"%(n,f)); sys.exit(1)
+          open(f,'w').write('\n'.join(l))
+          P
+          if git diff --quiet -- "$VALEURS"; then echo "déjà à $IMAGE_TAG : rien à committer"; exit 0; fi
+          git -c user.name=veridian-deployer -c user.email=deployer@veridian.site \
+            commit -q -m "deploiement prod : $IMAGE_TAG [skip ci]" -- "$VALEURS"
+          for i in 1 2 3 4; do
+            git push -q origin HEAD:main && { echo "commité : $(git rev-parse --short HEAD)"; exit 0; }
+            git pull -q --rebase origin main || exit 1
           done
-          for i in $(seq 1 6); do
-            CODE=$(curl -sS -o /dev/null -w "%{http_code}" "$PROD_URL/api/health" || echo 000)
-            echo "[$i/6] /api/health -> $CODE"
-            [ "$CODE" = "200" ] && exit 0
-            sleep 10
-          done
-          echo "::error::smoke public en échec"; exit 1
+          echo "::error::push refusé après 4 essais"; exit 1
 
-      # La preuve de mise en ligne : le commit que la prod SERT, lu sur l'URL publique, est celui de l'image déployée.
+      # La preuve de mise en ligne : le commit que la prod SERT, lu sur l'URL publique. Argo relit le dépôt toutes les 3 min.
       - name: Commit servi = image déployée (/api/version)
         run: |
           SERVI=""
-          for i in $(seq 1 12); do
+          for i in $(seq 1 60); do
             SERVI=$(curl -fsS -m 10 "$PROD_URL/api/version" | jq -r '.commit_sha // empty' || true)
-            echo "[$i/12] servi=${SERVI:0:7} attendu=$IMAGE_TAG"
-            [ "${SERVI:0:7}" = "$IMAGE_TAG" ] && exit 0
-            sleep 10
+            echo "[$i/60] servi=${SERVI:0:7} attendu=$IMAGE_TAG"
+            [ "${SERVI:0:7}" = "$IMAGE_TAG" ] && break
+            sleep 15
           done
-          echo "::error::la prod ne sert pas $IMAGE_TAG (servi : ${SERVI:-illisible})"; exit 1
-
-      - name: Nettoyage (HCL distant, clé locale)
-        if: always()
-        run: |
-          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes \
-            "${{ secrets.NOMAD_BASTION_USER }}@${{ secrets.NOMAD_BASTION_HOST }}" "cleanup prod $IMAGE_TAG" || true
-          rm -f ~/.ssh/id_ed25519
+          [ "${SERVI:0:7}" = "$IMAGE_TAG" ] || { echo "::error::la prod ne sert pas $IMAGE_TAG après 15 min (servi : ${SERVI:-illisible})"; exit 1; }
+          for i in 1 2 3; do
+            CODE=$(curl -sS -o /dev/null -w "%{http_code}" "$PROD_URL/api/health" || echo 000)
+            echo "/api/health -> $CODE"; [ "$CODE" = 200 ] && exit 0; sleep 10
+          done
+          echo "::error::/api/health en échec"; exit 1

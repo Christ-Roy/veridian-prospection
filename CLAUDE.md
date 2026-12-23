@@ -89,31 +89,28 @@ Contrat : `veridian-hub/docs/CONTRAT-HUB.md`.
 
 On travaille sur `main`, seule branche (staging retirée le 27/11, tag `archive/staging-20261127`).
 
-Prod : UN SEUL chemin. Un push sur `main` : la CI construit `ghcr.io/christ-roy/prospection:<sha7>`,
-puis le job `deploy-prod` envoie le HCL du commit (`deploy/prospection.nomad.hcl`) et ce tag au bastion
-par le verbe `veridian-ci-deploy prospection` (put-job, plan, deploy canari, smoke, cleanup). Clé
-`prospection-ci-deploy` (cles-ci.tsv), commande forcée, aucun `nomad job run` à la main.
-- `image_tag` n'a AUCUN défaut : un défaut figé a fait reculer la prod (09/11 : c70ba3c servi 0537d22).
-  `scripts/ci/check-image-tag-sans-defaut.py` refuse tout défaut, auto-test compris (quality).
-- Ne jamais déployer à la main : `nomad-v deploy` et `nomad job run` ignorent le tag CI.
-- Deux allocations (`count = 2`, `spread` sur `meta.zone`), canari `auto_revert`. Tags Traefik (fiche infra 34) : à count ≥ 2,
-  aucun ne se modifie ; on ajoute `<nom>-2`, puis on retire l'ancien au déploiement suivant. Tags seuls : `image_existante=<sha7>`.
-- **k3s préparé, pas basculé** (23/12) : `deploy/k8s/` (chart `~/veridian-cluster`, `verifier-app.sh` à 0, écarts dans SECRETS.md).
-  Vie : `/api/vivant` (503 seulement si une requête Prisma dure plus de 90 s, `src/lib/pool-vivant.ts`), jamais `/api/health`.
-  Migrations : image `prospection-migrations:<sha7>` (Dockerfile `target: migrations`, étape AVANT `runner`), job CI à part.
+Prod sur **k3s** depuis le 23/12/2026 (`~/veridian-cluster`, app `apps/prospection-prod.yaml`, procédure `docs/PROCEDURE.md`).
+UN SEUL chemin : un push sur `main` construit `prospection:<sha7>` et `prospection-migrations:<sha7>`, puis `deploy-prod`
+COMMITE le tag dans `deploy/k8s/valeurs-prod.yaml` ; Argo CD joue le Job `migrations` (PreSync) puis remplace les deux pods.
+Retour arrière : annuler ce commit, ou lancer la CI avec `image_existante=<sha7>`. Jamais de `kubectl apply` durable à la main.
+- `kubectl` : `~/.local/opt/k8s/kubectl`, `KUBECONFIG=~/.kube/veridian.yaml`, namespace `prospection`. Base : `prospection-pg.bases.svc`.
+- Vie : `/api/vivant` (503 seulement si une requête Prisma dure plus de 90 s, `src/lib/pool-vivant.ts`), jamais `/api/health`.
+- Tag entre guillemets (`"0e07098"` sans guillemets = le nombre 0). Écarts restants : `deploy/k8s/SECRETS.md`.
+- Nomad : job `prospection` ARRÊTÉ, HCL gardé. Retour d'urgence : `scripts/router.sh nomad <hôte>` (veridian-cluster) puis relancer
+  le job par le verbe CI (`image_tag` sans défaut, `scripts/ci/check-image-tag-sans-defaut.py`).
 
-Tiers : 🟢 doc, test → publier · 🟡 route non-auth, UI → tests verts, publier · 🔴 auth, migration, lib partagée, job Nomad →
+Tiers : 🟢 doc, test → publier · 🟡 route non-auth, UI → tests verts, publier · 🔴 auth, migration, lib partagée, déploiement →
 parcours réel en prod, `auto_revert` en filet · 💀 DROP COLUMN, rotation de secret, refonte session → go de Robert.
 
 ### Pièges
 
-- **Migrations Prisma par la CI** : `deploy-prod` envoie `prisma/` au verbe (`put-migrations prod`)
-  puis `migrate prod` joue `prisma migrate deploy` sur pg-saas, avant le déploiement. Une migration
+- **Migrations Prisma** : le Job k3s `migrations` (PreSync) joue `prisma migrate deploy` avant les nouveaux pods ; un échec
+  bloque le déploiement, l'ancienne version reste servie. Une migration
   destructive (DROP, renommage) reste 💀 : d'abord le code sans la colonne, puis le DROP au déploiement suivant.
 - **Bascule pg-saas (base muette)** : `src/lib/db-bornes.ts` borne l'ouverture des connexions (posé au
   démarrage par `src/instrumentation.ts`). Une requête en cours sur une connexion muette attend sans fin
-  dans Prisma 6, `socket_timeout` compris (mesuré) : le filet est `/api/health` (503 en 2 s) + `check_restart`.
-  Ne pas allonger ce délai ni retirer `check_restart` (`__tests__/lib/db-bornes.test.ts` le refuse).
+  dans Prisma 6, `socket_timeout` compris (mesuré) : le filet est la sonde de vie `/api/vivant` (k3s ; sur Nomad c'était
+  `/api/health` + `check_restart`). `__tests__/lib/db-bornes.test.ts` refuse de les retirer.
 - **Un seul client Prisma** (`src/lib/prisma.ts`), pool de 8 (pg-saas : 100 connexions, cinq apps).
   Jamais de `new PrismaClient` ailleurs : un test le refuse.
 - **Rôle `prospection` : `statement_timeout` et `idle_in_transaction_session_timeout` à 60 s** (09/11).
