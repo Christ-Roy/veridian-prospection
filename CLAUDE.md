@@ -1,17 +1,14 @@
 # Prospection (Atlas) : navigateur du marché sur ODH
 
-> ## 🔴 Règle d'or Veridian — zéro contournement (gravée Robert 2026-06-10)
-> **Interdit absolu** : cron bricolé, SQLite/store parallèle, job maison pour
-> ÉVITER l'API ou la DB réelle de l'app. On travaille AVEC le vrai système.
-> Un blocage (accès, credential) se débloque, il ne se contourne pas.
-> Détail : CLAUDE.md racine veridian-platform.
+> 🔴 **Zéro contournement** (Robert, 10/06) : ni cron bricolé, ni store parallèle, ni job maison pour éviter l'API ou la base
+> réelle. Un blocage (accès, credential) se débloque. Détail : CLAUDE.md racine veridian-platform.
 
 ## Ce que c'est
 
 Atlas, servi sur « / » : explorer le marché français (ClickHouse ODH, vue
 `odh.company_prospection_current`, 1,3 M d'entreprises non bloquées), le découper en segments versionnés,
-les prioriser, les envoyer vers Notifuse. L'ancienne app est retirée du code et de la base (15-16/11, migration 0040) ;
-archives : tag `archive/prospection-v1-20261109`, dump `~/archives/prospection-v1-20261115/`. Le pipeline commercial vit dans Twenty.
+les prioriser, les envoyer vers Notifuse. L'ancienne app est retirée (15-16/11, migration 0040,
+tag `archive/prospection-v1-20261109`, dump `~/archives/prospection-v1-20261115/`). Le pipeline commercial vit dans Twenty.
 
 ## Stack
 
@@ -20,7 +17,7 @@ archives : tag `archive/prospection-v1-20261109`, dump `~/archives/prospection-v
 - Auth.js v5, sessions JWT
 - Playwright (e2e), Vitest (unitaires)
 
-## Vision produit : `docs/VISION-ATLAS.md` fait foi (Robert, 15/11 : Pappers des marchés, Atlas → Notifuse → CRM → ERP, API)
+## Vision : `docs/VISION-ATLAS.md` fait foi (Robert, 15/11 : Pappers des marchés, Atlas → Notifuse → CRM → ERP)
 
 Le pipeline commercial part dans Twenty ; Prospection sert à trouver et qualifier un marché.
 Maquette : `docs/maquette/atlas-des-marches.html`.
@@ -100,14 +97,13 @@ par le verbe `veridian-ci-deploy prospection` (put-job, plan, deploy canari, smo
   `scripts/ci/check-image-tag-sans-defaut.py` refuse tout défaut, auto-test compris (quality).
 - Ne jamais déployer à la main : `nomad-v deploy` et `nomad job run` ignorent le tag CI.
 - Deux allocations (`count = 2`, `spread` sur `meta.zone`), canari `auto_revert`. Tags Traefik (fiche infra 34) : à count ≥ 2,
-  aucun ne se modifie ; on ajoute `<nom>-2`, puis on retire l'ancien au déploiement suivant. Tags seuls : dispatch `image_existante=<sha7>`.
+  aucun ne se modifie ; on ajoute `<nom>-2`, puis on retire l'ancien au déploiement suivant. Tags seuls : `image_existante=<sha7>`.
+- **k3s préparé, pas basculé** (23/12) : `deploy/k8s/` (chart `~/veridian-cluster`, `verifier-app.sh` à 0, écarts dans SECRETS.md).
+  Vie : `/api/vivant` (503 seulement si une requête Prisma dure plus de 90 s, `src/lib/pool-vivant.ts`), jamais `/api/health`.
+  Migrations : image `prospection-migrations:<sha7>` (Dockerfile `target: migrations`, étape AVANT `runner`), job CI à part.
 
-| Tier | Exemples | Action agent |
-|---|---|---|
-| 🟢 BAS | doc, todo, test seul | publier |
-| 🟡 MOYEN | route non-auth, UI | tests verts, publier |
-| 🔴 HAUT | auth, migration, lib partagée, job Nomad | parcours réel en prod, surveillance, `auto_revert` en filet |
-| 💀 CRITIQUE | DROP COLUMN, rotation de secret, refonte session | go/stop explicite de Robert |
+Tiers : 🟢 doc, test → publier · 🟡 route non-auth, UI → tests verts, publier · 🔴 auth, migration, lib partagée, job Nomad →
+parcours réel en prod, `auto_revert` en filet · 💀 DROP COLUMN, rotation de secret, refonte session → go de Robert.
 
 ### Pièges
 
@@ -128,21 +124,16 @@ par le verbe `veridian-ci-deploy prospection` (put-job, plan, deploy canari, smo
 
 ### Veto Robert
 
-| Mot-clé | Effet |
-|---|---|
-| `stop` / `attends` | Annule la promo en cours ou bloque la prochaine |
-| `rollback` | `git revert` + push main + redéploiement jusqu'à recovery |
-| `freeze` / `unfreeze` | Gèle ou reprend les mises en prod |
+`stop`/`attends` : annule ou bloque la promo · `rollback` : `git revert` + push `main` jusqu'au retour · `freeze`/`unfreeze` : gèle ou reprend.
 
 ## Structure
 
-`src/atlas/` (champs, filtres, source ClickHouse, segments, outils MCP, accès), `src/components/atlas/` (interface,
-fidèle à `docs/maquette`), `src/app/api/` (atlas, mcp, health, contrat Hub), `e2e/core/` bloquants
-(`.claude/rules/core-tests.md`), `e2e/integration/` (Postgres requis), `__tests__/` (Vitest), `deploy/` (Nomad).
+`src/atlas/` (moteur, outils MCP), `src/components/atlas/` (interface, `docs/maquette`), `src/app/api/`, `e2e/core/` bloquants,
+`e2e/integration/` (Postgres), `__tests__/` (Vitest), `deploy/` (Nomad, `k8s/`).
 
 ## Commandes
 
-`npm ci`, `tsc --noEmit`, `vitest run --exclude 'e2e/integration/**'` par `lourd`.
+`npm ci`, `tsc --noEmit`, `vitest run` par `lourd`.
 CLI `prospection-admin`/`prospection` (`cli/`, `appliquer`) ; route sans commande ou `docs/API.md` en retard : push refusé (`api-reference.py`).
 
 ## Multi-tenant
@@ -153,10 +144,10 @@ CLI `prospection-admin`/`prospection` (`cli/`, `appliquer`) ; route sans command
 
 ## Règles
 
-- JAMAIS de signup en e2e. `checkTrialExpired` = `return false` (à recâbler).
+- Jamais de signup en e2e. `checkTrialExpired` = `return false` (à recâbler).
 
 ## Dette
 
 - `audit_log` absent en prod.
-- `check-test-mapping.sh` ne voit rien sur un push vers `main`, ni le pre-push.
-- react-hooks v7 `set-state-in-effect`, `refs` en `warn` (30 cas, `components/atlas`).
+- `check-test-mapping.sh` aveugle sur un push vers `main`.
+- react-hooks v7 `set-state-in-effect`, `refs` en `warn` (30 cas).
