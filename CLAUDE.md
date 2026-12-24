@@ -91,9 +91,9 @@ Contrat : `veridian-hub/docs/CONTRAT-HUB.md`.
 On travaille sur `main`, seule branche (staging retirée le 27/11, tag `archive/staging-20261127`).
 
 Prod sur **k3s** depuis le 23/12/2026 (`~/veridian-cluster`, app `apps/prospection-prod.yaml`, procédure `docs/PROCEDURE.md`).
-UN SEUL chemin : un push sur `main` construit `prospection:<sha7>` et `prospection-migrations:<sha7>`, puis `deploy-prod`
-COMMITE le tag dans `deploy/k8s/valeurs-prod.yaml` ; Argo CD joue le Job `migrations` (PreSync) puis remplace les deux pods.
-Retour arrière : annuler ce commit, ou lancer la CI avec `image_existante=<sha7>`. Jamais de `kubectl apply` durable à la main.
+UN SEUL chemin : un push sur `main` construit `prospection:<sha7>` et `prospection-migrations:<sha7>` (action commune `fusion-dependabot/image`, Trivy
+bloquant avant publication), puis `deploy-prod` (action `deployer`) COMMITE le tag dans `deploy/k8s/valeurs-prod.yaml`, attend le sha40 sur `/api/version`
+et revert seul sur écart ; Argo CD joue le Job `migrations` (PreSync) puis remplace les deux pods. Retour arrière : annuler ce commit, ou lancer la CI avec `image_existante=<sha7>`. Jamais de `kubectl apply` durable à la main.
 - `kubectl` : `~/.local/opt/k8s/kubectl`, `KUBECONFIG=~/.kube/veridian.yaml`, namespace `prospection`. Base : `prospection-pg.bases.svc`.
 - Vie : `/api/vivant` (503 seulement si une requête Prisma dure plus de 90 s, `src/lib/pool-vivant.ts`), jamais `/api/health`.
 - Tag entre guillemets (`"0e07098"` sans guillemets = le nombre 0). Écarts restants : `deploy/k8s/SECRETS.md`.
