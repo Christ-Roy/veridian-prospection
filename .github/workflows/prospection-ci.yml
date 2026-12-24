@@ -290,7 +290,7 @@ jobs:
 
       - name: Déployer (commit du tag, attente du commit servi, retour arrière sur écart)
         id: deployer
-        uses: Christ-Roy/fusion-dependabot/deployer@6a750f5551fd86073916b587c030adcedbeefdab
+        uses: Christ-Roy/fusion-dependabot/deployer@699b1731a4f18aeed1e310681977fe661840156c
         with:
           tag: ${{ steps.commit.outputs.complet }}
           fichier: deploy/k8s/valeurs-prod.yaml
