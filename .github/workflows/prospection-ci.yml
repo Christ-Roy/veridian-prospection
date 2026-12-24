@@ -1,7 +1,7 @@
 # CI/CD pipeline — Veridian Prospection (post-extraction monorepo 2026-05-13)
 #
 # Déclenche :
-#   - push main      → pipeline complet + build/push GHCR :latest (deploy prod manuel via §20)
+#   - push main      → pipeline complet + image GHCR <sha7> (action commune image) + déploiement k3s (action deployer)
 #   - PR vers main   → pipeline complet (quality gate validation)
 #   - workflow_dispatch
 #
@@ -48,14 +48,14 @@ jobs:
     name: Quality gate (test-mapping + tsc + eslint + vitest)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0  # full history pour test-mapping vs origin/main
       - uses: ./.github/actions/sous-module-shared
         with:
           cle: ${{ secrets.SHARED_DEPLOY_KEY }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -104,11 +104,11 @@ jobs:
     needs: [quality, audit]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/sous-module-shared
         with:
           cle: ${{ secrets.SHARED_DEPLOY_KEY }}
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -133,11 +133,11 @@ jobs:
         ports:
           - 5432:5432
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/sous-module-shared
         with:
           cle: ${{ secrets.SHARED_DEPLOY_KEY }}
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -152,16 +152,16 @@ jobs:
           DATABASE_URL: postgresql://postgres:testpass@localhost:5432/prospection_test
         run: npx vitest run e2e/integration/atlas-isolation.test.ts e2e/integration/atlas-extraction.test.ts e2e/integration/compteurs.test.ts e2e/integration/workspace-admins.test.ts e2e/integration/pool-vivant.test.ts
 
-  # ── Build + push image GHCR (main : push, ou lancement manuel sans image_existante) ──
+  # ── Image de prod : construction, Trivy bloquant AVANT publication, essai, publication (action commune) ──
   # Le lancement manuel sans image construit et déploie : c'est ainsi que la fusion automatique des PR Dependabot
   # (fusion-dependances.yml) met en ligne ce qu'elle a fusionné, puisqu'un push de GITHUB_TOKEN ne déclenche rien.
   docker:
-    name: Build + push GHCR (latest + sha)
+    name: Build + push GHCR (image de prod)
     needs: [build, integration]
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.image_existante == ''))
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, veridian-jit-build]
     permissions:
       contents: read
       packages: write
@@ -171,113 +171,81 @@ jobs:
       - id: sha
         run: echo "sha7=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v7
+      # L'action image ne fait PAS le checkout : il est ici, sous-module compris (le contexte de build en a besoin).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/sous-module-shared
         with:
           cle: ${{ secrets.SHARED_DEPLOY_KEY }}
 
-      - uses: docker/setup-buildx-action@v4
-
-      # CR_PAT (Personal Access Token user-level) au lieu de GITHUB_TOKEN :
-      # le package ghcr.io/christ-roy/prospection est encore lié au repo legacy
-      # Christ-Roy/prospection (pré-monorepo), GITHUB_TOKEN de ce repo ne push pas.
-      # À nettoyer un jour : transférer le package GHCR vers veridian-prospection.
-      - uses: docker/login-action@v4
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.CR_PAT }}
-
-      - id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          tags: |
-            type=sha,prefix=
-            type=raw,value=latest
-
       - id: build_time
         run: echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/build-push-action@v7
+      # CR_PAT (et non GITHUB_TOKEN) : le paquet ghcr.io/christ-roy/prospection reste lié au dépôt legacy
+      # Christ-Roy/prospection ; GITHUB_TOKEN de ce dépôt ne peut pas y publier. À nettoyer : transférer le paquet.
+      - id: image
+        uses: Christ-Roy/fusion-dependabot/image@78a1b295fc40a8d6829930809b04b313806e81a5
         with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-          # === 2026-09-02 === le stage `runner` (Dockerfile) est EXCLU du cache
-          # de couches, et l'image de base est re-résolue à chaque construction.
-          #
-          # Pourquoi : `RUN apk upgrade --no-cache` ne se réexécute jamais tant
-          # que sa clé de cache est stable, or elle l'est (le tag node:22-alpine
-          # pointe le même digest pendant des semaines). `--no-cache` est une
-          # option d'apk, PAS du cache de couches. Mesuré sur notifuse-veridian
-          # (run 33254429451) : `RUN apk upgrade … CACHED`, image publiée avec
-          # libpq 17.10-r0 alors que le miroir servait déjà le correctif.
-          # Sans cette exclusion, ce dépôt ne recevrait AUCUN correctif système,
-          # quel que soit le nombre de constructions.
-          #
-          # Coût : quelques secondes d'apk. Les stages `deps` et `builder`
-          # (npm ci, next build) restent cachés.
-          no-cache-filters: runner
-          pull: true
-          build-args: |
+          image: ghcr.io/christ-roy/prospection
+          tag: ${{ steps.sha.outputs.sha7 }}
+          utilisateur: ${{ github.actor }}
+          mot_de_passe: ${{ secrets.CR_PAT }}
+          # Arguments publics uniquement (NEXT_PUBLIC_* inlinés au build, COMMIT_SHA lu par /api/version).
+          # CACHE_BUST change à chaque lancement : il force le rejeu de `apk upgrade` (Dockerfile, stages
+          # migrations et runner). Sans lui, le cache de couches local du runner resservirait des paquets figés.
+          arguments: |
             NEXT_PUBLIC_HUB_URL=https://app.veridian.site
             NEXT_PUBLIC_SITE_URL=https://prospection.app.veridian.site
             NEXT_PUBLIC_TRIAL_DAYS=7
             COMMIT_SHA=${{ github.sha }}
             BUILT_AT=${{ steps.build_time.outputs.built_at }}
+            CACHE_BUST=${{ github.run_id }}
 
-  # ── Image des migrations (k3s, composant avantDeploiement) : même Dockerfile, `target: migrations` ──
-  # Job À PART : la prod (Nomad) n'en dépend pas, un échec ici ne bloque aucun déploiement. Même tag que l'image de prod.
+  # ── Image des migrations (k3s, composant avantDeploiement) : même action, `cible: migrations`, même tag ──
+  # Job À PART : la prod (Nomad) n'en dépend pas, un échec ici ne bloque aucun déploiement.
   docker-migrations:
     name: Build + push GHCR (image des migrations)
     needs: [build, integration]
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.image_existante == ''))
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, veridian-jit-build]
     permissions:
       contents: read
       packages: write
     steps:
       - id: sha
         run: echo "sha7=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.CR_PAT }}
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          target: migrations
-          push: true
-          tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-migrations:${{ steps.sha.outputs.sha7 }}
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-migrations:latest
-          cache-from: type=gha
-          no-cache-filters: migrations   # apk upgrade réellement rejoué (même raison que `runner`)
-          pull: true
-      # La cible se prouve sur elle-même : CLI à la version du verrou, schéma présent, utilisateur non root.
-      - name: Épreuve de l'image des migrations
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Version de prisma attendue, lue dans le verrou (le runner de build n'a ni docker ni garantie de node).
+      - id: verrou
         run: |
-          I="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-migrations:${{ steps.sha.outputs.sha7 }}"
-          attendu="$(node -p 'require("./package-lock.json").packages["node_modules/prisma"].version')"
-          docker run --rm --read-only --tmpfs /tmp "$I" node node_modules/prisma/build/index.js --version | tee /tmp/v.txt
-          grep -q "^prisma *: *$attendu" /tmp/v.txt || { echo "::error::prisma attendu $attendu"; exit 1; }
-          docker run --rm "$I" test -f prisma/schema.prisma
-          [ "$(docker run --rm "$I" id -u)" = 1001 ] || { echo "::error::l'image ne tourne pas en 1001"; exit 1; }
+          set -euo pipefail
+          v="$(grep -A3 '"node_modules/prisma": {' package-lock.json | sed -n 's/.*"version": "\([^"]*\)".*/\1/p' | head -1)"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || { echo "::error::version de prisma illisible dans package-lock.json (« $v »)"; exit 1; }
+          echo "prisma=$v" >> "$GITHUB_OUTPUT"
+      # L'épreuve tourne DANS l'image avant sa publication (entrée `essai`, buildah run, utilisateur de l'image) :
+      # CLI à la version du verrou, schéma présent, utilisateur non root. Un échec = rien n'est publié.
+      - id: image
+        uses: Christ-Roy/fusion-dependabot/image@78a1b295fc40a8d6829930809b04b313806e81a5
+        with:
+          image: ghcr.io/christ-roy/prospection-migrations
+          tag: ${{ steps.sha.outputs.sha7 }}
+          cible: migrations
+          utilisateur: ${{ github.actor }}
+          mot_de_passe: ${{ secrets.CR_PAT }}
+          arguments: |
+            CACHE_BUST=${{ github.run_id }}
+          essai: >-
+            node node_modules/prisma/build/index.js --version | tee /tmp/v.txt &&
+            grep -q "^prisma *: *${{ steps.verrou.outputs.prisma }}" /tmp/v.txt &&
+            test -f prisma/schema.prisma &&
+            test "$(id -u)" = 1001
 
-  # ── Déploiement prod sur k3s (bascule du 23/12/2026, ~/veridian-cluster/docs/PROCEDURE.md) ──
+  # ── Déploiement prod sur k3s (action commune deployer) ──
   # Déployer = committer le tag dans deploy/k8s/valeurs-prod.yaml : Argo CD suit `main`, joue le Job `migrations`
-  # (PreSync, image prospection-migrations du même tag) puis remplace les pods un par un. Retour arrière : annuler ce commit.
-  # Logique de ~/veridian-cluster/scripts/deployer-tag.sh, reprise ici : son action (.github/actions/deployer) vit dans un
-  # dépôt privé d'une autre organisation, que ce workflow ne peut pas appeler. Nomad : job arrêté, HCL gardé pour le retour.
+  # (PreSync) puis remplace les pods. L'action attend que /api/version serve le commit, et revert sur écart.
+  # Le tag de l'image reste le sha7 ; /api/version sert le sha40 : l'action reçoit donc le sha40 du commit qui
+  # a construit l'image (tag) et écrit le sha7 dans le fichier (substitution).
   deploy-prod:
     name: Deploy prod (k3s, tag commité dans deploy/k8s)
     needs: [docker, docker-migrations]
@@ -293,48 +261,50 @@ jobs:
       cancel-in-progress: false
     env:
       IMAGE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.image_existante != '' && inputs.image_existante || needs.docker.outputs.sha7 }}
+      IMAGE_EXISTANTE: ${{ inputs.image_existante }}
       PROD_URL: https://prospection.app.veridian.site
-      VALEURS: deploy/k8s/valeurs-prod.yaml
     steps:
-      - uses: actions/checkout@v7
-        with: { ref: main }
+      # fetch-depth 0 : un retour arrière (image_existante) résout le sha7 en commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
 
       - name: Tag valide
         run: |
           [[ "$IMAGE_TAG" =~ ^[0-9a-f]{7}$ ]] || { echo "::error::tag attendu : un sha7, reçu « $IMAGE_TAG »"; exit 1; }
 
-      - name: Committer le tag (c'est ce commit qui déploie)
+      # Le sha40 que la prod doit SERVIR = le commit qui a construit l'image (COMMIT_SHA, lu par /api/version).
+      - name: Commit à attendre (sha40 de l'image)
+        id: commit
         run: |
-          python3 - "$VALEURS" "$IMAGE_TAG" <<'P'
-          import re,sys
-          f,tag=sys.argv[1:]
-          l=open(f).read().split('\n'); n=0
-          for i,x in enumerate(l):
-              if x.startswith('image:') and re.search(r'tag:\s*"[^"]*"',x):
-                  l[i]=re.sub(r'tag:\s*"[^"]*"','tag: "%s"'%tag,x,count=1); n+=1
-          if n!=1: print("::error::%d ligne(s) image: { tag: \"...\" } dans %s (attendu 1)"%(n,f)); sys.exit(1)
-          open(f,'w').write('\n'.join(l))
-          P
-          if git diff --quiet -- "$VALEURS"; then echo "déjà à $IMAGE_TAG : rien à committer"; exit 0; fi
-          git -c user.name=veridian-deployer -c user.email=deployer@veridian.site \
-            commit -q -m "deploiement prod : $IMAGE_TAG [skip ci]" -- "$VALEURS"
-          for i in 1 2 3 4; do
-            git push -q origin HEAD:main && { echo "commité : $(git rev-parse --short HEAD)"; exit 0; }
-            git pull -q --rebase origin main || exit 1
-          done
-          echo "::error::push refusé après 4 essais"; exit 1
+          set -euo pipefail
+          if [ -n "$IMAGE_EXISTANTE" ]; then
+            c="$(git rev-parse --verify "$IMAGE_TAG^{commit}")"
+          else
+            c="$GITHUB_SHA"
+          fi
+          case "$c" in "$IMAGE_TAG"*) ;; *) echo "::error::$c ne commence pas par $IMAGE_TAG"; exit 1 ;; esac
+          echo "complet=$c" >> "$GITHUB_OUTPUT"
+          echo "court=$IMAGE_TAG" >> "$GITHUB_OUTPUT"
 
-      # La preuve de mise en ligne : le commit que la prod SERT, lu sur l'URL publique. Argo relit le dépôt toutes les 3 min.
-      - name: Commit servi = image déployée (/api/version)
+      - name: Déployer (commit du tag, attente du commit servi, retour arrière sur écart)
+        id: deployer
+        uses: Christ-Roy/fusion-dependabot/deployer@6a750f5551fd86073916b587c030adcedbeefdab
+        with:
+          tag: ${{ steps.commit.outputs.complet }}
+          fichier: deploy/k8s/valeurs-prod.yaml
+          substitutions: |
+            ^(image: \{ tag: ")[^"]*(")=>\g<1>${{ steps.commit.outputs.court }}\g<2>
+          url_sante: https://prospection.app.veridian.site/api/version
+          cle_version: commit_sha
+          delai_minutes: "15"
+          branche: main
+          retour_arriere: "true"
+
+      # Sonde applicative, en plus de la preuve de version : l'app répond-elle ?
+      - name: /api/health
         run: |
-          SERVI=""
-          for i in $(seq 1 60); do
-            SERVI=$(curl -fsS -m 10 "$PROD_URL/api/version" | jq -r '.commit_sha // empty' || true)
-            echo "[$i/60] servi=${SERVI:0:7} attendu=$IMAGE_TAG"
-            [ "${SERVI:0:7}" = "$IMAGE_TAG" ] && break
-            sleep 15
-          done
-          [ "${SERVI:0:7}" = "$IMAGE_TAG" ] || { echo "::error::la prod ne sert pas $IMAGE_TAG après 15 min (servi : ${SERVI:-illisible})"; exit 1; }
           for i in 1 2 3; do
             CODE=$(curl -sS -o /dev/null -w "%{http_code}" "$PROD_URL/api/health" || echo 000)
             echo "/api/health -> $CODE"; [ "$CODE" = 200 ] && exit 0; sleep 10

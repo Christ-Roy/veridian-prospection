@@ -38,6 +38,8 @@ RUN npx prisma generate && npm run build
 FROM base AS migrations
 WORKDIR /migrations
 ENV NODE_ENV=production CHECKPOINT_DISABLE=1 PRISMA_HIDE_UPDATE_MESSAGE=1
+# CACHE_BUST : l'action commune passe son identifiant de lancement ; il force le rejeu d'apk upgrade (cache local).
+ARG CACHE_BUST=0
 COPY package-lock.json /tmp/verrou.json
 RUN apk upgrade --no-cache && apk add --no-cache openssl && \
     V="$(node -p 'require("/tmp/verrou.json").packages["node_modules/prisma"].version')" && \
@@ -78,8 +80,9 @@ ENV BUILT_AT=$BUILT_AT
 # tant que le digest de node:22-alpine ne bouge pas, `cache-from: type=gha`
 # resservirait indéfiniment un jeu de paquets figé (mesuré sur notifuse, run
 # 33254429451 : `RUN apk upgrade … CACHED`). C'est pourquoi le stage s'appelle
-# `runner` et que les workflows portent `no-cache-filters: runner` + `pull: true`.
-# Ne PAS renommer ce stage sans corriger les trois workflows qui le nomment.
+# `runner` ; la CI passe `CACHE_BUST=<run_id>` (ARG ci-dessous) pour rejouer apk upgrade à chaque construction.
+# Ne PAS retirer l'ARG CACHE_BUST : sans lui, apk upgrade reste figé dans le cache de couches du runner.
+ARG CACHE_BUST=0
 RUN apk upgrade --no-cache && \
     apk add --no-cache openssl && \
     rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
