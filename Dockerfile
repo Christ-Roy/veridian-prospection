@@ -40,12 +40,15 @@ WORKDIR /migrations
 ENV NODE_ENV=production CHECKPOINT_DISABLE=1 PRISMA_HIDE_UPDATE_MESSAGE=1
 # CACHE_BUST : l'action commune passe son identifiant de lancement ; il force le rejeu d'apk upgrade (cache local).
 ARG CACHE_BUST=0
+# Les `overrides` de l'app (correctifs CVE des dépendances transitives de prisma : deepmerge-ts, effect) sont reprises :
+# sans elles, npm résout @prisma/config tel que publié et Trivy bloque (24/12 : 2 HIGH, deepmerge-ts 7.1.5, effect 3.21.0).
 COPY package-lock.json /tmp/verrou.json
+COPY package.json /tmp/paquet.json
 RUN apk upgrade --no-cache && apk add --no-cache openssl && \
     V="$(node -p 'require("/tmp/verrou.json").packages["node_modules/prisma"].version')" && \
-    echo '{"private":true}' > package.json && \
+    node -e 'const o=require("/tmp/paquet.json").overrides||{};require("fs").writeFileSync("package.json",JSON.stringify({private:true,overrides:o}))' && \
     npm install --no-audit --no-fund --omit=dev "prisma@$V" && \
-    rm -rf /tmp/verrou.json /root/.npm /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+    rm -rf /tmp/verrou.json /tmp/paquet.json /root/.npm /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
            /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack && \
     adduser --system --uid 1001 nextjs
 COPY prisma ./prisma
