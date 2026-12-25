@@ -18,7 +18,8 @@ const ELEMENTS_MAX = 5;
 const comptesEnCache = new Map<string, { expire: number; n: number }>();
 
 export type Apercu = {
-  indicateurs: { libelle: string; valeur: number }[];
+  /** `libelle` court (30 caractères au plus, une ligne sur la tuile) ; `detail` facultatif dit ce que la valeur compte. */
+  indicateurs: { libelle: string; valeur: number; detail?: string }[];
   elements: { titre: string; detail: string }[];
   vide?: string;
 };
@@ -58,8 +59,12 @@ export async function apercuEspace(tenantId: string, maintenant = Date.now()): P
     valeur = {
       indicateurs: [
         { libelle: "Segments", valeur: nombre },
-        // Somme des segments récents, sans retirer les doublons entre segments : le libellé le dit.
-        { libelle: nombre > ELEMENTS_MAX ? `Entreprises contactables (${ELEMENTS_MAX} segments récents, doublons compris)` : "Entreprises contactables (doublons compris)", valeur: connus.reduce((a, b) => a + b, 0) },
+        // Somme des segments récents, doublons compris : le libellé reste court (tuile du Hub), `detail` le précise.
+        {
+          libelle: nombre > ELEMENTS_MAX ? `Contactables (${ELEMENTS_MAX} derniers)` : "Entreprises contactables",
+          valeur: connus.reduce((a, b) => a + b, 0),
+          detail: `${nombre > ELEMENTS_MAX ? `Somme des ${ELEMENTS_MAX} segments les plus récents` : "Somme de vos segments"}, une entreprise présente dans deux segments compte deux fois.`,
+        },
       ],
       elements: recents.map((s, i) => ({
         titre: borne(s.nom, 80),

@@ -64,7 +64,10 @@ describe("apercu_espace", () => {
     expect(r.indicateurs).toHaveLength(2);
     expect(r.indicateurs[0]).toEqual({ libelle: "Segments", valeur: 7 });
     expect(r.indicateurs[1].valeur).toBe(1007 + 1006 + 1005 + 1004 + 1003);
-    expect(r.indicateurs[1].libelle).toMatch(/doublons compris/);
+    expect(r.indicateurs[1].libelle).toBe("Contactables (5 derniers)");
+    expect(r.indicateurs[1].detail).toMatch(/5 segments les plus récents.*deux fois/);
+    // Libellés d'une ligne sur la tuile du Hub (25/12 : 65 caractères passaient sur trois lignes).
+    for (const i of r.indicateurs) expect(i.libelle.length).toBeLessThanOrEqual(30);
     for (const i of r.indicateurs) expect(Number.isInteger(i.valeur)).toBe(true);
     expect(r.indicateurs.length).toBeLessThanOrEqual(4);
     expect(JSON.stringify(r)).not.toMatch(/Autre espace|Supprimé|@/);
