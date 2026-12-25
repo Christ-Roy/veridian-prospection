@@ -12,7 +12,7 @@ vi.mock("@/lib/prisma", () => ({
         db.segments
           .filter((s) => s.tenantId === where.tenantId && !s.deletedAt)
           .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
-          .map((s) => ({ id: s.id, nom: s.nom })),
+          .map((s) => ({ id: s.id, nom: s.nom, updatedAt: s.updatedAt })),
     },
   },
 }));
@@ -70,15 +70,27 @@ describe("apercu_espace", () => {
     expect(JSON.stringify(r)).not.toMatch(/Autre espace|Supprimé|@/);
   });
 
-  test("cache de 60 s par espace : la seconde ouverture ne touche pas ODH ; après 60 s, si", async () => {
+  test("comptes ODH gardés 60 s par segment ; un segment créé ou modifié se voit aussitôt (25/12, vu en prod)", async () => {
     ajoute(T, "s1", "Plombiers", 1);
     const t0 = Date.now();
     await apercuEspace(T, t0);
     const n = db.comptes;
+    // Même segment, même version : le compte vient du cache.
     await apercuEspace(T, t0 + 1000);
     expect(db.comptes).toBe(n);
-    await apercuEspace(T, t0 + APERCU_TTL_MS + 1);
+    // Segment créé juste après : il apparaît tout de suite, et lui seul est compté.
+    ajoute(T, "s2", "Électriciens", 2);
+    const r = await apercuEspace(T, t0 + 2000);
+    expect(r.indicateurs[0]).toEqual({ libelle: "Segments", valeur: 2 });
+    expect(r.elements[0].titre).toBe("Électriciens");
     expect(db.comptes).toBe(n + 1);
+    // Segment modifié (nouvelle date) : recompté tout de suite.
+    db.segments[0].updatedAt = new Date(Date.UTC(2026, 11, 25, 13, 0));
+    await apercuEspace(T, t0 + 3000);
+    expect(db.comptes).toBe(n + 2);
+    // Après 60 s : recompté.
+    await apercuEspace(T, t0 + APERCU_TTL_MS + 5000);
+    expect(db.comptes).toBe(n + 4);
   });
 
   test("un segment illisible ne casse pas l'aperçu : il sort sans compte", async () => {

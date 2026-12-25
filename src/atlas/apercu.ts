@@ -3,7 +3,10 @@
  * pour ouvrir une modale avec un petit aperçu de l'app et de la data actuelle »). Contrat commun aux apps : lecture seule,
  * sans argument, moins d'une seconde, aucune coordonnée ni donnée personnelle, rien hors de l'espace du jeton.
  * Sortie : 4 indicateurs entiers au plus, 5 éléments au plus (les segments les plus récents), `vide` quand rien.
- * Les comptes viennent d'ODH : un cache de 60 s par espace (par conteneur) évite une requête à chaque ouverture.
+ * La liste des segments est relue en base à chaque appel (rapide), pour qu'un segment créé, renommé ou supprimé se voie
+ * aussitôt, quel que soit le conteneur qui répond (25/12 : un cache par espace montrait « aucun segment » juste après une
+ * création, et deux pods rendaient deux réponses). Seuls les comptes d'ODH sont gardés 60 s, par segment ET par date de
+ * modification : un segment modifié est recompté tout de suite.
  */
 import { prisma } from "@/lib/prisma";
 
@@ -12,7 +15,7 @@ import { sourceMarche } from "./source";
 
 export const APERCU_TTL_MS = 60_000;
 const ELEMENTS_MAX = 5;
-const cache = new Map<string, { expire: number; valeur: Apercu }>();
+const comptesEnCache = new Map<string, { expire: number; n: number }>();
 
 export type Apercu = {
   indicateurs: { libelle: string; valeur: number }[];
@@ -24,14 +27,11 @@ const fr = (n: number) => n.toLocaleString("fr-FR").replace(/ | /g, " ");
 const borne = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /** Pour les tests : vide le cache. */
-export const viderApercu = () => cache.clear();
+export const viderApercu = () => comptesEnCache.clear();
 
 export async function apercuEspace(tenantId: string, maintenant = Date.now()): Promise<Apercu> {
-  const deja = cache.get(tenantId);
-  if (deja && deja.expire > maintenant) return deja.valeur;
-
   // Une seule lecture : un espace a peu de segments (quelques dizaines), le nombre et les 5 plus récents en sortent.
-  const tous = await prisma.atlasSegment.findMany({ where: { tenantId, deletedAt: null }, orderBy: { updatedAt: "desc" }, select: { id: true, nom: true } });
+  const tous = await prisma.atlasSegment.findMany({ where: { tenantId, deletedAt: null }, orderBy: { updatedAt: "desc" }, select: { id: true, nom: true, updatedAt: true } });
   const nombre = tous.length;
   const recents = tous.slice(0, ELEMENTS_MAX);
   let valeur: Apercu;
@@ -41,8 +41,14 @@ export async function apercuEspace(tenantId: string, maintenant = Date.now()): P
     // Un segment illisible (filtre devenu invalide, source passagèrement indisponible) ne casse pas l'aperçu : il sort sans compte.
     const comptes = await Promise.all(
       recents.map(async (s) => {
+        const cle = `${tenantId}:${s.id}:${s.updatedAt instanceof Date ? s.updatedAt.getTime() : String(s.updatedAt)}`;
+        const garde = comptesEnCache.get(cle);
+        if (garde && garde.expire > maintenant) return garde.n;
         try {
-          return await sourceMarche().compter(await seg.filtreEffectif(tenantId, s.id));
+          const n = await sourceMarche().compter(await seg.filtreEffectif(tenantId, s.id));
+          if (comptesEnCache.size > 5000) for (const [k, v] of comptesEnCache) if (v.expire <= maintenant) comptesEnCache.delete(k);
+          comptesEnCache.set(cle, { expire: maintenant + APERCU_TTL_MS, n });
+          return n;
         } catch {
           return null;
         }
@@ -61,6 +67,5 @@ export async function apercuEspace(tenantId: string, maintenant = Date.now()): P
       })),
     };
   }
-  cache.set(tenantId, { expire: maintenant + APERCU_TTL_MS, valeur });
   return valeur;
 }
