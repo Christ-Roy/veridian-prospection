@@ -264,7 +264,7 @@ export function analyserPhrase(phrase: string, aujourdhui = new Date()): Analyse
 }
 
 /** Recherche des codes NAF par l'usage réel (noms d'entreprises), fournie par la source ClickHouse. */
-export type ChercheActivites = (radicaux: readonly string[], codesLibelle: readonly string[], limite: number) => Promise<{ naf: string; par_nom: number; signaux: readonly string[] }[]>;
+export type ChercheActivites = (radicaux: readonly string[], codesLibelle: readonly string[], limite: number) => Promise<{ naf: string; par_nom: number; signaux: readonly string[]; entreprises_actives?: number }[]>;
 
 export type Proposition = {
   nom_propose: string;
@@ -288,6 +288,12 @@ export async function codesMetier(mots: string[], chercher?: ChercheActivites): 
     let usage = await chercher(radicaux, tous.slice(0, 12), 20);
     if (!usage.some((c) => c.par_nom > 0) && radicaux.length > 1) usage = await chercher(radicaux.slice(0, 1), codesParLibelle(radicaux.slice(0, 1)).slice(0, 12), 20);
     usage = usage.filter((c) => c.par_nom > 0).sort((a, b) => b.par_nom - a.par_nom);
+    // Part du code qui porte le mot (25/12, première visite) : « plombiers » gardait 4321A (électricité), où les noms
+    // « plomberie électricité » sont nombreux en VALEUR mais rares en PART (le code compte surtout des électriciens),
+    // et ce code faisait 52 % du marché. Un code dont la part vaut moins du quart de celle du meilleur code est écarté.
+    const part = (c: (typeof usage)[number]) => (c.entreprises_actives ? c.par_nom / Math.max(c.entreprises_actives, c.par_nom) : null);
+    const meilleure = Math.max(0, ...usage.map((c) => part(c) ?? 0));
+    if (meilleure > 0) usage = usage.filter((c) => part(c) === null || part(c)! >= meilleure / 4);
     const somme = usage.reduce((s, c) => s + c.par_nom, 0);
     const garde: string[] = [];
     let cumul = 0;

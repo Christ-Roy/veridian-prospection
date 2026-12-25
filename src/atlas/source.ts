@@ -435,13 +435,26 @@ export class SourceClickHouse implements SourceMarche {
     if (!/^\d{9}$/.test(siren)) throw new FiltreInvalide("SIREN à 9 chiffres");
     const cols = Object.entries(FICHE).flatMap(([t, m]) => Object.entries(m).map(([k, c]) => `${c} AS ${t}__${k}`));
     const s = { s: { type: "String", valeur: siren } as SqlParam };
-    const [r, t] = await Promise.all([
+    const [r, t, maitre] = await Promise.all([
       this.requete<Record<string, unknown>>(`SELECT ${cols.join(", ")} FROM ${TABLE} WHERE siren = {s:String} AND is_deleted = 0 LIMIT 1`, s),
       // Pile logicielle : une vue à part, son absence ne doit pas casser la fiche.
       this.requete<{ tools_fort: string[]; tools_cite: string[]; families_fort: string[] }>(`SELECT tools_fort, tools_cite, families_fort FROM ${TABLE_LOGICIELS} WHERE siren = {s:String} LIMIT 1`, s).catch(() => []),
+      // Registre : son absence ne doit pas casser la fiche (on garde alors ce que porte la vue).
+      this.requete<{ legal_name: string; city: string; postal_code: string }>(`SELECT legal_name, city, postal_code FROM ${TABLE_MAITRE} WHERE siren = {s:String} LIMIT 1`, s).catch(() => []),
     ]);
     if (!r[0]) return null;
     const fiche = regrouper(r[0]);
+    // Identité et lieu : ceux de la base maître (registre), que la liste affiche. La vue de prospection peut porter le nom
+    // et la ville d'un site web (25/12 : MINIMAX FRANCE, Saint-Quentin-Fallavier, listée ; la fiche disait « Experts in
+    // fire protection, Bad Oldesloe », le site du groupe allemand). L'écart est tracé pour ODH, jamais montré.
+    const m = maitre[0];
+    if (m) {
+      const v = (x: unknown) => (x === "" || x === null || x === undefined ? null : String(x));
+      const avant = { nom: fiche.identite?.nom ?? null, commune: fiche.lieu?.commune ?? null };
+      fiche.identite = { ...fiche.identite, nom: v(m.legal_name) ?? fiche.identite?.nom ?? null };
+      fiche.lieu = { ...fiche.lieu, commune: v(m.city) ?? fiche.lieu?.commune ?? null, code_postal: v(m.postal_code) ?? fiche.lieu?.code_postal ?? null };
+      if (avant.nom !== fiche.identite.nom || avant.commune !== fiche.lieu.commune) console.info(`[atlas][fiche] ecart_identite siren=${siren} champ=${avant.nom !== fiche.identite.nom ? "nom" : "commune"}`);
+    }
     const pile = t[0];
     if (pile && (pile.tools_fort?.length || pile.tools_cite?.length)) {
       fiche.logiciels = { utilises: pile.tools_fort ?? [], types: pile.families_fort ?? [], cites: pile.tools_cite ?? [] };

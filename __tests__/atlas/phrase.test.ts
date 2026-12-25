@@ -115,3 +115,17 @@ describe("proposition entière", () => {
     }
   });
 });
+
+describe("métier : la part du code, pas seulement le nombre (25/12)", () => {
+  test("« plombiers » écarte 4321A (électricité) où les noms « plomberie » sont nombreux mais rares en part", async () => {
+    const chercher: ChercheActivites = async () => [
+      { naf: "4322A", par_nom: 9000, entreprises_actives: 40000, signaux: ["usage"] },
+      { naf: "4321A", par_nom: 2600, entreprises_actives: 90000, signaux: ["usage"] },
+      { naf: "4322B", par_nom: 1500, entreprises_actives: 25000, signaux: ["usage"] },
+    ];
+    const m = await codesMetier(["plombiers"], chercher);
+    expect(m.codes).toContain("4322A");
+    expect(m.codes).toContain("4322B");
+    expect(m.codes).not.toContain("4321A");
+  });
+});
