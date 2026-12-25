@@ -14,5 +14,5 @@ export default getRequestConfig(async () => {
     hub = undefined; // session illisible : on retombe sur le navigateur
   }
   const locale = resoudreLocale(hub, (await headers()).get("accept-language"));
-  return { locale, messages: MESSAGES[locale] };
+  return { locale, messages: MESSAGES[locale], timeZone: "Europe/Paris" };
 });
