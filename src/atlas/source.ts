@@ -287,7 +287,7 @@ export class SourceClickHouse implements SourceMarche {
   constructor(
     private readonly cfg: { url: string; user: string; password: string },
     private readonly fetchImpl: typeof fetch = fetch,
-    private readonly file = new FileAttente(3),
+    private readonly file = new FileAttente(4, 2), // 4 en vol par conteneur (accord ODH du 25/12 : 8 pour 2 pods, 12 au plus), 2 par espace
     private readonly pauseMs = 250,
   ) {}
 

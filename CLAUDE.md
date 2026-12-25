@@ -65,9 +65,9 @@ Contrat : `veridian-hub/docs/CONTRAT-HUB.md`.
   Espace déduit de l'utilisateur, un `viewer` ne voit pas les outils d'écriture, fiche limitée à 60/min.
   Un outil = une entrée dans `OUTILS_ATLAS`, relue seule par le Hub.
 - ClickHouse (`src/atlas/source.ts`) : compte `prospection_ro`, 12 requêtes simultanées pour toute l'app, aucun
-  réglage par requête (profil readonly). File de 3 par conteneur, ÉQUITABLE par compte (2 en vol au plus par espace, la place libérée va au compte le moins servi :
+  réglage par requête (profil readonly). File de 4 par conteneur (ODH, 25/12), ÉQUITABLE par compte (2 en vol au plus par espace, la place libérée va au compte le moins servi :
   `file-equitable.test.ts`), plafond de 50 en attente par espace (429), et rejeu du code 202 : ne pas les retirer.
-  Mesure par compte : `query_id=prospection.<id d'espace>.<uuid>`, lu par ODH dans `system.query_log`. Mesuré le 25/12 depuis rise : p95 120 à 500 ms jusqu'à 12 simultanées.
+  Mesure par compte : `query_id=prospection.<espace>.<uuid>` (ODH, `system.query_log`). Mesuré le 25/12 depuis rise : p95 120 à 500 ms jusqu'à 12 simultanées.
   Limite dépassée : `LimiteDepassee`, 400 lisible ; injoignable : `SourceIndisponible`, 503 (`limites-source.test.ts`).
   Champs : liste blanche `src/atlas/champs.ts`, filtres en paramètres typés (`filtres.ts`).
   Envoyable : `email_envoyable = 1 AND deliverable = 1` (base maître : `prospectable`).

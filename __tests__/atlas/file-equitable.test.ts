@@ -150,3 +150,30 @@ describe("identifiant de requête ODH", () => {
     expect(new Set(ids).size).toBe(2);
   });
 });
+
+describe("réglage de prod de la file", () => {
+  test("la source garde 4 requêtes en vol par conteneur et 2 par espace (accord ODH du 25/12)", async () => {
+    const { SourceClickHouse } = await import("@/atlas/source");
+    let enVol = 0;
+    let pic = 0;
+    const portes: (() => void)[] = [];
+    const fetchImpl = (async () => {
+      enVol++;
+      pic = Math.max(pic, enVol);
+      await new Promise<void>((r) => portes.push(r));
+      enVol--;
+      return new Response(JSON.stringify({ data: [{ n: "1" }] }));
+    }) as unknown as typeof fetch;
+    const s = new SourceClickHouse({ url: "http://ch.test/", user: "u", password: "p" }, fetchImpl);
+    const tout = ["a", "a", "a", "b", "b", "b", "c"].map((cle) => avecCompte(cle, () => s.compter({})));
+    for (let i = 0; i < 5; i++) await tic();
+    expect(pic).toBe(4);
+    for (let i = 0; i < 20 && portes.length; i++) {
+      portes.splice(0).forEach((r) => r());
+      await tic();
+      await tic();
+    }
+    await Promise.all(tout);
+    expect(pic).toBe(4);
+  });
+});
