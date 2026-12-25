@@ -39,6 +39,7 @@ export { ErreurOutil };
 export function outilsVisibles(c: ContexteOutil): Outil[] {
   return OUTILS_ATLAS.filter(
     (o) =>
+      (!c.ctx.lectureSeule || o.annotations.readOnlyHint) && // membre gelé ou espace suspendu : lecture seule, aucune écriture ni extraction
       (!c.porteeLecture || (o.annotations.readOnlyHint && !o.annotations.destructiveHint)) &&
       (!o.visible || o.visible(c)) &&
       (!o.acces || (o.acces === "avance" ? !!c.droits?.accesAvance : !!c.droits?.adminAtlas)),

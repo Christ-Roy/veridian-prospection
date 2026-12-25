@@ -5,6 +5,8 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { nomFichier } from "@/atlas/export";
+import { droits } from "@/atlas/acces";
+import { enGratuit } from "@/atlas/gratuit";
 import { avecClients } from "@/atlas/clients";
 import { FiltreInvalide } from "@/atlas/filtres";
 import { rapportPdf } from "@/atlas/rapport";
@@ -29,9 +31,10 @@ export async function GET(request: NextRequest) {
     const r = id ? await prisma.atlasRapport.findFirst({ where: { id, tenantId: ctx.tenantId } }) : null;
     if (id && !r) return refus(404, "rapport introuvable");
     const auteur = r ? (r.auteur.startsWith("ia:") ? `rédigé par ${r.auteur.slice(3)}` : null) : null;
-    const { octets, nom } = await avecClients(ctx.tenantId, () =>
+    const d = await droits(ctx.userId, ctx.tenantId);
+    const { octets, nom } = await enGratuit(d, () => avecClients(ctx.tenantId, () =>
       rapportPdf(ctx.tenantId, r?.segmentId ?? segment!, { titre: r?.titre ?? "Rapport de marché", texte: r?.texte ?? "", auteur, date: r?.creeLe ?? new Date() }),
-    );
+    ));
     return new NextResponse(new Uint8Array(octets), {
       headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${nomFichier(nom, "pdf")}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
     });

@@ -9,10 +9,11 @@
  * `[atlas][coordonnees]` (outil, espace, réglage, fiches demandées, fiches montrées), des nombres seulement.
  * C'est l'usage réel d'où se tire le plafond : `obs search '\[atlas\]\[coordonnees\]' --since 720h`.
  */
-import { consommer, minuitParis, rendre } from "@/lib/compteurs";
+import { consommer, lireCompteur, minuitParis, rendre } from "@/lib/compteurs";
 import { compterCoordonnees, retirerCoordonnees } from "@/lib/mcp/coordonnees";
 import type { ContexteOutil, Outil } from "@/lib/mcp/outils";
 
+import type { Droits } from "./acces";
 import { enRestreint } from "./restreint";
 
 export const ORIENTATION_GRATUIT = "Emails et téléphones sont réservés aux plans payants Veridian.";
@@ -31,15 +32,26 @@ export function reglageGratuit(brut: string | undefined = process.env.ATLAS_GRAT
   return n ? { fiches: Number(n[1]) } : null;
 }
 
-/** Une fiche déjà ouverte aujourd'hui ne recompte pas. */
+/**
+ * Une fiche déjà accordée aujourd'hui ne recompte pas. L'emplacement du plafond se prend AVANT de marquer la fiche : marquer
+ * d'abord laissait une requête simultanée sur la même fiche passer « déjà vue » pendant que la première était refusée.
+ */
 async function ficheOfferte(tenantId: string, siren: string, plafond: number): Promise<boolean> {
   if (plafond < 1) return false;
   const jour = await minuitParis();
   const vue = `fiche-gratuite:${tenantId}:${siren}`;
-  if (!(await consommer(vue, jour, 1, 1)).accepte) return true;
-  if ((await consommer(`fiches-gratuites:${tenantId}`, jour, 1, plafond)).accepte) return true;
-  await rendre(vue, jour, 1);
-  return false;
+  const places = `fiches-gratuites:${tenantId}`;
+  if ((await lireCompteur(vue, jour)) >= 1) return true;
+  if (!(await consommer(places, jour, 1, plafond)).accepte) return false;
+  if ((await consommer(vue, jour, 1, 1)).accepte) return true;
+  await rendre(places, jour, 1); // une requête simultanée l'a accordée avant nous, et a payé la place
+  return true;
+}
+
+/** Compte gratuit (ni payant ni accès avancé) : filtres sur le texte des coordonnées refusés, réglage allumé. Pour les routes qui lisent un segment. */
+export function enGratuit<T>(d: Droits | undefined, f: () => Promise<T>): Promise<T> {
+  const r = reglageGratuit();
+  return !r || d?.accesAvance || d?.payant ? f() : enRestreint(f, orientationGratuit(r));
 }
 
 /** Jour de Paris dans la ligne : obs n'affiche que l'heure, le relevé sur 7 jours se fait par jour. */

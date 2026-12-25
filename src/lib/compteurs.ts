@@ -18,6 +18,12 @@ export async function consommer(cle: string, fenetre: Date, n: number, plafond: 
   return { accepte: false, total: l?.n ?? 0 };
 }
 
+/** Valeur d'un compteur sans rien compter (0 s'il n'existe pas). */
+export async function lireCompteur(cle: string, fenetre: Date): Promise<number> {
+  const l = await prisma.compteur.findUnique({ where: { cle_fenetre: { cle, fenetre } } });
+  return l?.n ?? 0;
+}
+
 /** Rend ce qui a été compté pour un travail qui n'a pas abouti. */
 export async function rendre(cle: string, fenetre: Date, n: number): Promise<void> {
   await prisma.$executeRaw`UPDATE compteurs SET n = greatest(0, n - ${n}) WHERE cle = ${cle} AND fenetre = ${fenetre}`;

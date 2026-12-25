@@ -19,7 +19,7 @@ export function peutExporter(plan: string | null | undefined): boolean {
   if (!plan) return false;
   if (plan === "enterprise") return true;
   if (isGiftedPlan(plan as AnyPlanId)) return true;
-  return plan in PLANS && hasFeature(plan as AnyPlanId, "csv_export");
+  return Object.hasOwn(PLANS, plan) && hasFeature(plan as AnyPlanId, "csv_export");
 }
 export type FormatExport = "csv" | "xlsx";
 
