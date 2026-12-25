@@ -126,7 +126,7 @@ describe("source ClickHouse : la requête envoyée", () => {
     expect(url.search).not.toContain("l'atelier"); // l'apostrophe ne traverse pas
     // Seul query_id (paramètre HTTP, pas un réglage : permis en lecture seule) accompagne les param_* ; jamais un réglage.
     expect([...url.searchParams.keys()].filter((k) => !k.startsWith("param_"))).toEqual(["query_id"]);
-    expect(url.searchParams.get("query_id")).toMatch(/^prospection-interne-[0-9a-f-]{36}$/);
+    expect(url.searchParams.get("query_id")).toMatch(/^prospection\.interne\.[0-9a-f-]{36}$/);
     expect(url.toString()).not.toContain("secret");
     expect((init.headers as Record<string, string>)["X-ClickHouse-Key"]).toBe("secret");
     expect(String(init.body)).toMatch(/^SELECT count\(\) AS n FROM odh\.company_prospection_current WHERE .* FORMAT JSON$/);

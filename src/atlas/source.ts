@@ -310,7 +310,9 @@ export class SourceClickHouse implements SourceMarche {
     for (const [nom, p] of Object.entries(params)) u.searchParams.set(`param_${nom}`, valeurParam(p));
     // Identifiant de requête (paramètre HTTP, permis en lecture seule, essayé le 25/12) : relie chaque requête du journal
     // d'ODH à un espace, par son id seul (jamais un nom ni un mail), unique à chaque envoi et à chaque nouvel essai.
-    u.searchParams.set("query_id", `prospection-${(compteCourant() || "interne").replace(/[^A-Za-z0-9_-]/g, "")}-${crypto.randomUUID()}`);
+    // Forme prospection.<espace>.<uuid> : le point n'est ni dans un id d'espace (UUID ou cuid) ni dans un uuid, le
+    // découpage reste sûr (ODH, 25/12 : splitByChar('.', query_id)[2] rend l'espace entier).
+    u.searchParams.set("query_id", `prospection.${(compteCourant() || "interne").replace(/[^A-Za-z0-9_-]/g, "")}.${crypto.randomUUID()}`);
     let res: Response;
     let texte: string;
     try {

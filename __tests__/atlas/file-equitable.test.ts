@@ -140,9 +140,13 @@ describe("identifiant de requête ODH", () => {
       return new Response(JSON.stringify({ data: [{ n: "1" }] }));
     }) as unknown as typeof fetch;
     const s = new SourceClickHouse({ url: "http://ch.test/", user: "u", password: "p" }, fetchImpl, new FileAttente(3), 1);
-    await avecCompte("cmabc123", () => s.compter({}));
+    await avecCompte("19d3c4c6-ccb3-4850-940a-71e3e90c6624", () => s.compter({}));
     expect(ids).toHaveLength(2);
-    for (const id of ids) expect(id).toMatch(/^prospection-cmabc123-[0-9a-f-]{36}$/);
+    for (const id of ids) {
+      expect(id).toMatch(/^prospection\.19d3c4c6-ccb3-4850-940a-71e3e90c6624\.[0-9a-f-]{36}$/);
+      // Le découpage par le point rend l'espace entier, même quand son id contient des tirets.
+      expect(id.split(".")[1]).toBe("19d3c4c6-ccb3-4850-940a-71e3e90c6624");
+    }
     expect(new Set(ids).size).toBe(2);
   });
 });
