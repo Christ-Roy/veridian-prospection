@@ -151,7 +151,7 @@ const hub = {
   tenantRendu: null as string | null,
   refus: null as null | { status: number; code: string; retryAfter?: string },
 };
-/** Une poignée émise par le Hub au clic « Lancer » : un seul échange. */
+/** Une poignée émise par le Hub au clic « Lancer » : valable 15 min, elle couvre plusieurs échanges (Hub, 25/12). */
 const G = () => {
   const g = `grant-${randomUUID().replaceAll("-", "")}`;
   hub.grants.add(g);
@@ -172,14 +172,15 @@ reseau.fetchImpl = (async (url: string | URL, init: RequestInit) => {
     if (!bon) return json(401, { error: "signature" });
     const corps = JSON.parse(brut);
     if (hub.refus) return json(hub.refus.status, { error: hub.refus.code }, hub.refus.retryAfter ? { "Retry-After": hub.refus.retryAfter } : {});
-    if (!hub.grants.delete(corps.subject_grant)) return json(403, { error: "grant_invalid" });
+    if (!hub.grants.has(corps.subject_grant)) return json(403, { error: "grant_invalid" });
     const jeton = `jeton-mail-${randomUUID()}`;
     mail.jetons.add(jeton);
     return json(200, { access_token: jeton, expires_in: 120, url: "https://notifuse.app.veridian.site/api/veridian/actions", tenant_id: hub.tenantRendu ?? db.hubTenant });
   }
   // Mail : jeton du Hub, portée de contacts.ecrire, import idempotent par adresse ; deux contacts d'un même domaine dans un lot : un seul.
   const t = /^Bearer (.+)$/.exec(h.Authorization)?.[1] ?? "";
-  if (!mail.jetons.has(t)) return json(401, { error: "jeton" });
+  // Jeton de 120 s à usage unique chez Mail : un second appel avec le même jeton est refusé.
+  if (!mail.jetons.delete(t)) return json(401, { error: "jeton" });
   const corps = JSON.parse(brut);
   const action = u.pathname.split("/").pop()!;
   mail.appels.push({ action, args: corps, cle: h["Idempotency-Key"], auth: t });
@@ -259,8 +260,9 @@ describe("segment_vers_mail : confirmer", () => {
     expect(r.reste_aujourd_hui).toBe(0);
     expect(r.liste.nom).toBe("Atlas · Mon segment");
     expect(JSON.stringify(r)).not.toMatch(COORDONNEE);
-    // Un seul échange avec le Hub, au corps strict ; le jeton de Mail sert la création de la liste puis l'import.
-    expect(hub.demandes).toHaveLength(1);
+    // Un échange par appel à Mail (Hub, 25/12) : deux échanges au corps strict, deux jetons distincts, aucun réutilisé.
+    expect(hub.demandes).toHaveLength(2);
+    expect(new Set(mail.appels.map((a) => a.auth)).size).toBe(mail.appels.length);
     expect(Object.keys(JSON.parse(hub.demandes[0].corps)).sort()).toEqual(["audience", "grant_type", "motif", "scope", "subject_grant"]);
     expect(JSON.parse(hub.demandes[0].corps)).toMatchObject({ grant_type: "urn:ietf:params:oauth:grant-type:token-exchange", audience: "notifuse", scope: "notifuse:contacts.ecrire", motif: "segment_vers_mail" });
     const [creer, importer] = mail.appels;
@@ -326,13 +328,8 @@ describe("segment_vers_mail : confirmer", () => {
     expect(mail.appels).toHaveLength(0);
     expect(mail.contacts.size).toBe(0);
     expect(compteurs.get(`onboarding-mail:${TENANT}`) ?? 0).toBe(0);
-    // Une poignée déjà servie ne sert pas deux fois.
-    const g = G();
-    expect((await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: g })).envoyes).toBe(30);
-    const sim2 = await appel("segment_vers_mail", { segment_id: segment(DEP("38")), simuler: true });
-    compteurs.clear();
-    const autre = db.segs.size && [...db.segs.keys()].pop()!;
-    expect((await refus(() => direct("segment_vers_mail", { segment_id: autre, confirmer: sim2.liste_figee_id, subject_grant: g })))!.message).toMatch(/autorisation_absente/);
+    // Une poignée neuve, valide, passe (elle couvre tous les échanges du lancement).
+    expect((await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: G() })).envoyes).toBe(30);
   });
 
   test("refus du Hub traduits en messages lisibles, 429 avec Retry-After", async () => {
@@ -522,3 +519,4 @@ describe("la règle « réservé au payant » ne bouge nulle part ailleurs", () 
     expect((await appel("extraire_segment", { segment_id: s })).erreur).toMatch(/réservée aux plans payants/);
   });
 });
+

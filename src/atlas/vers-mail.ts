@@ -140,8 +140,11 @@ export async function confirmer(c: ContexteOutil, segmentId: string, figee: stri
         if (reserve > 0 && !(await consommer(cleGratuit(tenantId), jour, reserve, GRATUIT_PAR_JOUR)).accepte) throw new ErreurOutilStatut(MESSAGE_JOUR(GRATUIT_PAR_JOUR), 429);
       }
       try {
-        // 2. L'échange unique : la poignée du client contre un jeton Mail. Refusé ou autre espace : rien n'est lu ni importé.
-        const jeton = await jetonMailPourMcp(grant, hubTenantId, { fetchImpl: reseau.fetchImpl });
+        // 2. Un échange par appel à Mail (Hub, 25/12 : le jeton de 120 s est à usage unique et lié à une seule action).
+        // La poignée de 15 min du clic « Lancer » couvre tous les échanges. Le premier part avant toute lecture : refusé ou
+        // autre espace, rien n'est lu ni importé. Un import rejoué prend un échange neuf, jamais le même jeton.
+        const jetonNeuf = () => jetonMailPourMcp(grant, hubTenantId, { fetchImpl: reseau.fetchImpl });
+        let jetonListe: Awaited<ReturnType<typeof jetonNeuf>> | null = await jetonNeuf();
 
         // 3. Les contacts : la liste figée, relue maintenant (une fiche qui n'est plus envoyable n'y est plus).
         let lues: LigneExtraite[] = [];
@@ -164,7 +167,9 @@ export async function confirmer(c: ContexteOutil, segmentId: string, figee: stri
         const listeId = idListe(tenantId, e.id);
         const nom = `Atlas · ${s.nom}`.slice(0, 120);
         await uneFois({ ...geste, etape: "onboarding:liste", reference: listeId }, async () => {
-          await mail(jeton, "listes.creer", { id: listeId, name: nom }, `${e.id}:liste`);
+          const j = jetonListe ?? (await jetonNeuf());
+          jetonListe = null;
+          await mail(j, "listes.creer", { id: listeId, name: nom }, `${e.id}:liste`);
           return { id: listeId, nom };
         });
         const total = { recus: 0, crees: 0, existants: 0, ecartes: {} as Record<string, number> };
@@ -172,7 +177,7 @@ export async function confirmer(c: ContexteOutil, segmentId: string, figee: stri
           const page = contacts.slice(i, i + PAGE_MAIL);
           // Ni `allow_triggers` ni `existing` : Mail les fixe, un envoi depuis Atlas ne démarre aucune séquence.
           const r = await uneFois({ ...geste, etape: `onboarding:${i}`, reference: listeId }, async () => {
-            const x = await mail(jeton, "contacts.importer", { contacts: page.map((l) => contactMail(l, s.nom)), list_ids: [listeId], dry_run: false }, `${e.id}:${i}`);
+            const x = await mail(await jetonNeuf(), "contacts.importer", { contacts: page.map((l) => contactMail(l, s.nom)), list_ids: [listeId], dry_run: false }, `${e.id}:${i}`);
             if (x.dry_run !== false) throw new RefusLiaison("reponse_invalide", "Réponse inattendue de Mail : vérifiez la liste avant de recommencer.", 502);
             const ecartes = Object.fromEntries(Object.entries((x.skipped ?? {}) as Record<string, unknown>).map(([k, v]) => [k.slice(0, 60), nombre(v)]).filter(([, v]) => v));
             return { recus: nombre(x.received), crees: nombre(x.created), existants: nombre(x.existing) + nombre(x.updated), ecartes };
