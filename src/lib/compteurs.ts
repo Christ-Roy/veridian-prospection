@@ -12,6 +12,9 @@ export async function consommer(cle: string, fenetre: Date, n: number, plafond: 
       INSERT INTO compteurs (cle, fenetre, n) VALUES (${cle}, ${fenetre}, ${n})
       ON CONFLICT (cle, fenetre) DO UPDATE SET n = compteurs.n + ${n} WHERE compteurs.n + ${n} <= ${plafond}
       RETURNING n`;
+    // Ménage des fenêtres closes, de temps en temps, depuis le chemin le plus appelé (25/12 : il ne partait que de
+    // tropDeRequetes, rarement appelé ; 18 321 signatures du Hub du 29/11 dormaient encore dans la table).
+    if (Math.random() < 0.01) void menage();
     if (r.length) return { accepte: true, total: r[0].n };
   }
   const l = await prisma.compteur.findUnique({ where: { cle_fenetre: { cle, fenetre } } });
