@@ -49,6 +49,47 @@ describe("extraction", () => {
   });
 });
 
+describe("aucune coordonnée dans les pages", () => {
+  const MAILS = ["contact@exemple.fr", "Jean.Dupont+pro@sous.exemple.co.uk", "a_b%c@exemple.fr", "contact [at] exemple.fr", "contact(at)exemple.fr", "contact [at] exemple [dot] fr", "contact (at) exemple (dot) fr", "contact{at}exemple.fr", "contact＠exemple.fr", "contact @ exemple.fr"];
+  const TELS = ["0668809823", "06 68 80 98 23", "06.68.80.98.23", "06-68-80-98-23", "+33 6 68 80 98 23", "+33668809823", "+33 (0)6 68 80 98 23", "0033 6 68 80 98 23", "04 72 00 00 00"];
+  test("emails et téléphones sont retirés du titre, de la description et du texte, quel que soit leur format", () => {
+    for (const c of [...MAILS, ...TELS]) {
+      const p = extrairePage(`<html><head><title>Appelez ${c} !</title><meta name="description" content="Écrivez à ${c}"></head><body><main><p>Bonjour ${c} au revoir</p></main></body></html>`, "https://exemple.fr/");
+      for (const champ of [p.titre, p.description, p.texte]) {
+        expect(champ, c).not.toMatch(/@|＠|\[at\]|\(at\)|\{at\}|\[dot\]|\d{2}[ .-]?\d{2}[ .-]?\d{2}[ .-]?\d{2}|\+33|0033|exemple\.fr|exemple \[dot\]/);
+      }
+      expect(p.texte, c).toContain("Bonjour");
+      expect(p.texte, c).toContain("au revoir");
+    }
+  });
+
+  test("liens mailto: et tel: du HTML, attributs, JSON-LD, commentaires : rien ne sort", () => {
+    const html = `<html><head><title>Contact</title><script type="application/ld+json">{"telephone":"+33 4 72 00 00 00","email":"info@exemple.fr"}</script></head><body data-mail="x@exemple.fr"><main>
+      <a href="mailto:contact@exemple.fr?subject=Bonjour">Nous écrire</a> <a href="tel:+33668809823">Appeler</a> <a href="tel:0668809823" title="06 68 80 98 23">06 68 80 98 23</a>
+      <a href="mailto:contact@exemple.fr">contact@exemple.fr</a> <!-- 06 68 80 98 23 contact@exemple.fr --><img alt="contact@exemple.fr" src="x.png"><p>Pour nous joindre : contact [at] exemple.fr ou 04.72.00.00.00</p></main></body></html>`;
+    const p = extrairePage(html, "https://exemple.fr/");
+    const tout = JSON.stringify(p);
+    expect(tout).not.toMatch(/@|mailto|tel:|\+33|0668809823|06 68|04\.72|04 72|exemple\.fr\/?\S*contact|\[at\]/);
+    expect(p.texte).toContain("Nous écrire");
+    expect(p.texte).toContain("Pour nous joindre");
+    // Les liens utiles ignorent mailto: et tel:.
+    expect(lienUtiles(html, new URL("https://exemple.fr/"), () => true)).toEqual([]);
+  });
+
+  test("un nom d'entreprise avec une arobase, un code postal, un SIREN ou une année ne sont pas pris pour une coordonnée", () => {
+    const p = extrairePage("<body><main>@PLOMBERIE à Aureilhan 65800, SIREN 810138339, fondée en 2015, 12 rue de la Paix</main></body>", "u");
+    expect(p.texte).toBe("@PLOMBERIE à Aureilhan 65800, SIREN 810138339, fondée en 2015, 12 rue de la Paix");
+  });
+
+  test("de bout en bout : le téléphone d'un site (cas vu en prod, « @Plomberie … 0668809823 ») ne sort pas par lirePagesSite", async () => {
+    const s = site({ "/robots.txt": { corps: "", type: "text/plain" }, "/": { corps: page("Home", "@Plomberie plombiers Aureilhan 0668809823 Appeler contact@plomberie.fr") } });
+    const r = await lire("plomberie.example", s.lire);
+    expect(r.statut).toBe("ok");
+    expect(JSON.stringify(r)).not.toMatch(/0668809823|@plomberie\.fr/);
+    expect(r.pages[0].texte).toContain("@Plomberie plombiers Aureilhan");
+  });
+});
+
 describe("robots.txt", () => {
   test("règle la plus longue, Allow à égalité, VeridianAtlas avant *, Disallow vide = tout permis", () => {
     expect(robotsAutorise("User-agent: *\nDisallow: /", "/")).toBe(false);

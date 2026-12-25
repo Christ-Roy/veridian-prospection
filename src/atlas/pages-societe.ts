@@ -38,6 +38,18 @@ const decoder = (s: string) =>
     }
     return ENTITES[e.toLowerCase()] ?? m;
   });
+// Une page publique porte souvent un mail et un téléphone : ils ne sortent JAMAIS par les pages (les coordonnées ne sortent que par
+// `coordonnees`, sous contrôle du domaine). Longueurs bornées : un texte énorme ne bloque pas le processeur.
+const EMAIL = /[\p{L}\d._%+'-]{1,64}@[\p{L}\d-]{1,63}(?:\.[\p{L}\d-]{1,63})+/gu;
+const TELEPHONE = /(?<![\w+])(?:\+\d{1,3}[ .-]?(?:\(0\)[ .-]?)?\d(?:[ .-]?\d){6,12}|0[1-9](?:[ .-]?\d{2}){4}|0[1-9]\d{8}|00\d{1,3}(?:[ .-]?\d){7,12})(?!\w)/g;
+/** « contact [at] x [dot] fr », « contact(at)x.fr », « contact＠x.fr » : les formes masquées sont ramenées à une adresse avant d'être retirées. */
+const DEMASQUER: [RegExp, string][] = [
+  [/\s{0,3}[[({<]\s{0,3}(?:at|arobase|arobas)\s{0,3}[\])}>]\s{0,3}/gi, "@"],
+  [/\s{0,3}[[({<]\s{0,3}(?:dot|point)\s{0,3}[\])}>]\s{0,3}/gi, "."],
+  [/[＠﹫]/g, "@"],
+  [/\s{1,3}@\s{1,3}(?=[\p{L}\d-]{1,63}\.[\p{L}]{2,})/gu, "@"],
+];
+export const sansCoordonnees = (t: string) => DEMASQUER.reduce((x, [re, par]) => x.replace(re, par), t).replace(EMAIL, " ").replace(TELEPHONE, " ").replace(/\s+/g, " ").trim();
 const compacter = (s: string) => decoder(s).replace(/\s+/g, " ").trim();
 const couper = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n).replace(/\s+\S*$/, "")}…`.slice(0, n));
 
@@ -61,7 +73,7 @@ export function extrairePage(html: string, url: string): Page {
     .replace(/<(script|style|noscript|svg|template|iframe|head|nav|footer|form|select|button)\b[\s\S]*?<\/\1\s*>/gi, " ");
   const principal = /<(main|article)\b[^>]*>([\s\S]*?)<\/\1\s*>/i.exec(sansBruit)?.[2] ?? /<body\b[^>]*>([\s\S]*)/i.exec(sansBruit)?.[1] ?? sansBruit;
   const texte = compacter(principal.replace(/<[^>]*>/g, " "));
-  return { url, titre: couper(titre, 200), description: couper(description, 300), texte: couper(texte, TEXTE_MAX) };
+  return { url, titre: couper(sansCoordonnees(titre), 200), description: couper(sansCoordonnees(description), 300), texte: couper(sansCoordonnees(texte), TEXTE_MAX) };
 }
 
 const sansAccent = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
