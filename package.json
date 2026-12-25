@@ -27,7 +27,7 @@
     "@fullcalendar/list": "^6.1.22",
     "@fullcalendar/react": "^6.1.22",
     "@fullcalendar/timegrid": "^6.1.22",
-    "@hookform/resolvers": "^5.2.2",
+    "@hookform/resolvers": "^5.9.2",
     "@prisma/client": "^6.19.2",
     "@radix-ui/react-tooltip": "^1.5.1",
     "@tanstack/react-table": "^9.3.7",
