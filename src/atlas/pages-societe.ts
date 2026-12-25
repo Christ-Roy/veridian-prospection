@@ -1,0 +1,256 @@
+/**
+ * Pages du site d'une entreprise pour `profil_societe` (Robert, 25/12) : ODH n'a pas le texte des pages, Atlas lit lui-même, au
+ * moment de l'appel, jusqu'à 5 pages du site déclaré (accueil, services, à propos), trouvées par les liens de l'accueil puis par
+ * /sitemap.xml. C'est une sortie réseau vers une adresse qui vient d'un tiers : tout passe par `lireUrlSure` (src/lib/fetch-sur.ts :
+ * https:443, http:80 en repli, même domaine, 3 redirections revérifiées, DNS résolu ici, IP publique vérifiée, 4 s par page, 1 Mo,
+ * text/html). robots.txt respecté pour VeridianAtlas ou *. Cache de 24 h par domaine. Tout échec rend `pages: []` et un statut :
+ * jamais une erreur.
+ */
+import { domaineDe } from "./actions";
+import { ErreurFetch, lireUrlSure, type OptionsLecture, type Reponse } from "@/lib/fetch-sur";
+
+export const USER_AGENT = "VeridianAtlas/1.0 (+https://prospection.app.veridian.site)";
+export const PAGES_MAX = 5;
+export const TEXTE_MAX = 1500;
+export const DELAI_PAGE_MS = 4000;
+export const DELAI_TOTAL_MS = 10_000;
+export const OCTETS_MAX = 1_000_000;
+const CACHE_MS = 24 * 3600 * 1000;
+const CACHE_ECHEC_MS = 10 * 60 * 1000;
+const CACHE_TAILLE = 500;
+
+export type Page = { url: string; titre: string; description: string; texte: string };
+export type StatutPages = "ok" | "aucun_site" | "site_injoignable" | "refuse_robots" | "delai_depasse";
+export type Lecture = { pages: Page[]; statut: StatutPages };
+export type Lecteur = (url: string, o: OptionsLecture) => Promise<Reponse>;
+export type Deps = { lire?: Lecteur; maintenant?: () => number; cache?: Map<string, { jusqua: number; lecture: Lecture }>; options?: Partial<OptionsLecture> };
+
+const CACHE = new Map<string, { jusqua: number; lecture: Lecture }>();
+
+// ---------------------------------------------------------------- extraction
+
+const ENTITES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", eacute: "é", egrave: "è", ecirc: "ê", agrave: "à", acirc: "â", ccedil: "ç", ocirc: "ô", ugrave: "ù", ucirc: "û", icirc: "î", euro: "€", rsquo: "'", lsquo: "'", laquo: "«", raquo: "»", hellip: "…", ndash: "-", mdash: "-" };
+const decoder = (s: string) =>
+  s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (m, e: string) => {
+    if (e[0] === "#") {
+      const n = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : " ";
+    }
+    return ENTITES[e.toLowerCase()] ?? m;
+  });
+const compacter = (s: string) => decoder(s).replace(/\s+/g, " ").trim();
+const couper = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n).replace(/\s+\S*$/, "")}…`.slice(0, n));
+
+function attribut(balise: string, nom: string): string | null {
+  const m = new RegExp(`\\b${nom}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(balise);
+  return m ? (m[1] ?? m[2] ?? m[3] ?? "") : null;
+}
+
+/** Titre, meta description et texte principal (sans scripts ni styles), réduit à 1 500 caractères. */
+export function extrairePage(html: string, url: string): Page {
+  const h = html.slice(0, OCTETS_MAX);
+  const titre = compacter(/<title[^>]*>([\s\S]{0,2000}?)<\/title>/i.exec(h)?.[1] ?? "");
+  let description = "";
+  for (const m of h.matchAll(/<meta\s[^>]{0,1000}>/gi)) {
+    const nom = (attribut(m[0], "name") ?? attribut(m[0], "property") ?? "").toLowerCase();
+    if (nom === "description" || (nom === "og:description" && !description)) description = compacter(attribut(m[0], "content") ?? "");
+    if (nom === "description" && description) break;
+  }
+  const sansBruit = h
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|noscript|svg|template|iframe|head|nav|footer|form|select|button)\b[\s\S]*?<\/\1\s*>/gi, " ");
+  const principal = /<(main|article)\b[^>]*>([\s\S]*?)<\/\1\s*>/i.exec(sansBruit)?.[2] ?? /<body\b[^>]*>([\s\S]*)/i.exec(sansBruit)?.[1] ?? sansBruit;
+  const texte = compacter(principal.replace(/<[^>]*>/g, " "));
+  return { url, titre: couper(titre, 200), description: couper(description, 300), texte: couper(texte, TEXTE_MAX) };
+}
+
+const sansAccent = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const SERVICES = /service|prestation|solution|offre|activit|metier|expertise|produit|savoir-faire|realisation|specialit|nos-/;
+const APROPOS = /propos|about|qui-sommes|qui-sommes-nous|societe|equipe|histoire|presentation|entreprise|notre-/;
+const IGNORE = /\.(pdf|jpe?g|png|gif|webp|svg|zip|docx?|xlsx?|mp4|mp3)(\?|$)|^(mailto|tel|javascript):|\/(wp-admin|wp-login|login|connexion|panier|cart|mentions-legales|cgv|cgu|politique|confidentialite|cookies)\b/;
+
+function noterLien(chemin: string, texteAncre: string): number {
+  const t = sansAccent(`${chemin} ${texteAncre}`);
+  return SERVICES.test(t) ? 3 : APROPOS.test(t) ? 2 : 0;
+}
+
+/** Une page de services, une à propos, une de services… : un site de 20 pages de services ne chasse pas sa page « à propos ». */
+function entrelacer(notes: Map<string, number>): string[] {
+  const par = (n: number) => [...notes].filter(([, x]) => x === n).map(([p]) => p);
+  const [svc, apr] = [par(3), par(2)];
+  const sortie: string[] = [];
+  for (let i = 0; i < Math.max(svc.length, apr.length); i++) sortie.push(...[svc[i], apr[i]].filter((x): x is string => !!x));
+  return sortie;
+}
+
+/** Liens de l'accueil qui mènent à une page utile du MÊME domaine, les plus utiles d'abord. */
+export function lienUtiles(html: string, base: URL, domaineOk: (h: string) => boolean): string[] {
+  const vus = new Map<string, number>();
+  let n = 0;
+  for (const m of html.slice(0, OCTETS_MAX).matchAll(/<a\s[^>]{0,1000}?href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]{0,300}?)<\/a>/gi)) {
+    if (++n > 2000) break;
+    const brut = (m[1] ?? m[2] ?? m[3] ?? "").trim();
+    if (!brut || brut.startsWith("#") || IGNORE.test(brut.toLowerCase())) continue;
+    let u: URL;
+    try {
+      u = new URL(brut, base);
+    } catch {
+      continue;
+    }
+    if (!/^https?:$/.test(u.protocol) || !domaineOk(u.hostname) || u.pathname === "/" || IGNORE.test(u.pathname.toLowerCase())) continue;
+    const note = noterLien(u.pathname, m[4].replace(/<[^>]*>/g, " "));
+    if (note > 0) vus.set(u.pathname, Math.max(vus.get(u.pathname) ?? 0, note));
+  }
+  return entrelacer(vus);
+}
+
+export function lienDuSitemap(xml: string, domaineOk: (h: string) => boolean): string[] {
+  const vus = new Map<string, number>();
+  let n = 0;
+  for (const m of xml.slice(0, OCTETS_MAX).matchAll(/<loc>\s*([^<\s]{1,500})\s*<\/loc>/gi)) {
+    if (++n > 500) break;
+    try {
+      const u = new URL(decoder(m[1]));
+      if (!/^https?:$/.test(u.protocol) || !domaineOk(u.hostname) || u.pathname === "/" || IGNORE.test(u.pathname.toLowerCase())) continue;
+      const note = noterLien(u.pathname, "");
+      if (note > 0) vus.set(u.pathname, Math.max(vus.get(u.pathname) ?? 0, note));
+    } catch {
+      /* loc illisible */
+    }
+  }
+  return entrelacer(vus);
+}
+
+// ---------------------------------------------------------------- robots.txt
+
+/** Vrai si VeridianAtlas (ou, à défaut, *) peut lire ce chemin. Règle la plus longue gagne, Allow l'emporte à égalité. */
+export function robotsAutorise(txt: string, chemin: string): boolean {
+  const groupes: { agents: string[]; regles: { allow: boolean; motif: string }[] }[] = [];
+  let courant: (typeof groupes)[number] | null = null;
+  let enTete = false;
+  for (const brute of txt.slice(0, 500_000).split(/\r?\n/)) {
+    const ligne = brute.replace(/#.*/, "").trim();
+    const m = /^([a-z-]+)\s*:\s*(.*)$/i.exec(ligne);
+    if (!m) continue;
+    const cle = m[1].toLowerCase();
+    if (cle === "user-agent") {
+      if (!enTete || !courant) groupes.push((courant = { agents: [], regles: [] }));
+      courant.agents.push(m[2].trim().toLowerCase());
+      enTete = true;
+    } else if (cle === "allow" || cle === "disallow") {
+      enTete = false;
+      if (courant) courant.regles.push({ allow: cle === "allow", motif: m[2].trim() });
+    } else enTete = false;
+  }
+  const g = groupes.find((x) => x.agents.some((a) => a !== "*" && "veridianatlas".includes(a) && a.length >= 4)) ?? groupes.find((x) => x.agents.includes("*"));
+  if (!g) return true;
+  let meilleure: { allow: boolean; longueur: number } | null = null;
+  for (const r of g.regles) {
+    if (!r.motif) continue; // « Disallow: » vide : tout est permis
+    const re = new RegExp(`^${r.motif.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}`.replace(/\\\$$/, "$"));
+    if (re.test(chemin) && (!meilleure || r.motif.length > meilleure.longueur || (r.motif.length === meilleure.longueur && r.allow))) meilleure = { allow: r.allow, longueur: r.motif.length };
+  }
+  return meilleure ? meilleure.allow : true;
+}
+
+// ---------------------------------------------------------------- lecture
+
+class Fin extends Error {
+  constructor(readonly statut: StatutPages) {
+    super(statut);
+  }
+}
+
+export async function lirePagesSite(site: string | null | undefined, d: Deps = {}): Promise<Lecture> {
+  const domaine = site ? domaineDe(site) : null;
+  if (!domaine) return { pages: [], statut: "aucun_site" };
+  const maintenant = d.maintenant ?? Date.now;
+  const cache = d.cache ?? CACHE;
+  const connu = cache.get(domaine);
+  if (connu && connu.jusqua > maintenant()) return connu.lecture;
+
+  const lire = d.lire ?? lireUrlSure;
+  const fin = maintenant() + DELAI_TOTAL_MS;
+  let schema: "https" | "http" = "https";
+  const dansDomaine = (h: string) => h.toLowerCase().replace(/^www\./, "") === domaine.replace(/^www\./, "") || h.toLowerCase().endsWith(`.${domaine.replace(/^www\./, "")}`) || domaineSimple(h) === domaineSimple(domaine);
+
+  async function obtenir(chemin: string, types: string[]): Promise<Reponse> {
+    const essayer = async (s: "https" | "http") => {
+      const restant = fin - maintenant();
+      if (restant <= 0) throw new Fin("delai_depasse");
+      try {
+        return await lire(`${s}://${domaine}${chemin}`, { delaiMs: Math.min(DELAI_PAGE_MS, restant), octetsMax: OCTETS_MAX, types, userAgent: USER_AGENT, http: true, ...d.options });
+      } catch (e) {
+        if (e instanceof ErreurFetch && e.code === "delai" && fin - maintenant() <= 0) throw new Fin("delai_depasse");
+        throw e;
+      }
+    };
+    try {
+      return await essayer(schema);
+    } catch (e) {
+      // Repli http:80 quand https ne répond pas ; jamais pour un refus de sécurité (IP interdite, domaine, DNS).
+      if (schema === "https" && e instanceof ErreurFetch && (e.code === "reseau" || e.code === "delai")) {
+        const r = await essayer("http");
+        schema = "http";
+        return r;
+      }
+      throw e;
+    }
+  }
+  const memoriser = (lecture: Lecture, ms: number) => {
+    if (cache.size >= CACHE_TAILLE) cache.delete(cache.keys().next().value!);
+    cache.set(domaine, { jusqua: maintenant() + ms, lecture });
+    return lecture;
+  };
+
+  try {
+    // robots.txt : 4xx = tout permis, 5xx ou site muet = injoignable.
+    let robots = "";
+    try {
+      const r = await obtenir("/robots.txt", ["text/"]);
+      if (r.status >= 500) throw new Fin("site_injoignable");
+      if (r.status >= 200 && r.status < 300 && (r.headers["content-type"] ?? "").toLowerCase().startsWith("text/plain")) robots = r.corps.toString("utf8");
+    } catch (e) {
+      if (e instanceof Fin) throw e;
+      if (e instanceof ErreurFetch && e.code === "type") robots = ""; // une page HTML à la place : pas de règles
+      else throw new Fin("site_injoignable");
+    }
+    if (!robotsAutorise(robots, "/")) return memoriser({ pages: [], statut: "refuse_robots" }, CACHE_MS);
+
+    const accueil = await obtenir("/", ["text/html"]).catch((e) => {
+      if (e instanceof Fin) throw e;
+      throw new Fin("site_injoignable");
+    });
+    if (accueil.status < 200 || accueil.status >= 300) throw new Fin("site_injoignable");
+    const racine = new URL(accueil.url);
+    const pages: Page[] = [extrairePage(accueil.corps.toString("utf8"), accueil.url)];
+
+    try {
+      let chemins = lienUtiles(accueil.corps.toString("utf8"), racine, dansDomaine);
+      if (chemins.length < PAGES_MAX - 1) {
+        try {
+          const sm = await obtenir("/sitemap.xml", ["text/xml", "application/xml", "text/plain"]);
+          if (sm.status === 200) chemins = [...new Set([...chemins, ...lienDuSitemap(sm.corps.toString("utf8"), dansDomaine)])];
+        } catch (e) {
+          if (e instanceof Fin) throw e;
+        }
+      }
+      for (const chemin of chemins.filter((c) => robotsAutorise(robots, c)).slice(0, PAGES_MAX - 1)) {
+        try {
+          const r = await obtenir(chemin, ["text/html"]);
+          if (r.status >= 200 && r.status < 300) pages.push(extrairePage(r.corps.toString("utf8"), r.url));
+        } catch (e) {
+          if (e instanceof Fin) break; // le délai total est épuisé : on garde ce qu'on a lu
+        }
+      }
+    } catch (e) {
+      if (!(e instanceof Fin)) throw e; // le délai total est épuisé : on garde ce qui est lu
+    }
+    return memoriser({ pages, statut: "ok" }, CACHE_MS);
+  } catch (e) {
+    const statut = e instanceof Fin ? e.statut : "site_injoignable";
+    return memoriser({ pages: [], statut }, statut === "refuse_robots" ? CACHE_MS : CACHE_ECHEC_MS);
+  }
+}
+
+const domaineSimple = (h: string) => h.toLowerCase().replace(/^www\./, "").split(".").slice(-2).join(".");

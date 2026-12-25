@@ -29,6 +29,7 @@ import { LimiteDepassee, MESSAGE_TROP_LARGE, sourceMarche } from "./source";
 import { proposerVue } from "./phrase";
 import { CIBLES_MAX, proposerSegments } from "./proposer-segments";
 import * as versMail from "./vers-mail";
+import { profilSociete, societeChercher } from "./societes";
 import { affichageMonIA, etatMonIA } from "@/lib/hub/ia-etat";
 import { liensIA } from "@/lib/hub/liens-ia-client";
 
@@ -223,18 +224,19 @@ const OUTILS_BRUTS: Outil[] = [
     name: "segments_proposer",
     title: "Proposer des segments",
     description:
-      "Propose jusqu'à 3 segments chiffrés (filtre prêt pour creer_segment) d'après UN champ : description, site ou cibles. N'écrit rien, sans coordonnées.\n" +
-      "description : texte libre. site : domaine ou URL, rend l'identité publique de l'entreprise du client (nom, NAF, département, effectif). cibles : 1 à 5 phrases (« boulangeries de 1 à 9 salariés dans le Rhône »). " +
+      "Propose jusqu'à 3 segments chiffrés (filtre prêt pour creer_segment) d'après UN champ : description, site, siren ou cibles. N'écrit rien, sans coordonnées.\n" +
+      "description : texte libre. site : domaine ou URL, siren : 9 chiffres ; rendent l'identité publique de l'entreprise du client (nom, NAF, département, effectif). cibles : 1 à 5 phrases (« boulangeries de 1 à 9 salariés dans le Rhône »). " +
       "Chaque segment : libelle, filtre, naf, departements, effectif, entreprises (marché entier), contactables, envoyables.",
     input: z
       .object({
         description: z.string().trim().min(3, "une description de 3 lettres au moins").max(600).optional(),
         site: z.string().trim().min(3).max(300).optional().describe("Domaine ou URL : exemple.fr, https://www.exemple.fr"),
+        siren: z.string().regex(/^\d{9}$/, "SIREN à 9 chiffres").optional().describe("SIREN de l'entreprise du client (traité comme site)"),
         cibles: z.array(z.string().trim().min(3).max(300)).min(1).max(CIBLES_MAX).optional().describe("1 à 5 phrases : « boulangeries de 1 à 9 salariés dans le Rhône »"),
       })
-      .refine((a) => [a.description, a.site, a.cibles].filter((x) => x !== undefined).length === 1, { error: "un seul des trois champs : description, site ou cibles" }),
+      .refine((a) => [a.description, a.site, a.siren, a.cibles].filter((x) => x !== undefined).length === 1, { error: "un seul des quatre champs : description, site, siren ou cibles" }),
     annotations: LECTURE,
-    run: lisible(async (a) => avecSource(await proposerSegments(sourceMarche(), a as { description?: string; site?: string; cibles?: string[] }))),
+    run: lisible(async (a) => avecSource(await proposerSegments(sourceMarche(), a as { description?: string; site?: string; siren?: string; cibles?: string[] }))),
   },
   {
     name: "segment_vers_mail",
@@ -242,20 +244,42 @@ const OUTILS_BRUTS: Outil[] = [
     description:
       "Onboarding : importe les contacts envoyables d'un segment dans une liste de Mail, en deux temps : simuler = true, puis confirmer = liste_figee_id. Gratuit : 30 par jour.\n" +
       "simuler = true : fige la liste, rend liste_figee_id, nombre, partiront_aujourd_hui et un échantillon sans coordonnées ; n'envoie rien. " +
-      "confirmer = liste_figee_id : importe exactement cette liste, seulement après validation du lancement par le client (sinon 403).",
+      "confirmer = liste_figee_id + subject_grant (poignée du Hub au clic « Lancer », 15 min, un seul usage) : importe exactement cette liste ; sans elle, 403 autorisation_absente.",
     input: z
       .object({
         segment_id: SEGMENT,
         simuler: z.literal(true).optional().describe("true : fige la liste et la chiffre, n'envoie rien"),
         confirmer: UUID.optional().describe("liste_figee_id rendu par la simulation"),
+        subject_grant: z.string().min(20).max(4096).optional().describe("Poignée du Hub émise au clic « Lancer » : avec confirmer seulement, jamais gardée"),
       })
-      .refine((a) => (a.simuler === true) !== (a.confirmer !== undefined), { error: "un seul des deux : simuler = true, ou confirmer = <liste_figee_id>" }),
+      .refine((a) => (a.simuler === true) !== (a.confirmer !== undefined), { error: "un seul des deux : simuler = true, ou confirmer = <liste_figee_id>" })
+      .refine((a) => a.simuler !== true || a.subject_grant === undefined, { error: "subject_grant ne va qu'avec confirmer" }),
     annotations: ECRITURE,
     visible: peutEcrire,
     run: async (a, c) => {
-      const e = a as { segment_id: string; simuler?: true; confirmer?: string };
-      return avecSource(e.simuler ? await versMail.simuler(c, e.segment_id) : await versMail.confirmer(c, e.segment_id, e.confirmer!));
+      const e = a as { segment_id: string; simuler?: true; confirmer?: string; subject_grant?: string };
+      return avecSource(e.simuler ? await versMail.simuler(c, e.segment_id) : await versMail.confirmer(c, e.segment_id, e.confirmer!, e.subject_grant));
     },
+  },
+  {
+    name: "societe_chercher",
+    title: "Trouver une entreprise",
+    description:
+      "Autoremplissage de l'onboarding : trouve une entreprise par nom, SIREN, SIRET, domaine ou URL (« exemple.fr »), parmi toutes les entreprises actives de France. Sans email ni téléphone. 60 appels par minute.\n" +
+      "Rend au plus `limite` candidats (8 par défaut, 20 au plus), les meilleurs d'abord : siren, nom, enseigne, ville, code_postal, naf_libelle, site, effectif_tranche.",
+    input: z.object({ q: z.string().trim().min(2).max(200), limite: z.number().int().min(1).max(20).default(8) }),
+    annotations: LECTURE,
+    run: lisible(async (a, c) => avecSource(await societeChercher(c, a.q as string, a.limite as number))),
+  },
+  {
+    name: "profil_societe",
+    title: "Profil de mon entreprise",
+    description:
+      "Fiche de l'entreprise de CELUI QUI S'INSCRIT (par SIREN) : identité, NAF, adresse, effectif, dirigeant public. Les coordonnées (email générique, téléphone, site) ne sont rendues que si le domaine de l'adresse prouvée de l'utilisateur concorde ; 2 SIREN par jour au plus.\n" +
+      "coordonnees = null avec coordonnees_statut « domaine_non_concordant » sinon (un webmail ne concorde jamais). pages : jusqu'à 5 pages du site (titre, description, texte), sinon [] et pages_statut (site_injoignable, refuse_robots, aucun_site, delai_depasse).",
+    input: z.object({ siren: z.string().regex(/^\d{9}$/, "SIREN à 9 chiffres") }),
+    annotations: LECTURE,
+    run: lisible(async (a, c) => avecSource(await profilSociete(c, a.siren as string))),
   },
   {
     name: "connexions_ia",

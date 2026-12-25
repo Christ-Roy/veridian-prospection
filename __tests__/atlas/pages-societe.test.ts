@@ -1,0 +1,185 @@
+/**
+ * Pages du site d'une entreprise (profil_societe) : extraction, choix des pages, robots.txt, repli http, délais, cache, et le garde-fou
+ * SSRF traversé de bout en bout. Aucun réseau : un faux lecteur (ou un faux DNS) répond.
+ */
+import { describe, expect, test, vi } from "vitest";
+
+import { ErreurFetch, type Reponse, type Requeteur } from "@/lib/fetch-sur";
+import { extrairePage, lienUtiles, lirePagesSite, robotsAutorise, USER_AGENT, type Lecteur } from "@/atlas/pages-societe";
+
+const rep = (url: string, corps: string, type = "text/html", status = 200): Reponse => ({ url, status, headers: { "content-type": type }, corps: Buffer.from(corps) });
+const page = (titre: string, texte: string, liens = "") => `<html><head><title>${titre}</title><meta name="description" content="Desc ${titre}"><style>.x{}</style><script>alert(1)</script></head><body><nav>Menu</nav><main><h1>${titre}</h1><p>${texte}</p>${liens}</main><footer>pied</footer></body></html>`;
+/** Un site : chemin → réponse ; le reste, 404. Compte les appels. */
+function site(pages: Record<string, { corps: string; type?: string; status?: number }>, o: { https?: boolean } = {}) {
+  const appels: { url: string; opts: Parameters<Lecteur>[1] }[] = [];
+  const lire: Lecteur = async (url, opts) => {
+    appels.push({ url, opts });
+    const u = new URL(url);
+    if (u.protocol === "https:" && o.https === false) throw new ErreurFetch("reseau");
+    const p = pages[u.pathname];
+    return p ? rep(url, p.corps, p.type, p.status) : rep(url, "introuvable", "text/html", 404);
+  };
+  return { lire, appels };
+}
+const cache = () => new Map<string, { jusqua: number; lecture: never }>() as never;
+const lire = (s: string | null, lecteur: Lecteur, extra: object = {}) => lirePagesSite(s, { lire: lecteur, cache: cache(), ...extra });
+const LIENS = `<a href="/nos-services">Nos services</a> <a href="/a-propos">Qui sommes-nous</a> <a href="https://externe.example/services">Services externes</a> <a href="/mentions-legales">Mentions</a> <a href="/contact">Contact</a> <a href="/photos.jpg">x</a> <a href="#haut">haut</a> <a href="mailto:a@b.fr">mail</a>`;
+
+describe("extraction", () => {
+  test("titre, meta description, texte principal sans script ni style ni menu ni pied, entités décodées, 1 500 caractères au plus", () => {
+    const html = `<html><head><title> Boulangerie &amp; Fils </title><meta property="og:description" content="OG"><meta name="description" content="La meilleure &eacute;picerie"></head><body><nav>NAV</nav><script>var secret=1</script><style>.a{color:red}</style><main><p>Bonjour&nbsp;le <b>monde</b> &#233;t&#xE9;</p><p>${"mot ".repeat(1000)}</p></main><footer>PIED</footer></body></html>`;
+    const p = extrairePage(html, "https://exemple.fr/");
+    expect(p.titre).toBe("Boulangerie & Fils");
+    expect(p.description).toBe("La meilleure épicerie");
+    expect(p.texte.startsWith("Bonjour le monde été mot mot")).toBe(true);
+    expect(p.texte.length).toBeLessThanOrEqual(1500);
+    for (const x of ["secret", "color:red", "NAV", "PIED", "<", ">"]) expect(p.texte, x).not.toContain(x);
+    expect(p.url).toBe("https://exemple.fr/");
+  });
+
+  test("sans <main> : le corps ; HTML cassé ou énorme : jamais d'exception", () => {
+    expect(extrairePage("<body>Juste du texte</body>", "u").texte).toBe("Juste du texte");
+    expect(extrairePage("<<<>>><title>", "u").texte).toBeTypeOf("string");
+    expect(() => extrairePage("<a ".repeat(200_000) + "<script>".repeat(50_000), "u")).not.toThrow();
+  });
+
+  test("liens utiles : même domaine, services avant à propos, ni externe, ni fichier, ni mentions légales, ni mailto", () => {
+    const l = lienUtiles(page("A", "t", LIENS), new URL("https://exemple.fr/"), (h) => h.endsWith("exemple.fr"));
+    expect(l).toEqual(["/nos-services", "/a-propos"]);
+  });
+});
+
+describe("robots.txt", () => {
+  test("règle la plus longue, Allow à égalité, VeridianAtlas avant *, Disallow vide = tout permis", () => {
+    expect(robotsAutorise("User-agent: *\nDisallow: /", "/")).toBe(false);
+    expect(robotsAutorise("User-agent: *\nDisallow:", "/")).toBe(true);
+    expect(robotsAutorise("User-agent: *\nDisallow: /prive\nAllow: /prive/public", "/prive/public/a")).toBe(true);
+    expect(robotsAutorise("User-agent: *\nDisallow: /prive\nAllow: /prive/public", "/prive/autre")).toBe(false);
+    expect(robotsAutorise("User-agent: *\nDisallow: /\n\nUser-agent: VeridianAtlas\nAllow: /", "/services")).toBe(true);
+    expect(robotsAutorise("User-agent: *\nAllow: /\n\nUser-agent: VeridianAtlas\nDisallow: /", "/")).toBe(false);
+    expect(robotsAutorise("User-agent: Googlebot\nDisallow: /", "/")).toBe(true);
+    expect(robotsAutorise("User-agent: *\nDisallow: /*.pdf$", "/a.pdf")).toBe(false);
+    expect(robotsAutorise("User-agent: *\nDisallow: /*.pdf$", "/a.pdf.html")).toBe(true);
+    expect(robotsAutorise("", "/")).toBe(true);
+  });
+});
+
+describe("lecture d'un site", () => {
+  test("accueil, services et à propos : jusqu'à 5 pages, le User-Agent, 4 s par page, http permis", async () => {
+    const s = site({
+      "/robots.txt": { corps: "User-agent: *\nDisallow: /prive", type: "text/plain" },
+      "/": { corps: page("Accueil", "Bienvenue", LIENS + [1, 2, 3, 4, 5, 6].map((i) => `<a href="/service-${i}">Service ${i}</a>`).join("")) },
+      "/nos-services": { corps: page("Services", "Nous faisons de la plomberie") },
+      "/a-propos": { corps: page("À propos", "Fondée en 1990") },
+      "/service-1": { corps: page("S1", "un") }, "/service-2": { corps: page("S2", "deux") }, "/service-3": { corps: page("S3", "trois") },
+    });
+    const r = await lire("https://www.exemple.fr/accueil", s.lire);
+    expect(r.statut).toBe("ok");
+    expect(r.pages.length).toBe(5);
+    expect(r.pages[0]).toMatchObject({ titre: "Accueil", description: "Desc Accueil" });
+    expect(r.pages.map((p) => p.titre)).toEqual(expect.arrayContaining(["Services", "À propos"]));
+    expect(r.pages.every((p) => p.texte.length <= 1500 && !p.texte.includes("alert"))).toBe(true);
+    expect(s.appels.every((a) => a.opts.userAgent === USER_AGENT && a.opts.delaiMs <= 4000 && a.opts.octetsMax === 1_000_000 && a.opts.http === true)).toBe(true);
+    expect(s.appels.some((a) => a.url.includes("externe.example"))).toBe(false);
+    expect(USER_AGENT).toBe("VeridianAtlas/1.0 (+https://prospection.app.veridian.site)");
+  });
+
+  test("peu de liens : /sitemap.xml complète, du même domaine seulement", async () => {
+    const s = site({
+      "/robots.txt": { corps: "", type: "text/plain" },
+      "/": { corps: page("Accueil", "x") },
+      "/sitemap.xml": { corps: `<urlset><url><loc>https://exemple.fr/prestations</loc></url><url><loc>https://exemple.fr/qui-sommes-nous</loc></url><url><loc>https://autre.example/services</loc></url><url><loc>https://exemple.fr/blog/article</loc></url></urlset>`, type: "application/xml" },
+      "/prestations": { corps: page("Prestations", "p") }, "/qui-sommes-nous": { corps: page("Qui", "q") },
+    });
+    const r = await lire("exemple.fr", s.lire);
+    expect(r.pages.map((p) => p.titre)).toEqual(["Accueil", "Prestations", "Qui"]);
+    expect(s.appels.some((a) => a.url.includes("autre.example") || a.url.includes("/blog/"))).toBe(false);
+  });
+
+  test("robots.txt interdit tout : refuse_robots, aucune page lue ; interdit un chemin : ce chemin n'est pas lu", async () => {
+    const s = site({ "/robots.txt": { corps: "User-agent: *\nDisallow: /", type: "text/plain" }, "/": { corps: page("A", "x") } });
+    expect(await lire("exemple.fr", s.lire)).toEqual({ pages: [], statut: "refuse_robots" });
+    expect(s.appels.map((a) => new URL(a.url).pathname)).toEqual(["/robots.txt"]);
+    const t = site({ "/robots.txt": { corps: "User-agent: VeridianAtlas\nDisallow: /nos-services", type: "text/plain" }, "/": { corps: page("A", "x", LIENS) }, "/nos-services": { corps: page("S", "s") }, "/a-propos": { corps: page("AP", "a") } });
+    const r = await lire("exemple.fr", t.lire);
+    expect(r.pages.map((p) => p.titre)).toEqual(["A", "AP"]);
+  });
+
+  test("aucun site, site injoignable, accueil en erreur, jamais d'exception même si le lecteur plante", async () => {
+    expect(await lire(null, site({}).lire)).toEqual({ pages: [], statut: "aucun_site" });
+    expect(await lire("", site({}).lire)).toEqual({ pages: [], statut: "aucun_site" });
+    expect(await lire("pas un domaine", site({}).lire)).toEqual({ pages: [], statut: "aucun_site" });
+    const muet: Lecteur = async () => { throw new ErreurFetch("reseau"); };
+    expect(await lire("exemple.fr", muet)).toEqual({ pages: [], statut: "site_injoignable" });
+    expect(await lire("exemple.fr", async () => { throw new TypeError("bug"); })).toEqual({ pages: [], statut: "site_injoignable" });
+    expect(await lire("exemple.fr", site({ "/robots.txt": { corps: "", status: 503, type: "text/plain" } }).lire)).toEqual({ pages: [], statut: "site_injoignable" });
+    expect(await lire("exemple.fr", site({ "/robots.txt": { corps: "", type: "text/plain" }, "/": { corps: "erreur", status: 500 } }).lire)).toEqual({ pages: [], statut: "site_injoignable" });
+  });
+
+  test("repli http:80 quand https ne répond pas ; jamais pour un refus de sécurité", async () => {
+    const s = site({ "/robots.txt": { corps: "", type: "text/plain" }, "/": { corps: page("Petit site", "http seulement") } }, { https: false });
+    const r = await lire("petit-site.fr", s.lire);
+    expect(r.statut).toBe("ok");
+    expect(r.pages[0].titre).toBe("Petit site");
+    expect(s.appels.map((a) => a.url)).toEqual(["https://petit-site.fr/robots.txt", "http://petit-site.fr/robots.txt", "http://petit-site.fr/", "http://petit-site.fr/sitemap.xml"]);
+    const interdit = vi.fn<Lecteur>(async () => { throw new ErreurFetch("ip_interdite"); });
+    expect(await lire("exemple.fr", interdit)).toEqual({ pages: [], statut: "site_injoignable" });
+    expect(interdit).toHaveBeenCalledTimes(1);
+  });
+
+  test("délai total de 10 s : delai_depasse sans page, ou ce qui était lu ; chaque appel garde ≤ 4 s et le reste du budget", async () => {
+    let t = 0;
+    const s = site({ "/robots.txt": { corps: "", type: "text/plain" }, "/": { corps: page("A", "x", LIENS) }, "/nos-services": { corps: page("S", "s") }, "/a-propos": { corps: page("AP", "a") } });
+    const lent: Lecteur = async (u, o) => { t += 6000; return s.lire(u, o); };
+    const r = await lire("exemple.fr", lent, { maintenant: () => t });
+    expect(r.statut).toBe("ok"); // robots (6 s) puis accueil (12 s) : le budget est épuisé après l'accueil, on garde l'accueil
+    expect(r.pages.map((p) => p.titre)).toEqual(["A"]);
+    t = 0;
+    const tresLent: Lecteur = async (u, o) => { t += 11_000; return s.lire(u, o); };
+    expect(await lire("autre.fr", tresLent, { maintenant: () => t })).toEqual({ pages: [], statut: "delai_depasse" });
+    t = 0;
+    const delais: number[] = [];
+    await lire("troisieme.fr", async (u, o) => { delais.push(o.delaiMs); t += 3500; return s.lire(u, o); }, { maintenant: () => t });
+    expect(Math.max(...delais)).toBeLessThanOrEqual(4000);
+    expect(delais.some((d) => d < 4000)).toBe(true);
+  });
+
+  test("cache 24 h par domaine : la correction du même jour ne relit pas ; un échec ne reste que 10 minutes", async () => {
+    let t = 1_000_000;
+    const c = new Map() as never;
+    const s = site({ "/robots.txt": { corps: "", type: "text/plain" }, "/": { corps: page("A", "x") } });
+    const un = await lirePagesSite("exemple.fr", { lire: s.lire, cache: c, maintenant: () => t });
+    const n = s.appels.length;
+    expect(await lirePagesSite("https://www.exemple.fr/x", { lire: s.lire, cache: c, maintenant: () => t })).toEqual(un === un ? un : un);
+    t += 23 * 3600 * 1000;
+    await lirePagesSite("exemple.fr", { lire: s.lire, cache: c, maintenant: () => t });
+    expect(s.appels).toHaveLength(n);
+    t += 2 * 3600 * 1000;
+    await lirePagesSite("exemple.fr", { lire: s.lire, cache: c, maintenant: () => t });
+    expect(s.appels.length).toBeGreaterThan(n);
+    const muet = vi.fn<Lecteur>(async () => { throw new ErreurFetch("reseau"); });
+    const c2 = new Map() as never;
+    await lirePagesSite("panne.fr", { lire: muet, cache: c2, maintenant: () => t });
+    const appels = muet.mock.calls.length;
+    await lirePagesSite("panne.fr", { lire: muet, cache: c2, maintenant: () => t + 5 * 60_000 });
+    expect(muet.mock.calls.length).toBe(appels);
+    await lirePagesSite("panne.fr", { lire: muet, cache: c2, maintenant: () => t + 11 * 60_000 });
+    expect(muet.mock.calls.length).toBeGreaterThan(appels);
+  });
+
+  test("le garde-fou SSRF est traversé de bout en bout : un site dont le nom pointe vers le réseau interne n'est jamais contacté", async () => {
+    const requete = vi.fn<Requeteur>(async () => ({ status: 200, headers: { "content-type": "text/html" }, corps: Buffer.from("secret interne") }));
+    for (const ip of ["169.254.169.254", "127.0.0.1", "10.0.0.1", "100.64.1.1", "fd00::1"]) {
+      const r = await lirePagesSite("piege.example", { cache: cache(), options: { resoudre: async () => [{ address: ip, family: ip.includes(":") ? 6 : 4 }], requete } });
+      expect(r, ip).toEqual({ pages: [], statut: "site_injoignable" });
+    }
+    expect(requete).not.toHaveBeenCalled();
+    // Et une redirection de l'accueil vers un autre domaine n'est pas suivie.
+    const vers = vi.fn<Requeteur>(async (u): Promise<Omit<Reponse, "url">> =>
+      u.pathname === "/robots.txt" ? { status: 404, headers: { "content-type": "text/plain" }, corps: Buffer.from("") } : { status: 302, headers: { location: "https://169.254.169.254/latest/meta-data" }, corps: Buffer.from("") },
+    );
+    const r = await lirePagesSite("redirige.example", { cache: cache(), options: { resoudre: async () => [{ address: "93.184.216.34", family: 4 }], requete: vers } });
+    expect(r.statut).toBe("site_injoignable");
+    expect(vers.mock.calls.every(([u]) => u.hostname === "redirige.example")).toBe(true);
+  });
+});

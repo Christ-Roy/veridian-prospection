@@ -132,40 +132,36 @@ export async function demanderJeton(
 }
 
 /**
- * Onboarding IA du freemium (Robert, 25/12) : il n'y a pas de session, donc pas de poignée. Atlas rend au Hub le JWT de l'utilisateur
- * (celui de l'appel MCP) et le Hub délivre un jeton Mail borné à l'espace, SEULEMENT si le client a validé le lancement (autorisation
- * fraîche posée au clic « Lancer », 15 minutes, usage unique). La forme exacte de la requête n'est pas encore livrée par le Hub : elle
- * vit ici, et nulle part ailleurs.
+ * Onboarding IA du freemium (Robert, 25/12) : il n'y a pas de session, donc pas de poignée stockée. Le Hub émet au clic « Lancer » une
+ * poignée courte (`subject_grant`, 15 minutes, UN SEUL échange) que l'appel d'`segment_vers_mail` apporte. Elle n'est ni gardée, ni
+ * journalisée, ni citée dans une erreur. Le Hub rend un jeton Mail (120 s) borné à l'espace, ou refuse.
+ * Corps strict, rien d'autre (décision du Hub, 25/12) ; signature et en-têtes : `appelerHub`.
  */
-export async function jetonMailPourMcp(jwt: string, hubTenantId: string, o: Opts = {}): Promise<JetonAction> {
+export async function jetonMailPourMcp(subjectGrant: string, hubTenantId: string, o: Opts = {}): Promise<JetonAction> {
   const env = o.env ?? process.env;
   const { res, r } = await appelerHub(
     "/api/delegation/jeton",
-    {
-      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
-      subject_token: jwt,
-      subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
-      audience: "notifuse",
-      scope: PORTEES.notifuse,
-      tenant_id: hubTenantId,
-      motif: "onboarding.segment_vers_mail",
-    },
+    { grant_type: "urn:ietf:params:oauth:grant-type:token-exchange", subject_grant: subjectGrant, audience: "notifuse", scope: PORTEES.notifuse, motif: "segment_vers_mail" },
     o,
     DELAI_MS,
   );
   if (!res.ok) {
-    const code = typeof r?.error === "string" ? r.error.slice(0, 40) : `http_${res.status}`;
-    console.warn(`[liaisons] hub refus onboarding code=${code} http=${res.status}`);
-    if (res.status === 429) throw refusDuHub("rate_limited", "notifuse", Number(res.headers.get("retry-after")) || undefined);
-    if (res.status >= 500) throw refusDuHub("serveur", "notifuse");
-    // Pas d'autorisation fraîche (ou jeton refusé) : rien ne part.
-    throw new RefusLiaison("lancement_non_valide", "Lancement non validé par le client", 403);
+    const code = typeof r?.error === "string" ? r.error : `http_${res.status}`;
+    console.warn(`[liaisons] hub refus onboarding code=${code.replace(/[^\w.-]/g, "").slice(0, 40)} http=${res.status}`);
+    // Poignée absente, périmée ou déjà servie : le client n'a pas validé ce lancement. Jamais d'import.
+    if (code === "grant_invalid") throw new RefusLiaison("autorisation_absente", "Lancement non validé par le client", 403);
+    const attendre = Number(res.headers.get("retry-after"));
+    throw refusDuHub(res.status === 429 ? "rate_limited" : code, "notifuse", Number.isFinite(attendre) && attendre > 0 ? Math.min(attendre, 3600) : undefined);
   }
   const url = adresseSure(r?.url ?? env.LIAISON_URL_NOTIFUSE, env);
   if (typeof r?.access_token !== "string" || r.access_token.length < 20 || !url) {
     console.error(`[liaisons] réponse du Hub inutilisable onboarding url=${!!url}`);
     throw refusDuHub("reponse_invalide", "notifuse");
   }
-  if (!memeEspace(r.tenant_id, hubTenantId)) throw new RefusLiaison("autre_espace", "Votre connexion Veridian vise une autre organisation.", 403);
+  // L'espace du jeton doit être celui de l'appel MCP : aucun appel à Mail sinon.
+  if (!memeEspace(r.tenant_id, hubTenantId)) {
+    console.error("[liaisons] confusion d'espace refusée onboarding");
+    throw new RefusLiaison("autre_espace", "Votre connexion Veridian vise une autre organisation : aucun envoi.", 403);
+  }
   return { jeton: r.access_token, url };
 }

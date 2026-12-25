@@ -23,8 +23,6 @@ export type ContexteOutil = {
   client?: string | null;
   droits?: Droits;
   porteeLecture?: boolean;
-  /** Jeton du Hub de l'appel (porte MCP) : rendu au Hub pour obtenir un jeton d'action (segment_vers_mail). Jamais écrit, jamais journalisé. */
-  jeton?: string;
 };
 
 type Annotations = { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint?: boolean; openWorldHint: boolean };

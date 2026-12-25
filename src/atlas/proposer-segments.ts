@@ -8,6 +8,7 @@
  * pour `site`, l'identité publique de l'entreprise du client (nom, NAF, département, effectif).
  * Toutes les lectures passent par la source, donc par la file équitable d'ODH.
  */
+import { domaineDe } from "./actions";
 import { entreeDepuisFiltre } from "./cube";
 import type { Condition } from "./filtres";
 import { NAF_LIBELLES } from "./naf";
@@ -17,7 +18,7 @@ import type { SourceMarche, Trouvee } from "./source";
 export const SEGMENTS_MAX = 3;
 export const CIBLES_MAX = 5;
 
-export type Entree = { description?: string; site?: string; cibles?: string[] };
+export type Entree = { description?: string; site?: string; siren?: string; cibles?: string[] };
 export type SegmentPropose = {
   libelle: string;
   filtre: { conditions: Condition[] };
@@ -41,12 +42,6 @@ export type IdentiteClient = {
   siren: string; nom: string; enseigne: string | null; naf: { code: string; libelle: string } | null; activite: string | null;
   departement: { code: string; nom: string } | null; commune: string | null; effectif: string | null; creee_le: string | null; site: string | null; active: boolean;
 };
-
-/** Domaine d'une adresse collée telle quelle (https://www.exemple.fr/accueil → exemple.fr), sinon null. */
-export function domaineDe(q: string): string | null {
-  const m = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^/@\s]*@)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/:?#].*)?$/.exec(q.trim().toLowerCase());
-  return m?.[1] ?? null;
-}
 
 // Clés qui portent une coordonnée : jamais dans la sortie, quelle que soit la source (ceinture, en plus de la construction explicite).
 const CLES_COORDONNEES = /^(e?-?mails?|courriels?|telephones?|tel|phones?|mobiles?|fax|dirigeant|director_name)$/i;
@@ -110,17 +105,15 @@ async function variantes(s: SourceMarche, base: Proposition): Promise<{ libelle:
 }
 const nom_zone = (p: Proposition) => p.nom_propose.split(" · ")[1] ?? "";
 
-async function identite(s: SourceMarche, site: string): Promise<IdentiteClient | null> {
-  const domaine = domaineDe(site);
-  if (!domaine) return null;
-  const trouvees: Trouvee[] = await s.chercher({ domaine, codePostal: null, limite: 5 });
+async function identite(s: SourceMarche, par: { domaine: string } | { siren: string }): Promise<IdentiteClient | null> {
+  const trouvees: Trouvee[] = await s.chercher({ ...par, codePostal: null, limite: 5 });
   const t = trouvees.find((x) => x.active) ?? trouvees[0];
   if (!t) return null;
   // Identité publique seulement, construite champ par champ : ni adresse postale ni dirigeant ni coordonnée.
   return {
     siren: t.siren, nom: t.nom, enseigne: t.enseigne, naf: t.naf ? { code: t.naf, libelle: NAF_LIBELLES[t.naf] ?? t.naf } : null, activite: t.activite,
     departement: t.departement ? { code: t.departement, nom: nomDepartement(t.departement) } : null, commune: t.commune,
-    effectif: t.effectif ? libelleTranche(t.effectif) : null, creee_le: t.date_creation, site: t.site ?? domaine, active: t.active,
+    effectif: t.effectif ? libelleTranche(t.effectif) : null, creee_le: t.date_creation, site: t.site, active: t.active,
   };
 }
 
@@ -131,12 +124,16 @@ export async function proposerSegments(s: SourceMarche, e: Entree): Promise<Sort
   const segments: SegmentPropose[] = [];
   let client: IdentiteClient | null | undefined;
 
-  if (e.site !== undefined) {
-    if (!domaineDe(e.site)) {
+  if (e.siren !== undefined) {
+    client = await identite(s, { siren: e.siren });
+    if (!client) notes.push("Aucune entreprise à ce SIREN dans la base : décrivez l'activité par `description`, ou par `cibles`.");
+  } else if (e.site !== undefined) {
+    const domaine = domaineDe(e.site);
+    if (!domaine) {
       client = null;
       notes.push(`« ${e.site.slice(0, 80)} » n'est pas un domaine ni une adresse de site : donnez par exemple exemple.fr.`);
     } else {
-      client = await identite(s, e.site);
+      client = await identite(s, { domaine });
       if (!client) notes.push("Ce site n'est rattaché à aucune entreprise dans la base : décrivez l'activité par `description`, ou par `cibles`.");
     }
   }
@@ -168,7 +165,7 @@ export async function proposerSegments(s: SourceMarche, e: Entree): Promise<Sort
     notes,
     suite: segments.length
       ? "Le client en garde un ou plusieurs : creer_segment avec `libelle` comme nom et `filtre` tel quel. Rien n'est créé par cet outil."
-      : e.site !== undefined
+      : e.site !== undefined || e.siren !== undefined
         ? "Déduisez des cibles de l'identité de son entreprise, écrivez-les en phrases, puis rappelez segments_proposer avec `cibles`."
         : "Reformulez, ou rappelez avec `cibles` (1 à 5 phrases : métier, zone, taille).",
   };

@@ -28,7 +28,7 @@ export class RefusAction extends Error {
 export type AppelAction = { ctx: UserContext; app: string; plan: string | null; cle: string | null };
 export type Action = { portee: string; apps: readonly string[]; cle: boolean; entree: z.ZodObject; run: (e: never, a: AppelAction) => Promise<Record<string, unknown>> };
 
-const domaineDe = (q: string) => /^(?:https?:\/\/)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/:?].*)?$/.exec(q.trim().toLowerCase())?.[1] ?? null;
+export const domaineDe = (q: string) => /^(?:https?:\/\/)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/:?].*)?$/.exec(q.trim().toLowerCase())?.[1] ?? null;
 
 /** Ce que cherche l'utilisateur : un SIREN, un SIRET, un domaine, sinon un nom. */
 export function lireRecherche(q: string): { siren: string } | { domaine: string } | { mots: string[] } {
@@ -43,13 +43,18 @@ export function lireRecherche(q: string): { siren: string } | { domaine: string 
 }
 const FORMES = new Set(["sarl", "sas", "sasu", "eurl", "sa", "sci", "snc", "societe", "ste", "et", "la", "le", "les", "de", "du", "des"]);
 
+/** La recherche d'entreprises de `entreprises.chercher`, partagée avec l'outil MCP `societe_chercher` : nom, SIREN, SIRET ou domaine. Aucune coordonnée. */
+export async function chercherEntreprises(q: string, o: { codePostal?: string | null; limite: number }) {
+  return sourceMarche().chercher({ ...lireRecherche(q), codePostal: o.codePostal ?? null, limite: o.limite });
+}
+
 const chercher: Action = {
   portee: "prospection:entreprise.lire",
   apps: ["crm"],
   cle: false,
   entree: z.object({ q: z.string().trim().min(2).max(200), code_postal: z.string().regex(/^\d{5}$/).nullish(), limite: z.number().int().min(1).max(20).default(10) }).strict(),
   run: async (e: { q: string; code_postal?: string | null; limite: number }) => ({
-    entreprises: await sourceMarche().chercher({ ...lireRecherche(e.q), codePostal: e.code_postal ?? null, limite: e.limite }),
+    entreprises: await chercherEntreprises(e.q, { codePostal: e.code_postal, limite: e.limite }),
   }),
 };
 

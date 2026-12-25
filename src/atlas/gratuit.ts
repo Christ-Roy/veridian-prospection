@@ -61,7 +61,8 @@ const tracer = (outil: Outil, c: ContexteOutil, reglage: string, demandees: numb
 };
 
 export async function selonPlan(outil: Outil, a: Record<string, unknown>, c: ContexteOutil): Promise<unknown> {
-  if (c.droits?.accesAvance) return outil.run(a, c);
+  // Profil de SA propre entreprise : le contrôle est le domaine de l'adresse prouvée (societes.ts), pas le plan.
+  if (outil.name === "profil_societe" || c.droits?.accesAvance) return outil.run(a, c);
   if (c.droits?.payant) {
     // Aucune borne (parente, 27/11) : la trace relève 7 jours d'usage réel avant de poser un plafond payant à l'écran.
     const v = await outil.run(a, c);

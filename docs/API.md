@@ -175,6 +175,7 @@ les droits de l'espace et la portée du jeton (lecture seule sans `apps:ecriture
 | `penetration_marche` | tous | non | Part des entreprises actives d'un marché qui sont déjà clientes (importer_clients), au total et par département ou code NAF. Donner un filtre ou un  |
 | `points_carte` | tous | non | Points géolocalisés (latitude, longitude) des entreprises d'un filtre dans un département, les mieux notées d'abord. |
 | `preparer_export` | tous | non | Donne les liens de téléchargement Excel et CSV d'un segment (5 000 entreprises au plus, classées par sa priorité, dans le quota du jour), à cliquer par  |
+| `profil_societe` | tous | non | Fiche de l'entreprise de CELUI QUI S'INSCRIT (par SIREN) : identité, NAF, adresse, effectif, dirigeant public. Les coordonnées (email générique, téléphone, site) ne sont rendues que si le domaine de l'adresse prouvée de l'utilisateur concorde ; 2 SIREN par jour au plus.\n |
 | `proposer_priorite` | tous | non | Propose des règles de priorité d'après les ventes (importer_ventes) ou les clients (importer_clients) : ce qui pèse nettement plus chez eux que dans le segment,  |
 | `renommer_dossier` | tous | oui | Change le nom d'un dossier de l'espace. |
 | `repartir_communes` | tous | non | Compte le marché par commune et par intercommunalité d'un département. base « marche » : toutes les entreprises ; « prospection » : les  |
@@ -187,7 +188,8 @@ les droits de l'espace et la portée du jeton (lecture seule sans `apps:ecriture
 | `revoquer_cle_api` | accès avancé | oui | Révoque une clé de l'espace : elle cesse de marcher tout de suite. |
 | `schema_odh` | accès avancé | non | Colonnes des tables lisibles par requete_sql, et comment les lire (fiches contactables, base complète, cube du marché, pile logicielle). |
 | `segment_vers_mail` | tous | oui | Onboarding : importe les contacts envoyables d'un segment dans une liste de Mail, en deux temps : simuler = true, puis confirmer = liste_figee_id. Gratuit : 30 par jour.\n |
-| `segments_proposer` | tous | non | Propose jusqu'à 3 segments chiffrés (filtre prêt pour creer_segment) d'après UN champ : description, site ou cibles. N'écrit rien, sans coordonnées.\n |
+| `segments_proposer` | tous | non | Propose jusqu'à 3 segments chiffrés (filtre prêt pour creer_segment) d'après UN champ : description, site, siren ou cibles. N'écrit rien, sans coordonnées.\n |
+| `societe_chercher` | tous | non | Autoremplissage de l'onboarding : trouve une entreprise par nom, SIREN, SIRET, domaine ou URL (« exemple.fr »), parmi toutes les entreprises actives de France. Sans email ni téléphone. 60 appels par minute.\n |
 | `supprimer_dossier` | tous | oui | Supprime un dossier ; ses marchés et sous-dossiers ne sont jamais supprimés avec lui, ils remontent d'un niveau. |
 | `supprimer_segment` | tous | oui | Supprime un marché ou une cible de l'espace (récupérable en base). Un marché qui a des cibles n'est supprimé avec elles que si avec_cibles = true : demandez d'abord à l'utilisateur. |
 | `tournee_maps` | tous | non | Ordonne des entreprises en tournée et rend les liens Google Maps à ouvrir (10 arrêts par lien, sans clé ni coût). Par défaut celles du dossier de travail,  |

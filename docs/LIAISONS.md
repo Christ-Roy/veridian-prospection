@@ -61,6 +61,23 @@ Contrat : `veridian-hub/docs/ONBOARDING-IA.md`. Le Hub appelle ces deux outils p
      deux appels simultanés, un seul travaille.
   - **Plafond** : gratuit 30 contacts par jour et par espace (`compteurs`, clé `onboarding-mail:<espace>`, minuit de Paris, rendu en cas d'échec ou de
      doublon), 429 lisible au-delà. Payant : les 5 000 de l'extraction. Les autres portes du gratuit ne bougent pas (`__tests__/atlas/vers-mail.test.ts`).
-  - **Jeton Mail** : `jetonMailPourMcp(jwt, tenant)` (`lib/liaisons/hub.ts`), `POST <Hub>/api/delegation/jeton` avec le JWT de l'utilisateur ; sans
-    autorisation fraîche posée au clic « Lancer », 403 « Lancement non validé par le client », rien d'importé. Forme de la requête NON figée par le Hub :
-    elle ne vit que dans cette fonction. Un jeton par appel à Mail (création de la liste, une page d'import).
+  - **Jeton Mail** : `segment_vers_mail {segment_id, confirmer, subject_grant}`. `subject_grant` est la poignée de 15 minutes émise par le Hub au
+    clic « Lancer », à UN SEUL échange : jamais gardée (ni base, ni journal, ni erreur ; test), jamais avec `simuler`. `jetonMailPourMcp`
+    (`lib/liaisons/hub.ts`, par `appelerHub`) : `POST <Hub>/api/delegation/jeton`, corps strict `{grant_type, subject_grant, audience: "notifuse",
+    scope: "notifuse:contacts.ecrire", motif: "segment_vers_mail"}`, réponse `{access_token, expires_in: 120, tenant_id, url}`. `tenant_id` différent
+    de l'espace de l'appel : 403, aucun appel à Mail. Sans poignée ou `grant_invalid` : 403 `autorisation_absente`, aucun import. Refus du Hub
+    traduits (`pair_not_allowed`, `integration_off`, `app_not_open`, `not_member`, `tenant_suspended`, 429 + Retry-After). Le jeton sert la création
+    de la liste puis l'import de la confirmation, jamais au-delà. Le plafond du jour n'est débité que de ce que Mail a CRÉÉ (`created`).
+- **`societe_chercher`** (`src/atlas/societes.ts`) : lecture, tous plans. `{q, limite = 8 (20 au plus)}`, nom, SIREN, SIRET, domaine ou URL : la recherche de
+  `entreprises.chercher` (`chercherEntreprises`, actions.ts). Entreprises actives, identité publique seule (jamais email ni téléphone). 60 par minute
+  et par utilisateur (`tropDeRequetes`, en base), 429 au-delà, hors du quota de `verifier_entreprises`.
+- **`profil_societe`** : lecture, tous plans. `{siren}`, l'entreprise de celui qui s'inscrit : identité, NAF, adresse, effectif, dirigeant public.
+  `coordonnees` (email générique, téléphone, site) SEULEMENT si le domaine de l'adresse prouvée de l'utilisateur est celui du site ou du mail de
+  l'entreprise (un webmail ne concorde jamais), sinon `null` et `coordonnees_statut: "domaine_non_concordant"`. Exemptée du retrait des coordonnées
+  (gratuit, programme) : le contrôle est ce domaine. 2 SIREN distincts par jour et par espace (compteurs), 429 au-delà. `segments_proposer` accepte aussi `{siren}`.
+  - **Pages** (`src/atlas/pages-societe.ts`) : ODH n'a pas le texte des pages, Atlas lit lui-même, à l'appel, jusqu'à 5 pages du site (accueil, services, à
+    propos ; liens de l'accueil puis `/sitemap.xml`) : titre, description, texte de 1 500 caractères au plus. Sortie réseau vers une adresse tierce, donc
+    `src/lib/fetch-sur.ts` : https:443, repli http:80 si https ne répond pas ; même domaine registrable ; 3 redirections revérifiées ; DNS résolu ici, toute IP
+    privée, loopback, link-local, CGNAT 100.64/10, métadonnées, ULA refusée, connexion à l'IP vérifiée ; 4 s par page, 10 s au total, 1 Mo coupé, text/html ;
+    robots.txt (`VeridianAtlas`, sinon `*`) ; User-Agent `VeridianAtlas/1.0 (+https://prospection.app.veridian.site)` ; cache 24 h par domaine en mémoire
+    (10 min pour un échec). Échec : `pages: []` et `pages_statut` (`site_injoignable`, `refuse_robots`, `aucun_site`, `delai_depasse`), jamais une erreur.

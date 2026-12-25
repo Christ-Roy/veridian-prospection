@@ -113,7 +113,7 @@ export async function POST(request: NextRequest) {
     noterPresence(user.id, identite.clientId, identite.clientNom).catch((e) => console.error("[mcp] présence IA non notée", e));
   }
 
-  const contexte = { ctx, workspaceId: await resolveInsertWorkspaceId(ctx), client, droits: await droits(ctx.userId, ctx.tenantId), porteeLecture, jeton };
+  const contexte = { ctx, workspaceId: await resolveInsertWorkspaceId(ctx), client, droits: await droits(ctx.userId, ctx.tenantId), porteeLecture };
   const journal = (e: { outil: string; issue: string; ms: number }) =>
     console.info(`[mcp] outil=${e.outil} issue=${e.issue} ms=${e.ms} ${journalSujet} client=${clientId ?? "?"} jeton=${jetonApp ? `app${porteeLecture ? "-lecture" : ""}` : "porte"}`);
 

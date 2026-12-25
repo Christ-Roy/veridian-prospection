@@ -1,9 +1,9 @@
 /**
  * segment_vers_mail (onboarding IA du freemium, 25/12) : deux temps, 30 contacts par jour au gratuit, jeton Mail du Hub contre
- * le JWT de l'utilisateur, drapeau ATLAS_ONBOARDING_MAIL. Base en mémoire, source simulée, faux Hub et faux Mail (fetch injecté,
+ * la poignée `subject_grant` du Hub (un seul échange), drapeau ATLAS_ONBOARDING_MAIL. Base en mémoire, source simulée, faux Hub et faux Mail (fetch injecté,
  * qui appliquent le contrat : jeton à usage unique, autorisation fraîche refusée, import idempotent par adresse).
  */
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.hoisted(() => {
@@ -121,10 +121,9 @@ import { jetonMailPourMcp } from "@/lib/liaisons/hub";
 import type { UserContext } from "@/lib/auth/user-context";
 
 const TENANT = "tenant-A";
-const JWT = "jwt-de-l-utilisateur-0123456789";
 function ctx(extra: object = {}) {
   const c: UserContext = { userId: "u-1", email: "a@b.fr", tenantId: TENANT, tenantOwnerId: "u-1", workspaces: [{ id: "w", name: "W", slug: "w", role: "member", visibilityScope: "all" }], isAdmin: false, activeWorkspaceId: "w" };
-  return { ctx: c, workspaceId: "w", client: "claude", jeton: JWT, ...extra };
+  return { ctx: c, workspaceId: "w", client: "claude", ...extra };
 }
 let id = 0;
 const direct = (nom: string, args: Record<string, unknown>, c = ctx()) => OUTILS_ATLAS.find((o) => o.name === nom)!.run(OUTILS_ATLAS.find((o) => o.name === nom)!.input.parse(args), c);
@@ -146,33 +145,58 @@ const COORDONNEE = /@|\b0[1-9](?:[ .]?\d{2}){4}\b/;
 
 // ---------------------------------------------------------------- faux Hub et faux Mail
 
-const hub = { autorisations: 0, demandes: [] as Record<string, unknown>[], tenantRendu: null as string | null };
-const mail = { jetons: new Set<string>(), appels: [] as { action: string; args: Record<string, unknown>; cle: string }[], contacts: new Set<string>(), listes: new Map<string, string>() };
-const json = (status: number, corps: unknown) => new Response(JSON.stringify(corps), { status, headers: { "Content-Type": "application/json" } });
+const hub = {
+  grants: new Set<string>(),
+  demandes: [] as { corps: string; entetes: Record<string, string> }[],
+  tenantRendu: null as string | null,
+  refus: null as null | { status: number; code: string; retryAfter?: string },
+};
+/** Une poignée émise par le Hub au clic « Lancer » : un seul échange. */
+const G = () => {
+  const g = `grant-${randomUUID().replaceAll("-", "")}`;
+  hub.grants.add(g);
+  return g;
+};
+const mail = { appels: [] as { action: string; args: Record<string, unknown>; cle: string; auth: string }[], contacts: new Set<string>(), listes: new Map<string, string>(), jetons: new Set<string>(), sansAppel: false };
+const json = (status: number, corps: unknown, entetes: Record<string, string> = {}) => new Response(JSON.stringify(corps), { status, headers: { "Content-Type": "application/json", ...entetes } });
+const domaine = (e: string) => e.split("@")[1]?.toLowerCase();
 reseau.fetchImpl = (async (url: string | URL, init: RequestInit) => {
   const u = new URL(String(url));
-  const corps = JSON.parse(String(init.body));
+  const brut = String(init.body);
+  const h = init.headers as Record<string, string>;
   if (u.hostname === "app.veridian.site" && u.pathname === "/api/delegation/jeton") {
-    expect((init.headers as Record<string, string>)["X-Veridian-Hub-Signature"]).toMatch(/^[0-9a-f]{64}$/);
-    hub.demandes.push(corps);
-    if (hub.autorisations <= 0) return json(403, { error: "no_fresh_authorization" });
-    hub.autorisations--;
+    hub.demandes.push({ corps: brut, entetes: h });
+    // Le contrat du Hub : en-têtes et signature sur le corps brut.
+    const ts = h["X-Veridian-Timestamp"], nonce = h["X-Veridian-Nonce"];
+    const bon = h["X-Veridian-App"] === "prospection" && /^\d{13}$/.test(ts) && /^[A-Za-z0-9_-]{16,128}$/.test(nonce) && h["X-Veridian-Hub-Signature"] === createHmac("sha256", process.env.HUB_API_SECRET!).update(`${ts}.${nonce}.${brut}`).digest("hex");
+    if (!bon) return json(401, { error: "signature" });
+    const corps = JSON.parse(brut);
+    if (hub.refus) return json(hub.refus.status, { error: hub.refus.code }, hub.refus.retryAfter ? { "Retry-After": hub.refus.retryAfter } : {});
+    if (!hub.grants.delete(corps.subject_grant)) return json(403, { error: "grant_invalid" });
     const jeton = `jeton-mail-${randomUUID()}`;
     mail.jetons.add(jeton);
-    return json(200, { access_token: jeton, url: "https://notifuse.app.veridian.site/api/veridian/actions", tenant_id: hub.tenantRendu ?? corps.tenant_id });
+    return json(200, { access_token: jeton, expires_in: 120, url: "https://notifuse.app.veridian.site/api/veridian/actions", tenant_id: hub.tenantRendu ?? db.hubTenant });
   }
-  // Mail : jeton à usage unique, portée de contacts.ecrire, import idempotent par adresse.
-  const t = /^Bearer (.+)$/.exec((init.headers as Record<string, string>).Authorization)?.[1] ?? "";
-  if (!mail.jetons.delete(t)) return json(401, { error: "jeton" });
+  // Mail : jeton du Hub, portée de contacts.ecrire, import idempotent par adresse ; deux contacts d'un même domaine dans un lot : un seul.
+  const t = /^Bearer (.+)$/.exec(h.Authorization)?.[1] ?? "";
+  if (!mail.jetons.has(t)) return json(401, { error: "jeton" });
+  const corps = JSON.parse(brut);
   const action = u.pathname.split("/").pop()!;
-  mail.appels.push({ action, args: corps, cle: (init.headers as Record<string, string>)["Idempotency-Key"] });
+  mail.appels.push({ action, args: corps, cle: h["Idempotency-Key"], auth: t });
   if (action === "listes.creer") {
     mail.listes.set(corps.id, corps.name);
     return json(200, { action, resultat: { id: corps.id, name: corps.name } });
   }
-  let crees = 0, existants = 0;
-  for (const c of corps.contacts as { email: string }[]) mail.contacts.has(c.email) ? existants++ : (mail.contacts.add(c.email), crees++);
-  return json(200, { action, rejoue: false, resultat: { dry_run: corps.dry_run, received: corps.contacts.length, created: crees, existing: existants, skipped: {} } });
+  let crees = 0, existants = 0, ecartes = 0;
+  const domaines = new Set<string>();
+  for (const c of corps.contacts as { email: string }[]) {
+    if (domaines.has(domaine(c.email)!)) ecartes++;
+    else {
+      domaines.add(domaine(c.email)!);
+      mail.contacts.has(c.email) ? existants++ : (mail.contacts.add(c.email), crees++);
+    }
+  }
+  return json(200, { action, rejoue: false, resultat: { dry_run: corps.dry_run, received: corps.contacts.length, created: crees, existing: existants, skipped: ecartes ? { meme_domaine: ecartes } : {} } });
 }) as typeof fetch;
 
 beforeEach(() => {
@@ -182,7 +206,8 @@ beforeEach(() => {
   db.hubTenant = "11111111-1111-4111-8111-111111111111";
   process.env.ATLAS_ONBOARDING_MAIL = "1";
   compteurs.clear();
-  Object.assign(hub, { autorisations: 0, demandes: [], tenantRendu: null });
+  Object.assign(hub, { demandes: [], tenantRendu: null, refus: null });
+  hub.grants.clear();
   mail.jetons.clear();
   mail.appels.length = 0;
   mail.contacts.clear();
@@ -218,7 +243,7 @@ describe("segment_vers_mail : simuler", () => {
   test("entrées incohérentes ou segment d'un autre espace : erreur lisible", async () => {
     const s = segment(TOUS);
     expect((await appel("segment_vers_mail", { segment_id: s })).erreur).toMatch(/un seul des deux/);
-    expect((await appel("segment_vers_mail", { segment_id: s, simuler: true, confirmer: randomUUID() })).erreur).toMatch(/un seul des deux/);
+    expect((await appel("segment_vers_mail", { segment_id: s, simuler: true, confirmer: randomUUID(), subject_grant: G() })).erreur).toMatch(/un seul des deux/);
     expect((await appel("segment_vers_mail", { segment_id: randomUUID(), simuler: true })).erreur).toMatch(/introuvable/i);
   });
 });
@@ -227,16 +252,17 @@ describe("segment_vers_mail : confirmer", () => {
   test("importe exactement la liste figée (30 au gratuit), dans une liste de Mail créée, avec un jeton par appel ; rejoué = premier résultat", async () => {
     const s = segment(DEP("69"));
     const sim = await appel("segment_vers_mail", { segment_id: s, simuler: true });
-    hub.autorisations = 5;
-    const r = await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id });
+    const r = await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: G() });
     expect(r.erreur).toBeUndefined();
     expect(r.envoyes).toBe(30);
     expect(r.crees).toBe(30);
     expect(r.reste_aujourd_hui).toBe(0);
     expect(r.liste.nom).toBe("Atlas · Mon segment");
     expect(JSON.stringify(r)).not.toMatch(COORDONNEE);
-    // Les jetons demandés au Hub portent le JWT de l'utilisateur et l'espace Hub, rien d'autre.
-    expect(hub.demandes.every((d) => d.subject_token === JWT && d.tenant_id === db.hubTenant && d.audience === "notifuse")).toBe(true);
+    // Un seul échange avec le Hub, au corps strict ; le jeton de Mail sert la création de la liste puis l'import.
+    expect(hub.demandes).toHaveLength(1);
+    expect(Object.keys(JSON.parse(hub.demandes[0].corps)).sort()).toEqual(["audience", "grant_type", "motif", "scope", "subject_grant"]);
+    expect(JSON.parse(hub.demandes[0].corps)).toMatchObject({ grant_type: "urn:ietf:params:oauth:grant-type:token-exchange", audience: "notifuse", scope: "notifuse:contacts.ecrire", motif: "segment_vers_mail" });
     const [creer, importer] = mail.appels;
     expect(creer.action).toBe("listes.creer");
     expect(importer.action).toBe("contacts.importer");
@@ -248,7 +274,7 @@ describe("segment_vers_mail : confirmer", () => {
     expect((importer.args.contacts as { email: string }[]).map((c) => c.email)).toEqual(attendues);
     // Rejoué : le premier résultat, ni Hub ni Mail rappelés.
     const n = mail.appels.length;
-    const bis = await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id });
+    const bis = await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: G() });
     expect(bis).toMatchObject({ envoyes: 30, rejoue: true });
     expect(mail.appels).toHaveLength(n);
   });
@@ -256,8 +282,7 @@ describe("segment_vers_mail : confirmer", () => {
   test("deux appels simultanés : un seul travaille", async () => {
     const s = segment(DEP("69"));
     const sim = await appel("segment_vers_mail", { segment_id: s, simuler: true });
-    hub.autorisations = 10;
-    const [a, b] = await Promise.all([appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id }), appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id })]);
+    const [a, b] = await Promise.all([appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: G() }), appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: G() })]);
     const gagnants = [a, b].filter((x) => !x.erreur);
     expect(gagnants.length + [a, b].filter((x) => /déjà en cours/.test(x.erreur ?? "")).length).toBe(2);
     expect(mail.appels.filter((x) => x.action === "contacts.importer")).toHaveLength(1);
@@ -265,55 +290,126 @@ describe("segment_vers_mail : confirmer", () => {
   });
 
   test("au-delà de 30 par jour : 429 lisible, sans rien appeler ; le lendemain (compteur remis) ça repart", async () => {
-    hub.autorisations = 10;
     const s1 = segment(DEP("69"));
     const s2 = segment(DEP("38"), "Isère");
     const sim1 = await appel("segment_vers_mail", { segment_id: s1, simuler: true });
-    await appel("segment_vers_mail", { segment_id: s1, confirmer: sim1.liste_figee_id });
+    await appel("segment_vers_mail", { segment_id: s1, confirmer: sim1.liste_figee_id, subject_grant: G() });
     const sim2 = await appel("segment_vers_mail", { segment_id: s2, simuler: true });
     expect(sim2.partiront_aujourd_hui).toBe(0);
     const n = hub.demandes.length;
-    const e = await refus(() => direct("segment_vers_mail", { segment_id: s2, confirmer: sim2.liste_figee_id }));
+    const e = await refus(() => direct("segment_vers_mail", { segment_id: s2, confirmer: sim2.liste_figee_id, subject_grant: G() }));
     expect(e).toMatchObject({ status: 429 });
     expect(e!.message).toMatch(/Quota du jour atteint : 30 contacts/);
     expect(hub.demandes).toHaveLength(n);
     compteurs.clear();
-    expect((await appel("segment_vers_mail", { segment_id: s2, confirmer: sim2.liste_figee_id })).envoyes).toBe(30);
+    expect((await appel("segment_vers_mail", { segment_id: s2, confirmer: sim2.liste_figee_id, subject_grant: G() })).envoyes).toBe(30);
   });
 
-  test("le Hub refuse (pas d'autorisation fraîche) : 403 « Lancement non validé par le client », rien d'importé, quota rendu ; relancé après validation, ça passe", async () => {
+  test("poignée absente : refus net autorisation_absente (403), sans appeler le Hub, sans débiter, sans import partiel", async () => {
     const s = segment(DEP("69"));
     const sim = await appel("segment_vers_mail", { segment_id: s, simuler: true });
     const e = await refus(() => direct("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id }));
-    expect(e).toEqual({ message: "Lancement non validé par le client", status: 403 });
+    expect(e).toMatchObject({ status: 403 });
+    expect(e!.message).toMatch(/^autorisation_absente : Lancement non validé par le client/);
+    expect(hub.demandes).toHaveLength(0);
+    expect(mail.appels).toHaveLength(0);
+    expect(compteurs.get(`onboarding-mail:${TENANT}`) ?? 0).toBe(0);
+  });
+
+  test("le Hub répond grant_invalid (périmée, inconnue ou déjà servie) : 403 autorisation_absente, rien d'importé, quota rendu ; une poignée neuve passe", async () => {
+    const s = segment(DEP("69"));
+    const sim = await appel("segment_vers_mail", { segment_id: s, simuler: true });
+    const e = await refus(() => direct("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: "grant-inconnue-du-hub-0123456789" }));
+    expect(e).toMatchObject({ status: 403 });
+    expect(e!.message).toMatch(/^autorisation_absente : Lancement non validé par le client$/);
+    expect(hub.demandes).toHaveLength(1);
     expect(mail.appels).toHaveLength(0);
     expect(mail.contacts.size).toBe(0);
     expect(compteurs.get(`onboarding-mail:${TENANT}`) ?? 0).toBe(0);
-    hub.autorisations = 5;
-    expect((await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id })).envoyes).toBe(30);
+    // Une poignée déjà servie ne sert pas deux fois.
+    const g = G();
+    expect((await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: g })).envoyes).toBe(30);
+    const sim2 = await appel("segment_vers_mail", { segment_id: segment(DEP("38")), simuler: true });
+    compteurs.clear();
+    const autre = db.segs.size && [...db.segs.keys()].pop()!;
+    expect((await refus(() => direct("segment_vers_mail", { segment_id: autre, confirmer: sim2.liste_figee_id, subject_grant: g })))!.message).toMatch(/autorisation_absente/);
   });
 
-  test("jeton du Hub pour un autre espace : refusé, rien d'importé", async () => {
+  test("refus du Hub traduits en messages lisibles, 429 avec Retry-After", async () => {
     const s = segment(DEP("69"));
     const sim = await appel("segment_vers_mail", { segment_id: s, simuler: true });
-    hub.autorisations = 5;
-    hub.tenantRendu = "22222222-2222-4222-8222-222222222222";
-    expect((await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id })).erreur).toMatch(/autre organisation/);
+    const attendus: [number, string, RegExp][] = [
+      [403, "pair_not_allowed", /n'est pas encore ouverte/], [403, "integration_off", /indisponible dans votre organisation/], [403, "app_not_open", /pas encore accès à Mail/],
+      [403, "not_member", /plus membre/], [403, "tenant_suspended", /suspendue/], [429, "rate_limited", /Trop d'envois/],
+    ];
+    for (const [status, code, msg] of attendus) {
+      hub.refus = { status, code, retryAfter: "17" };
+      const e = await refus(() => direct("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: G() }));
+      expect(e, code).toMatchObject({ status: status === 429 ? 429 : 403 });
+      expect(e!.message, code).toMatch(msg);
+    }
     expect(mail.appels).toHaveLength(0);
+    expect(compteurs.get(`onboarding-mail:${TENANT}`) ?? 0).toBe(0);
+  });
+
+  test("le corps et les en-têtes de l'échange respectent le contrat du Hub (signature sur le corps brut, 13 chiffres, nonce)", async () => {
+    const s = segment(DEP("69"));
+    const sim = await appel("segment_vers_mail", { segment_id: s, simuler: true });
+    const g = G();
+    await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: g });
+    const { corps, entetes } = hub.demandes[0];
+    expect(corps).toBe(JSON.stringify({ grant_type: "urn:ietf:params:oauth:grant-type:token-exchange", subject_grant: g, audience: "notifuse", scope: "notifuse:contacts.ecrire", motif: "segment_vers_mail" }));
+    expect(entetes["X-Veridian-App"]).toBe("prospection");
+    expect(entetes["X-Veridian-Timestamp"]).toMatch(/^\d{13}$/);
+    expect(entetes["X-Veridian-Nonce"]).toMatch(/^[A-Za-z0-9_-]{16,128}$/);
+    // (la signature est vérifiée par le faux Hub : un en-tête faux donne 401 et l'import échoue)
+  });
+
+  test("la poignée n'est ni journalisée, ni gardée en base, ni citée dans une erreur", async () => {
+    const traces: string[] = [];
+    const espions = (["log", "info", "warn", "error", "debug"] as const).map((m) => vi.spyOn(console, m).mockImplementation((...a: unknown[]) => void traces.push(a.map(String).join(" "))));
+    const s = segment(DEP("69"));
+    const sim = await appel("segment_vers_mail", { segment_id: s, simuler: true });
+    const grants: string[] = [];
+    const bonne = G();
+    grants.push(bonne);
+    hub.refus = { status: 429, code: "rate_limited" };
+    const mauvaise = "grant-refusee-par-le-hub-0123456789";
+    grants.push(mauvaise);
+    const messages = [
+      (await refus(() => direct("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: mauvaise })))!.message,
+    ];
+    hub.refus = null;
+    const r = await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: bonne });
+    expect(r.erreur).toBeUndefined();
+    hub.refus = { status: 403, code: "grant_invalid" };
+    messages.push((await refus(() => direct("segment_vers_mail", { segment_id: segment(DEP("38")), confirmer: sim.liste_figee_id, subject_grant: "grant-x-0123456789012345678901" })))!.message);
+    espions.forEach((e) => e.mockRestore());
+    const tout = JSON.stringify({ traces, messages, r, envois: db.t.atlasEnvoi, exports: db.t.atlasExport, extractions: db.t.atlasExtraction });
+    for (const g of [...grants, "grant-x-0123456789012345678901"]) expect(tout).not.toContain(g);
+  });
+
+  test("jeton du Hub pour un autre espace : 403, aucun appel à Mail, quota rendu", async () => {
+    const s = segment(DEP("69"));
+    const sim = await appel("segment_vers_mail", { segment_id: s, simuler: true });
+    hub.tenantRendu = "22222222-2222-4222-8222-222222222222";
+    const e = await refus(() => direct("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: G() }));
+    expect(e).toMatchObject({ status: 403 });
+    expect(e!.message).toMatch(/autre organisation/);
+    expect(mail.appels).toHaveLength(0);
+    expect(compteurs.get(`onboarding-mail:${TENANT}`) ?? 0).toBe(0);
   });
 
   test("liste figée d'un autre segment ou inconnue : refusée", async () => {
-    hub.autorisations = 5;
     const s = segment(DEP("69"));
     const autre = segment(DEP("38"));
     const sim = await appel("segment_vers_mail", { segment_id: s, simuler: true });
-    expect((await appel("segment_vers_mail", { segment_id: autre, confirmer: sim.liste_figee_id })).erreur).toMatch(/introuvable ou expirée/);
-    expect((await appel("segment_vers_mail", { segment_id: s, confirmer: randomUUID() })).erreur).toMatch(/introuvable ou expirée/);
+    expect((await appel("segment_vers_mail", { segment_id: autre, confirmer: sim.liste_figee_id, subject_grant: G() })).erreur).toMatch(/introuvable ou expirée/);
+    expect((await appel("segment_vers_mail", { segment_id: s, confirmer: randomUUID(), subject_grant: G() })).erreur).toMatch(/introuvable ou expirée/);
     expect(mail.appels).toHaveLength(0);
   });
 
   test("seuls les envoyables, dédoublonnés : deux sociétés sur la même adresse n'en font qu'un contact", async () => {
-    hub.autorisations = 5;
     const s = segment(DEP("69"));
     const sim = await appel("segment_vers_mail", { segment_id: s, simuler: true });
     const vraie = sourceMarche().extraire.bind(sourceMarche());
@@ -321,7 +417,7 @@ describe("segment_vers_mail : confirmer", () => {
       const l = await vraie(sirens);
       return [l[0], { ...l[1], email: l[0].email.toUpperCase() }, ...l.slice(2)];
     });
-    const r = await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id });
+    const r = await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: G() });
     spy.mockRestore();
     expect(r.envoyes).toBe(29);
     const emails = (mail.appels.find((x) => x.action === "contacts.importer")!.args.contacts as { email: string }[]).map((c) => c.email.toLowerCase());
@@ -331,14 +427,37 @@ describe("segment_vers_mail : confirmer", () => {
     expect(dedoublonner([{ email: "A@b.fr" }, { email: "a@B.fr " }, { email: "" }])).toEqual([{ email: "A@b.fr" }]);
   });
 
+  test("le plafond n'est débité que de ce que Mail a réellement créé (deux contacts du même domaine dans un lot : un seul)", async () => {
+    const s = segment(DEP("69"));
+    const sim = await appel("segment_vers_mail", { segment_id: s, simuler: true });
+    const vraie = sourceMarche().extraire.bind(sourceMarche());
+    const spy = vi.spyOn(sourceMarche(), "extraire").mockImplementation(async (sirens) => {
+      const l = await vraie(sirens);
+      return [l[0], { ...l[1], email: `autre@${domaine(l[0].email)}` }, { ...l[2], email: `autre2@${domaine(l[0].email)}` }, ...l.slice(3)];
+    });
+    const r = await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: G() });
+    spy.mockRestore();
+    expect(r.envoyes).toBe(30);
+    expect(r.crees).toBe(28);
+    expect(r.ecartes).toEqual({ meme_domaine: 2 });
+    expect(compteurs.get(`onboarding-mail:${TENANT}`)).toBe(28);
+    expect(r.reste_aujourd_hui).toBe(2);
+    expect(db.t.atlasExport.filter((x) => x.format === "onboarding-mail").map((x) => x.lignes)).toEqual([28]);
+    // Rejeu : le premier résultat, ni Hub ni Mail rappelés, rien de plus débité.
+    const n = mail.appels.length, h = hub.demandes.length;
+    expect(await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: G() })).toMatchObject({ crees: 28, rejoue: true });
+    expect(mail.appels).toHaveLength(n);
+    expect(hub.demandes).toHaveLength(h);
+    expect(compteurs.get(`onboarding-mail:${TENANT}`)).toBe(28);
+  });
+
   test("plan payant : les plafonds de l'extraction (5 000), pas 30", async () => {
     db.plan = "enterprise";
-    hub.autorisations = 20;
     const s = segment(TOUS);
     const sim = await appel("segment_vers_mail", { segment_id: s, simuler: true });
     expect(sim.plafond_par_jour).toBe(5000);
     expect(sim.partiront_aujourd_hui).toBe(Math.min(sim.nombre, 5000));
-    const r = await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id });
+    const r = await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: G() });
     expect(r.erreur).toBeUndefined();
     expect(r.envoyes).toBeGreaterThan(30);
     expect(compteurs.has(`onboarding-mail:${TENANT}`)).toBe(false);
@@ -349,7 +468,7 @@ describe("drapeau, droits, jeton", () => {
   test("ATLAS_ONBOARDING_MAIL vide : « pas encore disponible », 404 propre, ni Hub ni Mail", async () => {
     process.env.ATLAS_ONBOARDING_MAIL = "";
     const s = segment(DEP("69"));
-    for (const args of [{ segment_id: s, simuler: true }, { segment_id: s, confirmer: randomUUID() }]) {
+    for (const args of [{ segment_id: s, simuler: true }, { segment_id: s, confirmer: randomUUID(), subject_grant: G() }]) {
       expect(await refus(() => direct("segment_vers_mail", args))).toEqual({ message: "segment_vers_mail n'est pas encore disponible.", status: 404 });
       expect((await appel("segment_vers_mail", args)).erreur).toMatch(/pas encore disponible/);
     }
@@ -364,22 +483,18 @@ describe("drapeau, droits, jeton", () => {
     expect((await appel("segment_vers_mail", { segment_id: segment(TOUS), simuler: true }, lecteur)).erreur).toBeTruthy();
   });
 
-  test("sans JWT de l'utilisateur (écran, clé API) : refusé, rien d'appelé", async () => {
-    const s = segment(DEP("69"));
-    const sim = await appel("segment_vers_mail", { segment_id: s, simuler: true });
-    const e = await refus(() => direct("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id }, ctx({ jeton: undefined })));
-    expect(e).toMatchObject({ status: 401 });
-    expect(hub.demandes).toHaveLength(0);
+  test("subject_grant avec simuler : refusé par le schéma", async () => {
+    expect((await appel("segment_vers_mail", { segment_id: segment(TOUS), simuler: true, subject_grant: "grant-0123456789012345678901" })).erreur).toMatch(/ne va qu'avec confirmer/);
   });
 
-  test("jetonMailPourMcp : Hub injoignable ou en panne, jamais « lancement non validé » à tort ; 429 dit d'attendre", async () => {
+  test("jetonMailPourMcp : Hub injoignable ou en panne, jamais « poignée invalide » à tort ; une adresse hors Veridian ne reçoit rien", async () => {
     const o = (f: typeof fetch) => ({ fetchImpl: f });
-    await expect(jetonMailPourMcp(JWT, db.hubTenant!, o((async () => { throw new Error("réseau"); }) as typeof fetch))).rejects.toMatchObject({ code: "hub_injoignable", statut: 503 });
-    await expect(jetonMailPourMcp(JWT, db.hubTenant!, o((async () => json(500, {})) as typeof fetch))).rejects.toMatchObject({ code: "hub_refus" });
-    await expect(jetonMailPourMcp(JWT, db.hubTenant!, o((async () => json(429, {})) as typeof fetch))).rejects.toMatchObject({ code: "plafond", statut: 429 });
-    await expect(jetonMailPourMcp(JWT, db.hubTenant!, o((async () => json(403, { error: "x" })) as typeof fetch))).rejects.toMatchObject({ code: "lancement_non_valide", statut: 403 });
-    // Une adresse de Mail hors de Veridian ne reçoit jamais le jeton.
-    await expect(jetonMailPourMcp(JWT, db.hubTenant!, o((async () => json(200, { access_token: "x".repeat(30), url: "https://evil.example/x", tenant_id: db.hubTenant })) as typeof fetch))).rejects.toMatchObject({ code: "hub_refus" });
+    const G0 = "grant-0123456789012345678901";
+    await expect(jetonMailPourMcp(G0, db.hubTenant!, o((async () => { throw new Error("réseau"); }) as typeof fetch))).rejects.toMatchObject({ code: "hub_injoignable", statut: 503 });
+    await expect(jetonMailPourMcp(G0, db.hubTenant!, o((async () => json(500, {})) as typeof fetch))).rejects.toMatchObject({ code: "hub_refus" });
+    await expect(jetonMailPourMcp(G0, db.hubTenant!, o((async () => json(429, {}, { "Retry-After": "17" })) as typeof fetch))).rejects.toMatchObject({ code: "plafond", statut: 429, attendre: 17 });
+    await expect(jetonMailPourMcp(G0, db.hubTenant!, o((async () => json(403, { error: "grant_invalid" })) as typeof fetch))).rejects.toMatchObject({ code: "autorisation_absente", statut: 403 });
+    await expect(jetonMailPourMcp(G0, db.hubTenant!, o((async () => json(200, { access_token: "x".repeat(30), url: "https://evil.example/x", tenant_id: db.hubTenant })) as typeof fetch))).rejects.toMatchObject({ code: "hub_refus" });
   });
 });
 
@@ -401,9 +516,8 @@ describe("la règle « réservé au payant » ne bouge nulle part ailleurs", () 
     await expect(segmentVersMail(a, { geste: randomUUID(), segmentId: s, listeId: "x", simulation: true })).rejects.toMatchObject({ code: "plan", statut: 402 });
     await expect(segmentVersCrm(a, { geste: randomUUID(), segmentId: s })).rejects.toMatchObject({ code: "plan", statut: 402 });
     // Et pourtant, dans les 30 du jour, le chemin de l'onboarding passe.
-    hub.autorisations = 5;
     const sim = await appel("segment_vers_mail", { segment_id: s, simuler: true });
-    expect((await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id })).envoyes).toBe(30);
+    expect((await appel("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: G() })).envoyes).toBe(30);
     // Rien n'a ouvert les autres portes : le compteur gratuit ne vaut que pour cet outil.
     expect((await appel("extraire_segment", { segment_id: s })).erreur).toMatch(/réservée aux plans payants/);
   });

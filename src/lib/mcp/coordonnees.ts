@@ -14,8 +14,8 @@ import { CHAMPS_COORDONNEES, ORIENTATION } from "@/atlas/restreint";
 import { ErreurOutil } from "./erreur";
 import type { ContexteOutil, Outil } from "./outils";
 
-/** Le seul outil qui en rend : il porte son plan, son quota et sa trace. */
-const EXEMPTES = new Set(["extraire_segment"]);
+/** Les seuls outils qui en rendent : extraire_segment (plan, quota, trace) et profil_societe (l'entreprise de l'utilisateur, domaine de son adresse prouvée concordant, 2 SIREN par jour). */
+const EXEMPTES = new Set(["extraire_segment", "profil_societe"]);
 const CLES = /^(e?-?mails?|telephones?|tel|phones?|mobiles?)$/i;
 /** Ce que l'utilisateur a écrit lui-même (filtres, notes) : jamais lu dans une fiche, donc rendu tel quel. */
 const ECRIT_PAR_UTILISATEUR = new Set(["filtre", "filtre_effectif", "conditions", "scoring", "criteres", "note"]);

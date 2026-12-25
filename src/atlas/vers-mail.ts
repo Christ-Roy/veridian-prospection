@@ -9,8 +9,8 @@
  * 5 000 de l'extraction, inchangés. La règle « export réservé au payant » ne bouge nulle part ailleurs : ni l'export, ni
  * extraire_segment, ni les boutons CRM et Mail de l'écran ne s'ouvrent au gratuit ; seul ce chemin passe, dans les 30 du jour.
  *
- * Pas de session ici : le jeton Mail vient du Hub contre le JWT de l'appel (`jetonMailPourMcp`), seulement si le client a validé le
- * lancement. Drapeau `ATLAS_ONBOARDING_MAIL` : vide, « pas encore disponible » (404). Un geste = l'identifiant de la liste figée :
+ * Pas de session ici : le Hub émet au clic « Lancer » une poignée courte (`subject_grant`) que l'appel apporte ; un seul échange
+ * (`jetonMailPourMcp`) en tire un jeton Mail de 120 s. La poignée n'est ni gardée ni journalisée. Drapeau `ATLAS_ONBOARDING_MAIL` : vide, « pas encore disponible » (404). Un geste = l'identifiant de la liste figée :
  * rejoué, le premier résultat ; deux appels simultanés, un seul travaille (atlas_envois).
  */
 import { createHash } from "node:crypto";
@@ -42,11 +42,12 @@ export const reseau: { fetchImpl?: typeof fetch } = {};
 
 export const onboardingMailOuvert = (env: NodeJS.ProcessEnv = process.env) => !!env.ATLAS_ONBOARDING_MAIL?.trim();
 const cleGratuit = (tenantId: string) => `onboarding-mail:${tenantId}`;
+const MESSAGE_AUTORISATION = "autorisation_absente : Lancement non validé par le client (subject_grant absent).";
 const MESSAGE_JOUR = (plafond: number) => `Quota du jour atteint : ${plafond} contacts envoyés vers Mail aujourd'hui pour cet espace. Reprenez après minuit (heure de Paris).`;
 
 /** Les refus des couches basses deviennent des erreurs d'outil lisibles, avec leur statut. */
 function lisible(e: unknown): never {
-  if (e instanceof RefusLiaison) throw new ErreurOutilStatut(e.message, e.statut);
+  if (e instanceof RefusLiaison) throw new ErreurOutilStatut(e.code === "autorisation_absente" ? `autorisation_absente : ${e.message}` : e.message, e.statut, e.code);
   if (e instanceof RefusExtraction) throw new ErreurOutilStatut(e.message, /quota/i.test(e.message) ? 429 : 400);
   if (e instanceof seg.Introuvable || e instanceof seg.Refus) throw new ErreurOutil(e.message);
   throw e;
@@ -104,11 +105,8 @@ export async function simuler(c: ContexteOutil, segmentId: string) {
 const idListe = (tenantId: string, figee: string) => `atlas${createHash("sha256").update(`${tenantId}:${figee}`).digest("hex").slice(0, 20)}`;
 const nombre = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : 0);
 
-/** Un appel à Mail, avec un jeton neuf du Hub (un jeton par appel). */
-async function mail(c: ContexteOutil, hubTenantId: string, action: string, corps: Record<string, unknown>, cle: string) {
-  const jeton = await jetonMailPourMcp(c.jeton!, hubTenantId, { fetchImpl: reseau.fetchImpl });
-  return appelerMail(jeton, action, corps, cle, { fetchImpl: reseau.fetchImpl });
-}
+/** Un appel à Mail avec le jeton de la confirmation (obtenu une fois, jamais gardé au-delà de l'appel de l'outil). */
+const mail = (jeton: { jeton: string; url: string }, action: string, corps: Record<string, unknown>, cle: string) => appelerMail(jeton, action, corps, cle, { fetchImpl: reseau.fetchImpl });
 
 /** Un contact par adresse, sans trace de casse : la liste figée peut compter deux sociétés sur la même boîte. */
 export function dedoublonner<T extends { email: string }>(lignes: readonly T[]): T[] {
@@ -121,10 +119,10 @@ export function dedoublonner<T extends { email: string }>(lignes: readonly T[]):
   });
 }
 
-export async function confirmer(c: ContexteOutil, segmentId: string, figee: string) {
+export async function confirmer(c: ContexteOutil, segmentId: string, figee: string, grant: string | undefined) {
   try {
     const { hubTenantId, payant } = await preparer(c);
-    if (!c.jeton) throw new ErreurOutilStatut("Cet outil s'appelle par la porte MCP de Veridian, avec le jeton de l'utilisateur.", 401);
+    if (!grant) throw new ErreurOutilStatut(MESSAGE_AUTORISATION, 403, "autorisation_absente");
     const e = await prisma.atlasExtraction.findFirst({ where: { id: figee, tenantId: c.ctx.tenantId, segmentId } });
     if (!e || e.expireLe < new Date()) throw new ErreurOutil("Liste figée introuvable ou expirée : refaites d'abord la simulation (simuler = true).");
     const s = await seg.lireSegment(c.ctx.tenantId, segmentId);
@@ -142,7 +140,10 @@ export async function confirmer(c: ContexteOutil, segmentId: string, figee: stri
         if (reserve > 0 && !(await consommer(cleGratuit(tenantId), jour, reserve, GRATUIT_PAR_JOUR)).accepte) throw new ErreurOutilStatut(MESSAGE_JOUR(GRATUIT_PAR_JOUR), 429);
       }
       try {
-        // 2. Les contacts : la liste figée, relue maintenant (une fiche qui n'est plus envoyable n'y est plus).
+        // 2. L'échange unique : la poignée du client contre un jeton Mail. Refusé ou autre espace : rien n'est lu ni importé.
+        const jeton = await jetonMailPourMcp(grant, hubTenantId, { fetchImpl: reseau.fetchImpl });
+
+        // 3. Les contacts : la liste figée, relue maintenant (une fiche qui n'est plus envoyable n'y est plus).
         let lues: LigneExtraite[] = [];
         let reste_a_envoyer = 0;
         if (payant) {
@@ -159,11 +160,11 @@ export async function confirmer(c: ContexteOutil, segmentId: string, figee: stri
         const contacts = dedoublonner(lues);
         if (!contacts.length) return { liste: null, recus: 0, crees: 0, existants: 0, ecartes: {}, envoyes: 0, nombre_liste_figee: e.sirens.length, reste_aujourd_hui: (await resteDuJour(tenantId, payant)).reste };
 
-        // 3. La liste de Mail (idempotente : même identifiant pour la même liste figée), puis l'import par pages de 1 000.
+        // 4. La liste de Mail (idempotente : même identifiant pour la même liste figée), puis l'import par pages de 1 000.
         const listeId = idListe(tenantId, e.id);
         const nom = `Atlas · ${s.nom}`.slice(0, 120);
         await uneFois({ ...geste, etape: "onboarding:liste", reference: listeId }, async () => {
-          await mail(c, hubTenantId, "listes.creer", { id: listeId, name: nom }, `${e.id}:liste`);
+          await mail(jeton, "listes.creer", { id: listeId, name: nom }, `${e.id}:liste`);
           return { id: listeId, nom };
         });
         const total = { recus: 0, crees: 0, existants: 0, ecartes: {} as Record<string, number> };
@@ -171,7 +172,7 @@ export async function confirmer(c: ContexteOutil, segmentId: string, figee: stri
           const page = contacts.slice(i, i + PAGE_MAIL);
           // Ni `allow_triggers` ni `existing` : Mail les fixe, un envoi depuis Atlas ne démarre aucune séquence.
           const r = await uneFois({ ...geste, etape: `onboarding:${i}`, reference: listeId }, async () => {
-            const x = await mail(c, hubTenantId, "contacts.importer", { contacts: page.map((l) => contactMail(l, s.nom)), list_ids: [listeId], dry_run: false }, `${e.id}:${i}`);
+            const x = await mail(jeton, "contacts.importer", { contacts: page.map((l) => contactMail(l, s.nom)), list_ids: [listeId], dry_run: false }, `${e.id}:${i}`);
             if (x.dry_run !== false) throw new RefusLiaison("reponse_invalide", "Réponse inattendue de Mail : vérifiez la liste avant de recommencer.", 502);
             const ecartes = Object.fromEntries(Object.entries((x.skipped ?? {}) as Record<string, unknown>).map(([k, v]) => [k.slice(0, 60), nombre(v)]).filter(([, v]) => v));
             return { recus: nombre(x.received), crees: nombre(x.created), existants: nombre(x.existing) + nombre(x.updated), ecartes };
@@ -182,10 +183,10 @@ export async function confirmer(c: ContexteOutil, segmentId: string, figee: stri
           for (const [k, v] of Object.entries(r.ecartes as Record<string, number>)) total.ecartes[k] = (total.ecartes[k] ?? 0) + v;
         }
 
-        // 4. Le compte juste : ce qui n'est pas parti (fiches retirées, doublons) est rendu au plafond du jour.
+        // 5. Le compte juste : le plafond n'est débité que de ce que Mail a RÉELLEMENT créé (il écarte deux contacts d'un même domaine dans un lot, les existants, les désinscrits).
         if (!payant) {
-          if (reserve > contacts.length) await rendre(cleGratuit(tenantId), jour, reserve - contacts.length);
-          await prisma.atlasExport.create({ data: { tenantId, userId: c.ctx.userId, client: null, canal: "liaison", format: "onboarding-mail", segmentId, segmentVersion: s.version, lignes: contacts.length } });
+          if (reserve > total.crees) await rendre(cleGratuit(tenantId), jour, reserve - total.crees);
+          if (total.crees) await prisma.atlasExport.create({ data: { tenantId, userId: c.ctx.userId, client: null, canal: "liaison", format: "onboarding-mail", segmentId, segmentVersion: s.version, lignes: total.crees } });
         }
         return { liste: { id: listeId, nom }, ...total, envoyes: contacts.length, nombre_liste_figee: e.sirens.length, ...(reste_a_envoyer ? { reste_a_envoyer } : {}), reste_aujourd_hui: (await resteDuJour(tenantId, payant)).reste };
       } catch (err) {
