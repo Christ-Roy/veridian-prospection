@@ -74,6 +74,15 @@ const TRANCHES: [string, number, number][] = [
   ["00", 0, 0], ["01", 1, 2], ["02", 3, 5], ["03", 6, 9], ["11", 10, 19], ["12", 20, 49], ["21", 50, 99], ["22", 100, 199], ["31", 200, 249],
   ["32", 250, 499], ["41", 500, 999], ["42", 1000, 1999], ["51", 2000, 4999], ["52", 5000, 9999], ["53", 10000, Infinity],
 ];
+/** Libellé lisible d'une tranche SIRENE (« 10 à 19 salariés »), pour les sorties destinées à une IA. */
+export function libelleTranche(code: string): string {
+  const t = TRANCHES.find(([c]) => c === code);
+  if (!t) return "effectif non renseigné";
+  const [, lo, hi] = t;
+  return hi === Infinity ? `${lo} salariés et plus` : lo === hi ? (lo === 0 ? "0 salarié" : `${lo} salarié${lo > 1 ? "s" : ""}`) : `${lo} à ${hi} salariés`;
+}
+export const nomDepartement = (code: string): string => DEPARTEMENTS[code] ?? code;
+
 /** Tranches comprises entre a et b salariés ; à défaut de tranche entière, celles qui chevauchent. */
 export function tranchesEntre(a: number, b: number): string[] {
   const dedans = TRANCHES.filter(([, lo, hi]) => lo >= a && hi <= b).map(([c]) => c);

@@ -288,9 +288,10 @@ describe("appel d'un programme : aucune coordonnée hors extraire_segment", () =
       definir_scoring: { segment_id, scoring: { criteres: [{ champ: "site", op: "renseigne", valeur: true, poids: 1 }] } },
       classer_segment: { segment_id, par_page: 50 }, historique_segment: { segment_id }, restaurer_version_segment: { segment_id, version: 1 },
       creer_dossier: { nom: "d" }, retirer_epingle: { siren }, preparer_export: { segment_id }, vue_depuis_phrase: { phrase: "conseil dans le 69 joignables par email" },
+      segments_proposer: { description: "conseil dans le 69" },
     };
     // Ne lisent aucune fiche, ou réservés à l'accès avancé ou à l'administration, ou seul outil qui rend des coordonnées.
-    const hors = new Set(["importer_ventes", "retirer_ventes", "proposer_priorite", "creer_rapport", "tournee_maps", "importer_clients", "retirer_clients", "penetration_marche", "clients_resume", "extraire_segment", "schema_odh", "requete_sql", "lister_cles_api", "creer_cle_api", "revoquer_cle_api", "accorder_acces_avance", "lister_acces_avances", "connexions_ia", "mes_droits", "verifier_entreprises", "renommer_dossier", "supprimer_dossier", "supprimer_segment"]);
+    const hors = new Set(["importer_ventes", "retirer_ventes", "proposer_priorite", "creer_rapport", "tournee_maps", "importer_clients", "retirer_clients", "penetration_marche", "clients_resume", "extraire_segment", "schema_odh", "requete_sql", "lister_cles_api", "creer_cle_api", "revoquer_cle_api", "accorder_acces_avance", "lister_acces_avances", "connexions_ia", "mes_droits", "verifier_entreprises", "renommer_dossier", "supprimer_dossier", "supprimer_segment", "segment_vers_mail"]);
     // Un outil ajouté demain doit choisir son camp ici.
     expect(OUTILS_ATLAS.map((o) => o.name).filter((n) => !ap[n] && !hors.has(n))).toEqual([]);
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("hors ligne"); }));
@@ -393,3 +394,88 @@ test("un marché défini par un nom se compte partout pareil : IA, écran, carte
     ["analyser_marche", { filtre: F, axe: "departement" }, (r: { lignes: unknown[]; conditions_ignorees: unknown[] }) => [r.lignes.length, r.conditions_ignorees]],
   ] as [string, object, (r: never) => unknown][]) expect([outil, lire((await appel(A, outil, args as Record<string, unknown>)) as never)]).toEqual([outil, [0, []]]);
 });
+
+describe("segments_proposer (onboarding IA du freemium)", () => {
+  const SANS_COORDONNEE = /@|\b0[1-9](?:[ .]?\d{2}){4}\b|courriel|telephone/i;
+  const lignes = () => (sourceMarche() as unknown as { lignes: Record<string, unknown>[] }).lignes;
+
+  test("trois entrées : description, cibles, site", async () => {
+    const d = await appel(A, "segments_proposer", { description: "restauration dans le 69" });
+    expect(d.erreur).toBeUndefined();
+    expect(d.segments.length).toBeGreaterThanOrEqual(1);
+    expect(d.segments[0].entreprises).toBeGreaterThan(0);
+    for (const g of d.segments) {
+      expect(g).toEqual(expect.objectContaining({ libelle: expect.any(String), filtre: { conditions: expect.any(Array) }, naf: expect.any(Array), departements: expect.any(Array), effectif: expect.any(Array) }));
+      expect(g.entreprises).not.toBeNull();
+      expect(g.contactables).toBeLessThanOrEqual(g.entreprises);
+      expect(g.envoyables).toBeLessThanOrEqual(g.contactables);
+    }
+    const c = await appel(A, "segments_proposer", { cibles: ["conseil dans le 69", "restauration dans le 38"] });
+    expect(c.segments).toHaveLength(2);
+    expect(c.segments[1].departements[0]).toEqual({ code: "38", nom: "Isère" });
+    expect(c.entreprise_du_client).toBeUndefined();
+
+    const l = lignes().find((x) => x.site)!;
+    const s = await appel(A, "segments_proposer", { site: `https://www.${l.site}/accueil` });
+    expect(s.entreprise_du_client).toMatchObject({ siren: l.siren, nom: l.nom, naf: { code: l.naf }, departement: { code: l.departement } });
+    expect(s.segments).toEqual([]);
+    expect(s.suite).toMatch(/cibles/);
+  });
+
+  test("un seul des trois champs, jamais deux ni aucun", async () => {
+    expect((await appel(A, "segments_proposer", { description: "conseil", site: "exemple.fr" })).erreur).toMatch(/un seul des trois champs/);
+    expect((await appel(A, "segments_proposer", {})).erreur).toMatch(/un seul des trois champs/);
+  });
+
+  test("aucune coordonnée en sortie, même si la source en rend", async () => {
+    const l = lignes().find((x) => x.site)!;
+    const chercher = vi.spyOn(sourceMarche(), "chercher").mockResolvedValue([
+      { siren: String(l.siren), nom: "Boulangerie Martin", enseigne: null, commune: "Lyon", code_postal: "69001", departement: "69", naf: "1071C", activite: "Écrire à jean@martin.fr", effectif: "02", date_creation: "2015-01-01", active: true, prospectable: true, site: "martin.fr",
+        email: "jean@martin.fr", telephone: "04 72 00 00 00", dirigeant: "Jean Martin", email_envoyable: true } as never,
+    ]);
+    const r = await appel(A, "segments_proposer", { site: "martin.fr" });
+    chercher.mockRestore();
+    expect(r.entreprise_du_client.nom).toBe("Boulangerie Martin");
+    expect(r.entreprise_du_client.effectif).toBe("3 à 5 salariés");
+    expect(JSON.stringify(r)).not.toMatch(SANS_COORDONNEE);
+    expect(JSON.stringify(r)).not.toMatch(/Jean Martin/);
+    const d = await appel(A, "segments_proposer", { description: "conseil dans le 69" });
+    expect(JSON.stringify(d)).not.toMatch(SANS_COORDONNEE);
+  });
+
+  test("plafond de 3 segments", async () => {
+    const cinq = await appel(A, "segments_proposer", { cibles: ["conseil dans le 69", "conseil dans le 38", "conseil dans le 75", "conseil dans le 13", "conseil dans le 33"] });
+    expect(cinq.segments).toHaveLength(3);
+    expect(cinq.non_compris.join(" ")).toMatch(/au-delà de 3/);
+    const d = await appel(A, "segments_proposer", { description: "conseil en Auvergne-Rhône-Alpes" });
+    expect(d.segments.length).toBeLessThanOrEqual(3);
+    expect(d.segments.length).toBeGreaterThan(1);
+  });
+
+  test("site inconnu : réponse lisible, sans erreur", async () => {
+    for (const site of ["introuvable-chez-odh.example", "pas un domaine"]) {
+      const r = await appel(A, "segments_proposer", { site });
+      expect(r.erreur).toBeUndefined();
+      expect(r.entreprise_du_client).toBeNull();
+      expect(r.segments).toEqual([]);
+      expect(r.notes.length).toBeGreaterThan(0);
+    }
+  });
+
+  test("le filtre rendu est accepté tel quel par creer_segment, et l'outil n'écrit rien", async () => {
+    const avant = db.tables.atlasSegment?.length ?? 0;
+    const r = await appel(A, "segments_proposer", { description: "conseil dans le 69" });
+    expect(db.tables.atlasSegment?.length ?? 0).toBe(avant);
+    for (const g of r.segments) {
+      const c = await appel(A, "creer_segment", { nom: g.libelle, filtre: g.filtre });
+      expect(c.erreur, g.libelle).toBeUndefined();
+      expect(c.id).toBeTruthy();
+    }
+  });
+
+  test("lecture seule : permis à un membre gelé", async () => {
+    const gele = { ...A, ctx: { ...A.ctx, lectureSeule: "member_frozen" as const } };
+    expect((await appel(gele, "segments_proposer", { description: "conseil dans le 69" })).segments.length).toBeGreaterThan(0);
+  });
+});
+

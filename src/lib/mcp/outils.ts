@@ -17,7 +17,15 @@ import { ErreurOutil } from "./erreur";
  * `droits` : accès avancé et administration Atlas (src/atlas/acces.ts) ; absents, les outils réservés restent cachés.
  */
 /** `porteeLecture` : jeton d'app limité à `apps:lecture:prospection` (contrat CLI §5) : seuls les outils en lecture seule. */
-export type ContexteOutil = { ctx: UserContext; workspaceId: string | null; client?: string | null; droits?: Droits; porteeLecture?: boolean };
+export type ContexteOutil = {
+  ctx: UserContext;
+  workspaceId: string | null;
+  client?: string | null;
+  droits?: Droits;
+  porteeLecture?: boolean;
+  /** Jeton du Hub de l'appel (porte MCP) : rendu au Hub pour obtenir un jeton d'action (segment_vers_mail). Jamais écrit, jamais journalisé. */
+  jeton?: string;
+};
 
 type Annotations = { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint?: boolean; openWorldHint: boolean };
 

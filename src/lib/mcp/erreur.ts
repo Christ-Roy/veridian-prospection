@@ -23,3 +23,10 @@ export class TropDeRecherches extends ErreurOutil {
     super(MESSAGE_TROP_DE_RECHERCHES);
   }
 }
+
+/** Refus d'un outil avec son statut propre (404 « pas encore disponible », 429 quota, 403…), rendu tel quel par /api/atlas. */
+export class ErreurOutilStatut extends ErreurOutil {
+  constructor(message: string, override readonly status: number) {
+    super(message);
+  }
+}

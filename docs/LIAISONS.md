@@ -42,3 +42,25 @@ Même enveloppe et mêmes codes que Mail (fiche 87 de Notifuse). `src/lib/action
   `espace_suspendu` ; 409 `espace_non_relie`, `en_cours` ; 400 `cle_requise`, `demande_invalide` ; 422 `cle_reutilisee` ; 404 `action_inconnue`,
   `entreprise_inconnue` ; 429 `quota`, `trop_de_demandes` (60 par minute) ; 503 `echec`.
 - **Épreuve** : `e2e/integration/actions.test.ts`.
+
+## Onboarding IA du freemium : `segments_proposer` et `segment_vers_mail` (25/12)
+
+Contrat : `veridian-hub/docs/ONBOARDING-IA.md`. Le Hub appelle ces deux outils par la porte MCP avec le JWT de l'utilisateur.
+
+- **`segments_proposer`** (`src/atlas/proposer-segments.ts`) : lecture, tous plans. Un seul de `description`, `site`, `cibles` (1 à 5 phrases).
+  Aucun LLM : chaque phrase passe par `proposerVue` (`phrase.ts`), le cube chiffre (`entreprises` = marché entier, `contactables`, `envoyables`).
+  Jusqu'à 3 segments (`libelle`, `filtre` accepté tel quel par `creer_segment`, `naf`, `departements`, `effectif`). `description` seule : variantes
+  simples (département le plus gros du métier, 1 à 9 salariés), sinon une note dit « un seul segment ». `site` : identité publique de l'entreprise
+  du client (`entreprises.chercher` par domaine : nom, NAF, département, effectif), `segments: []` et `suite` demande à l'IA des `cibles`. N'écrit rien.
+- **`segment_vers_mail`** (`src/atlas/vers-mail.ts`) : écriture (Mail), tous plans, rôle non lecteur. `ATLAS_ONBOARDING_MAIL` vide : 404 « pas encore
+  disponible » (éteint en prod tant que le Hub n'est pas prêt ; non vide = allumé).
+  1. `{segment_id, simuler: true}` fige la liste ENVOYABLE (`email_envoyable = 1 AND deliverable = 1`, la liste de l'extraction, `atlas_extractions`) et rend
+     `{liste_figee_id, nombre, partiront_aujourd_hui, echantillon}` (5 lignes : nom, commune, NAF, aucune coordonnée). N'appelle ni le Hub ni Mail.
+  2. `{segment_id, confirmer: <liste_figee_id>}` importe cette liste, dédoublonnée par adresse, dans une liste de Mail `Atlas · <segment>` créée au besoin
+     (`listes.creer`, `contacts.importer`, ni `allow_triggers` ni `existing`). Un geste = `liste_figee_id` (`atlas_envois`) : rejoué, premier résultat ;
+     deux appels simultanés, un seul travaille.
+  - **Plafond** : gratuit 30 contacts par jour et par espace (`compteurs`, clé `onboarding-mail:<espace>`, minuit de Paris, rendu en cas d'échec ou de
+     doublon), 429 lisible au-delà. Payant : les 5 000 de l'extraction. Les autres portes du gratuit ne bougent pas (`__tests__/atlas/vers-mail.test.ts`).
+  - **Jeton Mail** : `jetonMailPourMcp(jwt, tenant)` (`lib/liaisons/hub.ts`), `POST <Hub>/api/delegation/jeton` avec le JWT de l'utilisateur ; sans
+    autorisation fraîche posée au clic « Lancer », 403 « Lancement non validé par le client », rien d'importé. Forme de la requête NON figée par le Hub :
+    elle ne vit que dans cette fonction. Un jeton par appel à Mail (création de la liste, une page d'import).

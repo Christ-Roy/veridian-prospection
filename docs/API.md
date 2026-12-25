@@ -186,6 +186,8 @@ les droits de l'espace et la portée du jeton (lecture seule sans `apps:ecriture
 | `retirer_ventes` | tous | oui | Retire des ventes par référence, ou toutes avec tous = true (demandez d'abord à l'utilisateur). Les clients restent. |
 | `revoquer_cle_api` | accès avancé | oui | Révoque une clé de l'espace : elle cesse de marcher tout de suite. |
 | `schema_odh` | accès avancé | non | Colonnes des tables lisibles par requete_sql, et comment les lire (fiches contactables, base complète, cube du marché, pile logicielle). |
+| `segment_vers_mail` | tous | oui | Onboarding : importe les contacts envoyables d'un segment dans une liste de Mail, en deux temps : simuler = true, puis confirmer = liste_figee_id. Gratuit : 30 par jour.\n |
+| `segments_proposer` | tous | non | Propose jusqu'à 3 segments chiffrés (filtre prêt pour creer_segment) d'après UN champ : description, site ou cibles. N'écrit rien, sans coordonnées.\n |
 | `supprimer_dossier` | tous | oui | Supprime un dossier ; ses marchés et sous-dossiers ne sont jamais supprimés avec lui, ils remontent d'un niveau. |
 | `supprimer_segment` | tous | oui | Supprime un marché ou une cible de l'espace (récupérable en base). Un marché qui a des cibles n'est supprimé avec elles que si avec_cibles = true : demandez d'abord à l'utilisateur. |
 | `tournee_maps` | tous | non | Ordonne des entreprises en tournée et rend les liens Google Maps à ouvrir (10 arrêts par lien, sans clé ni coût). Par défaut celles du dossier de travail,  |

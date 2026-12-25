@@ -130,3 +130,42 @@ export async function demanderJeton(
   }
   return { jeton: r.access_token, url };
 }
+
+/**
+ * Onboarding IA du freemium (Robert, 25/12) : il n'y a pas de session, donc pas de poignée. Atlas rend au Hub le JWT de l'utilisateur
+ * (celui de l'appel MCP) et le Hub délivre un jeton Mail borné à l'espace, SEULEMENT si le client a validé le lancement (autorisation
+ * fraîche posée au clic « Lancer », 15 minutes, usage unique). La forme exacte de la requête n'est pas encore livrée par le Hub : elle
+ * vit ici, et nulle part ailleurs.
+ */
+export async function jetonMailPourMcp(jwt: string, hubTenantId: string, o: Opts = {}): Promise<JetonAction> {
+  const env = o.env ?? process.env;
+  const { res, r } = await appelerHub(
+    "/api/delegation/jeton",
+    {
+      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+      subject_token: jwt,
+      subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
+      audience: "notifuse",
+      scope: PORTEES.notifuse,
+      tenant_id: hubTenantId,
+      motif: "onboarding.segment_vers_mail",
+    },
+    o,
+    DELAI_MS,
+  );
+  if (!res.ok) {
+    const code = typeof r?.error === "string" ? r.error.slice(0, 40) : `http_${res.status}`;
+    console.warn(`[liaisons] hub refus onboarding code=${code} http=${res.status}`);
+    if (res.status === 429) throw refusDuHub("rate_limited", "notifuse", Number(res.headers.get("retry-after")) || undefined);
+    if (res.status >= 500) throw refusDuHub("serveur", "notifuse");
+    // Pas d'autorisation fraîche (ou jeton refusé) : rien ne part.
+    throw new RefusLiaison("lancement_non_valide", "Lancement non validé par le client", 403);
+  }
+  const url = adresseSure(r?.url ?? env.LIAISON_URL_NOTIFUSE, env);
+  if (typeof r?.access_token !== "string" || r.access_token.length < 20 || !url) {
+    console.error(`[liaisons] réponse du Hub inutilisable onboarding url=${!!url}`);
+    throw refusDuHub("reponse_invalide", "notifuse");
+  }
+  if (!memeEspace(r.tenant_id, hubTenantId)) throw new RefusLiaison("autre_espace", "Votre connexion Veridian vise une autre organisation.", 403);
+  return { jeton: r.access_token, url };
+}

@@ -27,6 +27,8 @@ import { proposerPriorite } from "./suggestion";
 import { importerVentes, retirerVentes, totaux, VENTES_PAR_APPEL, type VenteEntree } from "./ventes";
 import { LimiteDepassee, MESSAGE_TROP_LARGE, sourceMarche } from "./source";
 import { proposerVue } from "./phrase";
+import { CIBLES_MAX, proposerSegments } from "./proposer-segments";
+import * as versMail from "./vers-mail";
 import { affichageMonIA, etatMonIA } from "@/lib/hub/ia-etat";
 import { liensIA } from "@/lib/hub/liens-ia-client";
 
@@ -216,6 +218,44 @@ const OUTILS_BRUTS: Outil[] = [
           : "creer_segment avec `filtre` ; corrigez d'abord une condition fausse.",
       });
     }),
+  },
+  {
+    name: "segments_proposer",
+    title: "Proposer des segments",
+    description:
+      "Propose jusqu'à 3 segments chiffrés (filtre prêt pour creer_segment) d'après UN champ : description, site ou cibles. N'écrit rien, sans coordonnées.\n" +
+      "description : texte libre. site : domaine ou URL, rend l'identité publique de l'entreprise du client (nom, NAF, département, effectif). cibles : 1 à 5 phrases (« boulangeries de 1 à 9 salariés dans le Rhône »). " +
+      "Chaque segment : libelle, filtre, naf, departements, effectif, entreprises (marché entier), contactables, envoyables.",
+    input: z
+      .object({
+        description: z.string().trim().min(3, "une description de 3 lettres au moins").max(600).optional(),
+        site: z.string().trim().min(3).max(300).optional().describe("Domaine ou URL : exemple.fr, https://www.exemple.fr"),
+        cibles: z.array(z.string().trim().min(3).max(300)).min(1).max(CIBLES_MAX).optional().describe("1 à 5 phrases : « boulangeries de 1 à 9 salariés dans le Rhône »"),
+      })
+      .refine((a) => [a.description, a.site, a.cibles].filter((x) => x !== undefined).length === 1, { error: "un seul des trois champs : description, site ou cibles" }),
+    annotations: LECTURE,
+    run: lisible(async (a) => avecSource(await proposerSegments(sourceMarche(), a as { description?: string; site?: string; cibles?: string[] }))),
+  },
+  {
+    name: "segment_vers_mail",
+    title: "Envoyer un segment vers Mail",
+    description:
+      "Onboarding : importe les contacts envoyables d'un segment dans une liste de Mail, en deux temps : simuler = true, puis confirmer = liste_figee_id. Gratuit : 30 par jour.\n" +
+      "simuler = true : fige la liste, rend liste_figee_id, nombre, partiront_aujourd_hui et un échantillon sans coordonnées ; n'envoie rien. " +
+      "confirmer = liste_figee_id : importe exactement cette liste, seulement après validation du lancement par le client (sinon 403).",
+    input: z
+      .object({
+        segment_id: SEGMENT,
+        simuler: z.literal(true).optional().describe("true : fige la liste et la chiffre, n'envoie rien"),
+        confirmer: UUID.optional().describe("liste_figee_id rendu par la simulation"),
+      })
+      .refine((a) => (a.simuler === true) !== (a.confirmer !== undefined), { error: "un seul des deux : simuler = true, ou confirmer = <liste_figee_id>" }),
+    annotations: ECRITURE,
+    visible: peutEcrire,
+    run: async (a, c) => {
+      const e = a as { segment_id: string; simuler?: true; confirmer?: string };
+      return avecSource(e.simuler ? await versMail.simuler(c, e.segment_id) : await versMail.confirmer(c, e.segment_id, e.confirmer!));
+    },
   },
   {
     name: "connexions_ia",

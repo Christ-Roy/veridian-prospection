@@ -74,7 +74,7 @@ async function consommeAujourdhui(tx: Tx, tenantId: string): Promise<number> {
 const messageQuota = `Quota du jour atteint : ${QUOTA_EXTRACTION_JOUR} lignes extraites, exportées ou envoyées pour cet espace. Reprenez après minuit (heure de Paris) avec le même curseur.`;
 
 /** L'extraction du jour de cette définition de segment, sinon une nouvelle, figée maintenant. */
-async function extractionCourante(a: Appelant, segmentId: string) {
+export async function extractionCourante(a: Appelant, segmentId: string) {
   const s = await seg.lireSegment(a.tenantId, segmentId);
   const [filtre, scoring] = await Promise.all([seg.filtreEffectif(a.tenantId, s.id), seg.scoringCourant(a.tenantId, s.id)]);
   const empreinte = createHash("sha256").update(JSON.stringify({ filtre, scoring })).digest("hex");
@@ -204,4 +204,9 @@ export async function extraireSegment(a: Appelant, p: { segmentId: string; curse
     extraction: { segment_version: e.segmentVersion, version_odh: e.versionOdh, commencee_le: e.creeLe.toISOString(), expire_le: e.expireLe.toISOString() },
     ...(e.totalSegment > e.sirens.length ? { tronque: { total_segment: e.totalSegment } } : {}),
   };
+}
+
+/** Ce qu'il reste à extraire, exporter ou envoyer aujourd'hui (Paris) sur les 5 000 de l'espace. */
+export async function resteAujourdhui(tenantId: string): Promise<number> {
+  return prisma.$transaction(async (tx) => Math.max(0, QUOTA_EXTRACTION_JOUR - (await consommeAujourdhui(tx, tenantId))));
 }
