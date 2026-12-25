@@ -29,6 +29,7 @@ import { LimiteDepassee, MESSAGE_TROP_LARGE, sourceMarche } from "./source";
 import { proposerVue } from "./phrase";
 import { CIBLES_MAX, proposerSegments } from "./proposer-segments";
 import * as versMail from "./vers-mail";
+import { apercuEspace } from "./apercu";
 import { profilSociete, societeChercher } from "./societes";
 import { affichageMonIA, etatMonIA } from "@/lib/hub/ia-etat";
 import { liensIA } from "@/lib/hub/liens-ia-client";
@@ -260,6 +261,16 @@ const OUTILS_BRUTS: Outil[] = [
       const e = a as { segment_id: string; simuler?: true; confirmer?: string; subject_grant?: string };
       return avecSource(e.simuler ? await versMail.simuler(c, e.segment_id) : await versMail.confirmer(c, e.segment_id, e.confirmer!, e.subject_grant));
     },
+  },
+  {
+    name: "apercu_espace",
+    title: "Aperçu de l'espace",
+    description:
+      "Aperçu court pour le tableau de bord du Hub : nombre de segments, entreprises contactables, et les 5 segments les plus récents avec leur compte. " +
+      "Sans argument, lecture seule, sans aucune coordonnée. Mis en cache 60 s.",
+    input: z.object({}),
+    annotations: LECTURE,
+    run: lisible(async (_a, c) => apercuEspace(c.ctx.tenantId)),
   },
   {
     name: "societe_chercher",

@@ -1,0 +1,93 @@
+/**
+ * apercu_espace (modale du tableau de bord du Hub, 25/12) : contrat commun aux apps. Lecture seule, sans argument, 4 indicateurs
+ * et 5 éléments au plus, valeurs entières, aucune coordonnée, rien hors de l'espace, cache de 60 s, `vide` quand rien.
+ */
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+const db = vi.hoisted(() => ({ segments: [] as { id: string; tenantId: string; nom: string; updatedAt: Date; deletedAt: Date | null }[], comptes: 0 }));
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    atlasSegment: {
+      count: async ({ where }: { where: { tenantId: string } }) => db.segments.filter((s) => s.tenantId === where.tenantId && !s.deletedAt).length,
+      findMany: async ({ where, take }: { where: { tenantId: string }; take: number }) =>
+        db.segments
+          .filter((s) => s.tenantId === where.tenantId && !s.deletedAt)
+          .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+          .slice(0, take)
+          .map((s) => ({ id: s.id, nom: s.nom })),
+    },
+  },
+}));
+vi.mock("@/atlas/segments", () => ({ filtreEffectif: async (_t: string, id: string) => ({ conditions: [{ champ: "departement", op: "dans", valeur: [id] }] }) }));
+vi.mock("@/atlas/source", () => ({
+  sourceMarche: () => ({
+    compter: async (f: { conditions: { valeur: string[] }[] }) => {
+      db.comptes++;
+      if (f.conditions[0].valeur[0] === "casse") throw new Error("source indisponible");
+      return 1000 + Number(f.conditions[0].valeur[0].replace(/\D/g, "") || 0);
+    },
+  }),
+}));
+
+import { APERCU_TTL_MS, apercuEspace, viderApercu } from "@/atlas/apercu";
+import { OUTILS_ATLAS } from "@/atlas/outils-mcp";
+
+const T = "aaaaaaaa-0000-4000-8000-000000000001";
+const AUTRE = "bbbbbbbb-0000-4000-8000-000000000002";
+const ajoute = (tenantId: string, id: string, nom: string, minutes: number, deletedAt: Date | null = null) =>
+  db.segments.push({ id, tenantId, nom, updatedAt: new Date(Date.UTC(2026, 11, 25, 12, minutes)), deletedAt });
+
+beforeEach(() => {
+  db.segments.length = 0;
+  db.comptes = 0;
+  viderApercu();
+});
+
+describe("apercu_espace", () => {
+  test("outil de lecture, sans argument", () => {
+    const o = OUTILS_ATLAS.find((x) => x.name === "apercu_espace");
+    expect(o?.annotations?.readOnlyHint).toBe(true);
+    expect(o?.input.safeParse({}).success).toBe(true);
+  });
+
+  test("espace vide : un indicateur à 0 et la phrase `vide`, aucune requête ODH", async () => {
+    const r = await apercuEspace(T);
+    expect(r).toEqual({ indicateurs: [{ libelle: "Segments", valeur: 0 }], elements: [], vide: "Aucun segment pour l'instant : créez votre première cible." });
+    expect(db.comptes).toBe(0);
+  });
+
+  test("5 segments récents au plus, du plus récent au plus ancien ; les autres espaces et les supprimés n'entrent pas", async () => {
+    for (let i = 1; i <= 7; i++) ajoute(T, `s${i}`, `Segment ${i}`, i);
+    ajoute(T, "s99", "Supprimé", 59, new Date());
+    ajoute(AUTRE, "x1", "Autre espace", 58);
+    const r = await apercuEspace(T);
+    expect(r.elements.map((e) => e.titre)).toEqual(["Segment 7", "Segment 6", "Segment 5", "Segment 4", "Segment 3"]);
+    expect(r.elements[0].detail).toBe("1 007 entreprises contactables");
+    expect(r.indicateurs).toHaveLength(2);
+    expect(r.indicateurs[0]).toEqual({ libelle: "Segments", valeur: 7 });
+    expect(r.indicateurs[1].valeur).toBe(1007 + 1006 + 1005 + 1004 + 1003);
+    expect(r.indicateurs[1].libelle).toMatch(/doublons compris/);
+    for (const i of r.indicateurs) expect(Number.isInteger(i.valeur)).toBe(true);
+    expect(r.indicateurs.length).toBeLessThanOrEqual(4);
+    expect(JSON.stringify(r)).not.toMatch(/Autre espace|Supprimé|@/);
+  });
+
+  test("cache de 60 s par espace : la seconde ouverture ne touche pas ODH ; après 60 s, si", async () => {
+    ajoute(T, "s1", "Plombiers", 1);
+    const t0 = Date.now();
+    await apercuEspace(T, t0);
+    const n = db.comptes;
+    await apercuEspace(T, t0 + 1000);
+    expect(db.comptes).toBe(n);
+    await apercuEspace(T, t0 + APERCU_TTL_MS + 1);
+    expect(db.comptes).toBe(n + 1);
+  });
+
+  test("un segment illisible ne casse pas l'aperçu : il sort sans compte", async () => {
+    ajoute(T, "casse", "Filtre cassé", 2);
+    ajoute(T, "s1", "Bon", 1);
+    const r = await apercuEspace(T);
+    expect(r.elements.find((e) => e.titre === "Filtre cassé")?.detail).toBe("compte indisponible pour l'instant");
+    expect(r.indicateurs[1].valeur).toBe(1001);
+  });
+});

@@ -147,6 +147,7 @@ les droits de l'espace et la portée du jeton (lecture seule sans `apps:ecriture
 |---|---|---|---|
 | `accorder_acces_avance` | admin Atlas | oui | Donne (actif = true) ou retire (false) l'accès avancé (SQL sur ODH, clés API) à l'espace dont l'adresse est propriétaire.  |
 | `analyser_marche` | tous | non | Compter combien d'entreprises : la taille du marché ENTIER (pas que les contactables), au total et par axe : naf, departement, forme, effectif,  |
+| `apercu_espace` | tous | non | Aperçu court pour le tableau de bord du Hub : nombre de segments, entreprises contactables, et les 5 segments les plus récents avec leur compte.  |
 | `chercher_activites` | tous | non | Trouver un métier : ses codes NAF, décrit en quelques mots (« chasse », « toilettage chien ») : par le libellé et par le nom réel des entreprises, avec la  |
 | `classer_segment` | tous | non | Entreprises du segment triées par son scoring (ou par un champ), page par page, avec les colonnes du segment. |
 | `clients_resume` | tous | non | Nombre de clients importés, ventes (nombre, montant, période) et taux de pénétration de chacun des marchés de l'espace (12 au plus). |
