@@ -1,21 +1,19 @@
 # GÉNÉRÉ par nomad-veridian/standards/dependabot/generer.py : ne pas éditer à la main.
 # Source : depots.tsv (arbre GitHub) + ignores.tsv (exceptions, avec raison). Fusion auto des patch et
-# mineures : .github/workflows/fusion-dependances.yml (fusion-dependabot). Majeures : une PR groupée.
+# mineures : .github/workflows/fusion-dependances.yml (fusion-dependabot). Majeures npm et docker : à la main.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
-    schedule: { interval: weekly, day: wednesday, time: "01:26", timezone: Europe/Paris }
-    open-pull-requests-limit: 5
+    schedule: { interval: weekly, day: wednesday, time: "02:44", timezone: Europe/Paris }
+    open-pull-requests-limit: 6
     groups:
       securite:
         applies-to: security-updates
         patterns: ['*']
         update-types: [minor, patch]
-      mineures-et-correctifs:
-        update-types: [minor, patch]
-      majeures:
-        update-types: [major]
+      correctifs:
+        update-types: [patch]
     cooldown:
       default-days: 7
       semver-major-days: 14
@@ -25,27 +23,31 @@ updates:
       # versions impaires de Node, sans LTS : jamais en production (PR #43 fermée, exclusion perdue à la génération commune du 15/12)
       - dependency-name: "node"
         versions: ["23.x", "25.x", "27.x", "29.x"]
+      # majeures : à la main, jamais de PR automatique (25/12/2026) ; correctifs, mineures et sécurité suivis
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directories: [/]
-    schedule: { interval: weekly, day: wednesday, time: "01:26", timezone: Europe/Paris }
+    schedule: { interval: weekly, day: wednesday, time: "02:44", timezone: Europe/Paris }
+    open-pull-requests-limit: 5
     groups:
       images:
         update-types: [minor, patch]
-      images-majeures:
-        update-types: [major]
     cooldown:
       default-days: 7
     ignore:
       # versions impaires de Node, sans LTS : jamais en production (PR #43 fermée, exclusion perdue à la génération commune du 15/12)
       - dependency-name: "node"
         versions: ["23.x", "25.x", "27.x", "29.x"]
+      # majeures : à la main, jamais de PR automatique (25/12/2026) ; correctifs, mineures et sécurité suivis
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
-    schedule: { interval: weekly, day: wednesday, time: "01:26", timezone: Europe/Paris }
+    schedule: { interval: weekly, day: wednesday, time: "02:44", timezone: Europe/Paris }
+    open-pull-requests-limit: 5
     groups:
       actions:
         update-types: [minor, patch]
-      actions-majeures:
-        update-types: [major]
     cooldown:
       default-days: 7
