@@ -9,7 +9,7 @@ import { entreeDepuisFiltre } from "./cube";
 import { FiltreInvalide, FiltreSchema, type Filtre } from "./filtres";
 import { libelleValeur } from "./libelles";
 import { compilerMaitre } from "./maitre";
-import { sourceMarche } from "./source";
+import { avecCompte, sourceMarche } from "./source";
 
 /** Plafond par espace : au-delà, la liste ne tient plus dans une requête ClickHouse. */
 export const CLIENTS_MAX = 20_000;
@@ -55,9 +55,9 @@ export async function avecClients<T>(tenantId: string, f: () => Promise<T>): Pro
   } catch (e) {
     // Liste illisible : l'appel continue, seul le filtre « Est déjà client » se refuse, jamais un filtre ignoré en silence.
     console.error("[atlas] clients illisibles :", e instanceof Error ? e.message : e);
-    return f();
+    return avecCompte(tenantId, f);
   }
-  return poserClients(sirens, f);
+  return avecCompte(tenantId, () => poserClients(sirens, f));
 }
 
 export async function importerClients(tenantId: string, auteur: string, entrees: readonly string[]) {

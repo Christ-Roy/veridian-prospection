@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 /**
  * Source des données marché d'Atlas. En prod : ClickHouse ODH en lecture seule (compte prospection_ro,
  * vue odh.company_prospection_current). Sans CLICKHOUSE_PASSWORD (dev, tests, avant la création du
@@ -176,26 +177,76 @@ export function valeurParam(p: SqlParam): string {
   return String(p.valeur);
 }
 
+/** Compte (espace) au nom duquel part une requête ODH : posé une fois par appel d'outil (avecClients), lu par la file. */
+const compte = new AsyncLocalStorage<string>();
+export const avecCompte = <T>(cle: string, f: () => Promise<T>): Promise<T> => compte.run(cle, f);
+export const compteCourant = (): string => compte.getStore() ?? "";
+
 /**
- * File d'attente des requêtes ClickHouse : le profil prospection_ro accepte 4 requêtes simultanées pour
- * TOUTE l'app ; un écran en lance plus d'un coup (compte, aperçu, répartition, points). On en garde au
- * plus `max` en vol par conteneur, les autres attendent leur tour.
+ * File d'attente des requêtes ClickHouse, ÉQUITABLE par compte. Le profil prospection_ro accepte 12 requêtes simultanées
+ * pour TOUTE l'app (au-delà : code 202, mesuré le 25/12) ; un écran en lance plusieurs d'un coup. On en garde au plus `max`
+ * en vol par conteneur, et au plus `parCompte` pour un même espace : un compte qui enchaîne les recherches (écran,
+ * IA, script) ne prend jamais toutes les places. Les places libérées vont aux comptes en attente à tour de rôle,
+ * pas dans l'ordre d'arrivée : celui qui a mis 50 requêtes en file ne passe pas devant celui qui en a mis une.
+ * Sans compte posé (tâches internes, tests), la clé est "" et suit la même règle.
  */
 export class FileAttente {
   private enVol = 0;
-  private readonly attente: (() => void)[] = [];
-  constructor(readonly max: number) {}
+  private readonly parCle = new Map<string, number>();
+  private readonly attente = new Map<string, (() => void)[]>();
+  private tour: string[] = [];
+  constructor(readonly max: number, readonly parCompte = Math.max(1, max - 1)) {}
   get actives() {
     return this.enVol;
   }
-  async executer<T>(f: () => Promise<T>): Promise<T> {
-    if (this.enVol >= this.max) await new Promise<void>((r) => this.attente.push(r));
+  /** Sans compte posé (tâches internes, tests), seule la limite du conteneur s'applique. */
+  private libre(cle: string) {
+    return this.enVol < this.max && (cle === "" || (this.parCle.get(cle) ?? 0) < this.parCompte);
+  }
+  private prendre(cle: string) {
     this.enVol++;
+    this.parCle.set(cle, (this.parCle.get(cle) ?? 0) + 1);
+  }
+  /**
+   * Donne chaque place libérée au compte en attente qui a le MOINS de requêtes en vol (à égalité, le premier du tour) :
+   * celui qui n'a rien en cours passe devant celui qui en a déjà, quel que soit l'ordre d'arrivée.
+   */
+  private servir() {
+    while (this.enVol < this.max) {
+      let elu = -1;
+      for (let i = 0; i < this.tour.length; i++) {
+        const cle = this.tour[i];
+        if (!this.attente.get(cle)?.length || !this.libre(cle)) continue;
+        if (elu < 0 || (this.parCle.get(cle) ?? 0) < (this.parCle.get(this.tour[elu]) ?? 0)) elu = i;
+      }
+      if (elu < 0) return;
+      const cle = this.tour[elu];
+      const file = this.attente.get(cle)!;
+      this.prendre(cle);
+      file.shift()!();
+      // Le compte servi repasse en fin de tour.
+      this.tour.splice(elu, 1);
+      if (file.length) this.tour.push(cle);
+      else this.attente.delete(cle);
+    }
+  }
+  async executer<T>(f: () => Promise<T>, cle: string = compteCourant()): Promise<T> {
+    if (this.libre(cle) && !this.attente.get(cle)?.length) this.prendre(cle);
+    else
+      await new Promise<void>((r) => {
+        const file = this.attente.get(cle) ?? [];
+        if (!file.length) this.tour.push(cle);
+        file.push(r);
+        this.attente.set(cle, file);
+      });
     try {
       return await f();
     } finally {
       this.enVol--;
-      this.attente.shift()?.();
+      const n = (this.parCle.get(cle) ?? 1) - 1;
+      if (n > 0) this.parCle.set(cle, n);
+      else this.parCle.delete(cle);
+      this.servir();
     }
   }
 }

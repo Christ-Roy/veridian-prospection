@@ -70,7 +70,8 @@ Contrat : `veridian-hub/docs/CONTRAT-HUB.md`.
   Espace déduit de l'utilisateur, un `viewer` ne voit pas les outils d'écriture, fiche limitée à 60/min.
   Un outil = une entrée dans `OUTILS_ATLAS`, relue seule par le Hub.
 - ClickHouse (`src/atlas/source.ts`) : compte `prospection_ro`, 12 requêtes simultanées pour toute l'app, aucun
-  réglage par requête (profil readonly). File de 3 par conteneur et rejeu du code 202 : ne pas les retirer.
+  réglage par requête (profil readonly). File de 3 par conteneur, ÉQUITABLE par compte (2 en vol au plus par espace, la place libérée va au compte le moins servi :
+  `file-equitable.test.ts`), et rejeu du code 202 : ne pas les retirer. Mesuré le 25/12 depuis rise : p95 120 à 500 ms jusqu'à 12 simultanées.
   Limite dépassée : `LimiteDepassee`, 400 lisible ; injoignable : `SourceIndisponible`, 503 (`limites-source.test.ts`).
   Champs : liste blanche `src/atlas/champs.ts`, filtres en paramètres typés (`filtres.ts`).
   Envoyable : `email_envoyable = 1 AND deliverable = 1` (base maître : `prospectable`).
