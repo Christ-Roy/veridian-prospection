@@ -93,3 +93,56 @@ describe("file ODH sans compte", () => {
     await Promise.all(enCours);
   });
 });
+
+describe("file ODH : plafond d'attente et abandon (25/12)", () => {
+  test("au-delà de attenteMax requêtes en attente, l'espace reçoit TropDeRecherches (429)", async () => {
+    const { TropDeRecherches } = await import("@/lib/mcp/erreur");
+    const file = new FileAttente(1, 1, 3, 60_000);
+    const porte = bloquee();
+    const enCours = [avecCompte("x", () => file.executer(() => porte.p))];
+    for (let i = 0; i < 3; i++) enCours.push(avecCompte("x", () => file.executer(async () => undefined)));
+    await tic();
+    const refus = avecCompte("x", () => file.executer(async () => undefined));
+    await expect(refus).rejects.toBeInstanceOf(TropDeRecherches);
+    await expect(refus).rejects.toMatchObject({ status: 429 });
+    // Un autre espace n'est pas concerné.
+    const autre = avecCompte("y", () => file.executer(async () => "ok"));
+    porte.relacher();
+    await Promise.all(enCours);
+    await expect(autre).resolves.toBe("ok");
+  });
+
+  test("une requête qui attend plus de delaiMs sort de la file et ne prend jamais de place", async () => {
+    const { TropDeRecherches } = await import("@/lib/mcp/erreur");
+    const file = new FileAttente(1, 1, 50, 30);
+    const porte = bloquee();
+    const premiere = avecCompte("x", () => file.executer(() => porte.p));
+    let lancee = false;
+    const abandonnee = avecCompte("y", () => file.executer(async () => (lancee = true)));
+    await expect(abandonnee).rejects.toBeInstanceOf(TropDeRecherches);
+    porte.relacher();
+    await premiere;
+    await tic();
+    expect(lancee).toBe(false);
+    expect(file.actives).toBe(0);
+    await expect(avecCompte("y", () => file.executer(async () => 2))).resolves.toBe(2);
+  });
+});
+
+describe("identifiant de requête ODH", () => {
+  test("query_id porte l'id d'espace, unique à chaque envoi et à chaque nouvel essai", async () => {
+    const { SourceClickHouse } = await import("@/atlas/source");
+    const ids: string[] = [];
+    let n = 0;
+    const fetchImpl = (async (u: URL) => {
+      ids.push(new URL(u).searchParams.get("query_id") ?? "");
+      if (n++ === 0) return new Response("Code: 202. Too many simultaneous queries", { status: 500 });
+      return new Response(JSON.stringify({ data: [{ n: "1" }] }));
+    }) as unknown as typeof fetch;
+    const s = new SourceClickHouse({ url: "http://ch.test/", user: "u", password: "p" }, fetchImpl, new FileAttente(3), 1);
+    await avecCompte("cmabc123", () => s.compter({}));
+    expect(ids).toHaveLength(2);
+    for (const id of ids) expect(id).toMatch(/^prospection-cmabc123-[0-9a-f-]{36}$/);
+    expect(new Set(ids).size).toBe(2);
+  });
+});

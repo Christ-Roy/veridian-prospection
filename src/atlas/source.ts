@@ -1,14 +1,14 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 /**
  * Source des données marché d'Atlas. En prod : ClickHouse ODH en lecture seule (compte prospection_ro,
  * vue odh.company_prospection_current). Sans CLICKHOUSE_PASSWORD (dev, tests, avant la création du
  * compte) : source simulée déterministe, signalée par `simulee: true` dans chaque réponse.
  */
-import { SourceIndisponible } from "@/lib/mcp/erreur";
+import { SourceIndisponible, TropDeRecherches } from "@/lib/mcp/erreur";
 import { CHAMP, CHAMPS, type Champ } from "./champs";
 import { classerActivites, motifMot, motsCles, type CodeActivite } from "./activites";
 import type { Arret } from "./parcours";
 import { clientsCourants } from "./clients-portee";
+import { compteCourant } from "./compte-portee";
 import { COLONNES_MAITRE, TABLE_MAITRE, compilerMaitre, conditionNom } from "./maitre";
 import { compilerCube, libelleCube, mesures, TABLE_CUBE, type ResultatCube } from "./cube";
 import { libelleValeur } from "./libelles";
@@ -177,10 +177,7 @@ export function valeurParam(p: SqlParam): string {
   return String(p.valeur);
 }
 
-/** Compte (espace) au nom duquel part une requête ODH : posé une fois par appel d'outil (avecClients), lu par la file. */
-const compte = new AsyncLocalStorage<string>();
-export const avecCompte = <T>(cle: string, f: () => Promise<T>): Promise<T> => compte.run(cle, f);
-export const compteCourant = (): string => compte.getStore() ?? "";
+export { avecCompte, compteCourant } from "./compte-portee";
 
 /**
  * File d'attente des requêtes ClickHouse, ÉQUITABLE par compte. Le profil prospection_ro accepte 12 requêtes simultanées
@@ -188,14 +185,17 @@ export const compteCourant = (): string => compte.getStore() ?? "";
  * en vol par conteneur, et au plus `parCompte` pour un même espace : un compte qui enchaîne les recherches (écran,
  * IA, script) ne prend jamais toutes les places. Les places libérées vont aux comptes en attente à tour de rôle,
  * pas dans l'ordre d'arrivée : celui qui a mis 50 requêtes en file ne passe pas devant celui qui en a mis une.
- * Sans compte posé (tâches internes, tests), la clé est "" et suit la même règle.
+ * Un espace n'a pas plus de `attenteMax` requêtes en attente (au-delà : TropDeRecherches, 429), et une requête qui
+ * attend plus de `delaiMs` sort de la file (visiteur parti, script emballé) au lieu d'occuper une place plus tard.
+ * Sans compte posé (tâches internes, tests), seule la limite du conteneur s'applique, sans part ni plafond d'attente :
+ * chaque porte utilisateur pose donc le compte (avecClients, `portes-posent-le-compte.test.ts`).
  */
 export class FileAttente {
   private enVol = 0;
   private readonly parCle = new Map<string, number>();
   private readonly attente = new Map<string, (() => void)[]>();
   private tour: string[] = [];
-  constructor(readonly max: number, readonly parCompte = Math.max(1, max - 1)) {}
+  constructor(readonly max: number, readonly parCompte = Math.max(1, max - 1), readonly attenteMax = 50, readonly delaiMs = 20_000) {}
   get actives() {
     return this.enVol;
   }
@@ -232,13 +232,33 @@ export class FileAttente {
   }
   async executer<T>(f: () => Promise<T>, cle: string = compteCourant()): Promise<T> {
     if (this.libre(cle) && !this.attente.get(cle)?.length) this.prendre(cle);
-    else
-      await new Promise<void>((r) => {
-        const file = this.attente.get(cle) ?? [];
+    else {
+      const file = this.attente.get(cle) ?? [];
+      if (cle !== "" && file.length >= this.attenteMax) throw new TropDeRecherches();
+      await new Promise<void>((r, rejeter) => {
+        let servie = false;
+        const reveil = () => {
+          servie = true;
+          clearTimeout(minuteur);
+          r();
+        };
+        // Attente trop longue : la requête quitte la file, sa place ira à une autre.
+        const minuteur = setTimeout(() => {
+          if (servie) return;
+          const f2 = this.attente.get(cle);
+          const i = f2?.indexOf(reveil) ?? -1;
+          if (f2 && i >= 0) f2.splice(i, 1);
+          if (f2 && !f2.length) {
+            this.attente.delete(cle);
+            this.tour = this.tour.filter((c) => c !== cle);
+          }
+          rejeter(new TropDeRecherches());
+        }, this.delaiMs);
         if (!file.length) this.tour.push(cle);
-        file.push(r);
+        file.push(reveil);
         this.attente.set(cle, file);
       });
+    }
     try {
       return await f();
     } finally {
@@ -288,6 +308,9 @@ export class SourceClickHouse implements SourceMarche {
     // Aucun réglage dans l'URL : le profil prospection_ro impose lecture seule, 10 s, 15 M lignes lues
     // et 200 000 lignes de résultat, et refuse toute modification de réglage par requête.
     for (const [nom, p] of Object.entries(params)) u.searchParams.set(`param_${nom}`, valeurParam(p));
+    // Identifiant de requête (paramètre HTTP, permis en lecture seule, essayé le 25/12) : relie chaque requête du journal
+    // d'ODH à un espace, par son id seul (jamais un nom ni un mail), unique à chaque envoi et à chaque nouvel essai.
+    u.searchParams.set("query_id", `prospection-${(compteCourant() || "interne").replace(/[^A-Za-z0-9_-]/g, "")}-${crypto.randomUUID()}`);
     let res: Response;
     let texte: string;
     try {

@@ -9,7 +9,8 @@ import { entreeDepuisFiltre } from "./cube";
 import { FiltreInvalide, FiltreSchema, type Filtre } from "./filtres";
 import { libelleValeur } from "./libelles";
 import { compilerMaitre } from "./maitre";
-import { avecCompte, sourceMarche } from "./source";
+import { avecCompte } from "./compte-portee";
+import { sourceMarche } from "./source";
 
 /** Plafond par espace : au-delà, la liste ne tient plus dans une requête ClickHouse. */
 export const CLIENTS_MAX = 20_000;

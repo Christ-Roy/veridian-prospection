@@ -13,3 +13,13 @@ export class SourceIndisponible extends ErreurOutil {
     super(MESSAGE_INDISPONIBLE);
   }
 }
+
+export const MESSAGE_TROP_DE_RECHERCHES = "Trop de recherches en même temps pour cet espace : attendez la fin des précédentes, puis réessayez.";
+
+/** Un espace a trop de requêtes en attente dans la file ODH, ou une requête a attendu trop longtemps sa place (429). */
+export class TropDeRecherches extends ErreurOutil {
+  override readonly status = 429;
+  constructor() {
+    super(MESSAGE_TROP_DE_RECHERCHES);
+  }
+}
