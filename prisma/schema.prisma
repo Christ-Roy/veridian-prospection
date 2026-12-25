@@ -266,6 +266,9 @@ model User {
   // Sessions ouvertes avant cette date refusées (CONTRAT-HUB §3.8, revoke_sessions).
   sessionsValidAfter DateTime? @map("sessions_valid_after") @db.Timestamptz
 
+  // Langue de l'interface (« fr » | « en »), reçue du Hub (claim OIDC `locale`, synchro). Null : pas de choix connu.
+  locale String?
+
   accounts Account[]
   sessions Session[]
   ssoLoginTokens SsoLoginToken[]

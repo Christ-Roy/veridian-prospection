@@ -1,3 +1,6 @@
+import type { Locale } from "@/i18n/locale";
+import { bcp47, fmt, TL } from "@/i18n/logique";
+
 /** Lecture d'un fichier de clients (CSV, texte, collage) : on trouve la bonne colonne tout seul. Pur, éprouvé. */
 
 /** Même règle que le serveur (src/atlas/clients.ts), qui revérifie tout. */
@@ -96,8 +99,9 @@ function bilan(valeurs: string[], colonne: string | null): FichierLu {
 }
 
 /** « 0,042 % » : un taux de pénétration est souvent petit, l'arrondir à 0 le ferait disparaître. */
-export function pourcent(p: number | null): string {
+export function pourcent(p: number | null, locale: Locale = "fr"): string {
+  const t = TL(locale).clients;
   if (p === null) return "–";
-  if (p === 0) return "0 %";
-  return `${p.toLocaleString("fr-FR", { maximumSignificantDigits: p < 10 ? 2 : 3 })} %`;
+  if (p === 0) return t.zero;
+  return fmt(t.pourcent, { p: p.toLocaleString(bcp47(locale), { maximumSignificantDigits: p < 10 ? 2 : 3 }) });
 }

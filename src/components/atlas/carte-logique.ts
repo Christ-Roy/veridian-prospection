@@ -4,6 +4,8 @@
  * Sans DOM : testée dans __tests__/atlas-ui.
  */
 import { projeter } from "@/atlas/projection";
+import type { Locale } from "@/i18n/locale";
+import { fmt, TL } from "@/i18n/logique";
 
 import type { Boite, Filtre, PointCarte } from "./types";
 
@@ -49,18 +51,19 @@ export function departementsFiltre(f: Filtre): string[] {
  * Titre géographique d'une zone : « France » sans condition, le nom de la région quand ses
  * départements y sont tous, sinon les noms des départements (« Rhône, Isère et 3 autres »).
  */
-export function titreZone(codes: readonly string[], noms: Readonly<Record<string, string>>): string {
-  if (!codes.length) return "France";
+export function titreZone(codes: readonly string[], noms: Readonly<Record<string, string>>, locale: Locale = "fr"): string {
+  const t = TL(locale).carte;
+  if (!codes.length) return t.france;
   const reste = new Set(codes.map(normaliserDepartement));
   const parties: string[] = [];
-  for (const r of Object.values(REGIONS)) {
+  for (const [id, r] of Object.entries(REGIONS)) {
     if (r.codes.every((c) => reste.has(c))) {
-      parties.push(r.nom);
+      parties.push((t.regions as Record<string, string>)[id] ?? r.nom);
       r.codes.forEach((c) => reste.delete(c));
     }
   }
   for (const c of reste) parties.push(noms[c] ?? c);
-  return parties.length <= 3 ? parties.join(", ") : `${parties.slice(0, 2).join(", ")} et ${parties.length - 2} autres`;
+  return parties.length <= 3 ? parties.join(", ") : `${parties.slice(0, 2).join(", ")} ${fmt(t.etAutres, { n: parties.length - 2 })}`;
 }
 
 /** Dégradé bleu de la maquette : r ∈ [0, 1] → couleur HSL. */

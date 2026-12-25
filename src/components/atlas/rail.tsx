@@ -1,6 +1,7 @@
 "use client";
 
 import { useSession } from "next-auth/react";
+import { useLocale, useTranslations } from "next-intl";
 
 import { ciblesDe, marcheDe, sectionsRail } from "./flux";
 import { Icone } from "./icones";
@@ -35,6 +36,8 @@ type Props = {
  * sont rangés par dossier ; le marché actif déploie ses cibles. Sous 720 px, c'est un menu.
  */
 export function Rail({ arbre, erreur, selection, ouvert, peutEcrire, onVerifier, onClients, onAcces, clignote, onSelection, onCreer }: Props) {
+  const t = useTranslations("atlasApp.rail");
+  const locale = useLocale();
   const { data: session } = useSession();
   const email = session?.user?.email ?? null;
   const marcheActif = arbre && selection ? marcheDe(arbre, selection) : null;
@@ -58,22 +61,22 @@ export function Rail({ arbre, erreur, selection, ouvert, peutEcrire, onVerifier,
   };
 
   return (
-    <nav className={ouvert ? "rail open" : "rail"} id="atlas-rail" aria-label="Marchés et cibles">
+    <nav className={ouvert ? "rail open" : "rail"} id="atlas-rail" aria-label={t("navLabel")}>
       <div className="logo">
         <i />
         <span className="lbl">Atlas</span>
       </div>
       <div className="scroll">
         <div className="rsec">
-          <button type="button" className={selection === null ? "ritem on" : "ritem"} aria-current={selection === null ? "page" : undefined} title="Explorer tout le marché" onClick={() => onSelection(null)}>
+          <button type="button" className={selection === null ? "ritem on" : "ritem"} aria-current={selection === null ? "page" : undefined} title={t("exploreAll")} onClick={() => onSelection(null)}>
             <Icone nom="vue" />
-            <span className="lbl">Explorer tout le marché</span>
+            <span className="lbl">{t("exploreAll")}</span>
           </button>
         </div>
 
         {!arbre && !erreur && (
           <div className="rsec">
-            <div className="rhead lbl">Chargement des marchés…</div>
+            <div className="rhead lbl">{t("loadingMarkets")}</div>
           </div>
         )}
         {erreur && (
@@ -84,7 +87,7 @@ export function Rail({ arbre, erreur, selection, ouvert, peutEcrire, onVerifier,
           </div>
         )}
         {arbre &&
-          sectionsRail(arbre).map((sec) => (
+          sectionsRail(arbre, locale).map((sec) => (
             <div className="rsec" key={sec.id || "libres"}>
               <div className="rhead lbl">{sec.nom}</div>
               {sec.marches.map((m) => (
@@ -92,9 +95,9 @@ export function Rail({ arbre, erreur, selection, ouvert, peutEcrire, onVerifier,
                   {item(m, 0)}
                   {marcheActif?.id === m.id && ciblesDe(arbre, m.id).map((c) => item(c.segment, c.profondeur))}
                   {marcheActif?.id === m.id && peutEcrire && (
-                    <button type="button" className="ritem sub add" title="Nouvelle cible" onClick={() => onCreer("cible", m)}>
+                    <button type="button" className="ritem sub add" title={t("newTarget")} onClick={() => onCreer("cible", m)}>
                       <Icone nom="plus" />
-                      <span className="lbl">Nouvelle cible</span>
+                      <span className="lbl">{t("newTarget")}</span>
                     </button>
                   )}
                 </div>
@@ -103,37 +106,37 @@ export function Rail({ arbre, erreur, selection, ouvert, peutEcrire, onVerifier,
           ))}
         {arbre && arbre.segments.length === 0 && (
           <div className="rsec">
-            <div className="rhead lbl">Aucun marché pour l&apos;instant</div>
+            <div className="rhead lbl">{t("noMarket")}</div>
           </div>
         )}
         {peutEcrire && arbre && (
           <div className="rsec">
-            <button type="button" className="ritem add" title="Nouveau marché" onClick={() => onCreer("marche")}>
+            <button type="button" className="ritem add" title={t("newMarket")} onClick={() => onCreer("marche")}>
               <Icone nom="plus" />
-              <span className="lbl">Nouveau marché</span>
+              <span className="lbl">{t("newMarket")}</span>
             </button>
-            <button type="button" className="ritem add" title="Nouveau dossier" onClick={() => onCreer("dossier")}>
+            <button type="button" className="ritem add" title={t("newFolder")} onClick={() => onCreer("dossier")}>
               <Icone nom="dossier" />
-              <span className="lbl">Nouveau dossier</span>
+              <span className="lbl">{t("newFolder")}</span>
             </button>
           </div>
         )}
 
         <ChoixEspace />
         <div className="rsec">
-          <div className="rhead lbl">Outils</div>
-          <button type="button" className="ritem" title="Importer mes clients, voir ma part de chaque marché" onClick={onClients}>
+          <div className="rhead lbl">{t("tools")}</div>
+          <button type="button" className="ritem" title={t("myClientsHint")} onClick={onClients}>
             <Icone nom="clients" />
-            <span className="lbl">Mes clients</span>
+            <span className="lbl">{t("myClients")}</span>
           </button>
-          <button type="button" className="ritem" title="Vérifier une liste de SIREN : site, email, téléphone" onClick={onVerifier}>
+          <button type="button" className="ritem" title={t("verifyListHint")} onClick={onVerifier}>
             <Icone nom="verifier" />
-            <span className="lbl">Vérifier une liste</span>
+            <span className="lbl">{t("verifyList")}</span>
           </button>
           {onAcces && (
-            <button type="button" className="ritem" title="Clés API et requêtes SQL sur ODH" onClick={onAcces}>
+            <button type="button" className="ritem" title={t("advancedAccessHint")} onClick={onAcces}>
               <Icone nom="cle" />
-              <span className="lbl">API et accès avancé</span>
+              <span className="lbl">{t("advancedAccess")}</span>
             </button>
           )}
         </div>
@@ -142,9 +145,9 @@ export function Rail({ arbre, erreur, selection, ouvert, peutEcrire, onVerifier,
       </div>
 
       <div className="rsec" style={{ marginBottom: 0 }}>
-        <button type="button" className="conn" style={{ width: "100%", textAlign: "left" }} title={email ? `Se déconnecter (${email})` : "Se déconnecter"} onClick={seDeconnecter}>
+        <button type="button" className="conn" style={{ width: "100%", textAlign: "left" }} title={email ? t("signOutTitle", { email }) : t("signOut")} onClick={seDeconnecter}>
           <Icone nom="sortie" />
-          <span className="lbl">{email ? `Se déconnecter · ${email}` : "Se déconnecter"}</span>
+          <span className="lbl">{email ? t("signOutLabel", { email }) : t("signOut")}</span>
         </button>
       </div>
     </nav>

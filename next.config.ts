@@ -1,5 +1,9 @@
 import type { NextConfig } from "next";
 import withBundleAnalyzerInit from "@next/bundle-analyzer";
+import createNextIntlPlugin from "next-intl/plugin";
+
+// Sans préfixe de langue dans l'URL : la langue vient de la session (src/i18n/request.ts).
+const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
 // Analyse de bundle activée via ANALYZE=true (npm run build).
 const withBundleAnalyzer = withBundleAnalyzerInit({
@@ -36,4 +40,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default withBundleAnalyzer(nextConfig);
+export default withNextIntl(withBundleAnalyzer(nextConfig));

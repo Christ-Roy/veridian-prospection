@@ -1,0 +1,22 @@
+{
+  "ui": {
+    "dialogue": {
+      "fermer": "Close"
+    },
+    "volet": {
+      "fermer": "Close"
+    },
+    "pagination": {
+      "nom": "pagination",
+      "precedent": "Previous",
+      "suivant": "Next",
+      "allerPrecedente": "Go to previous page",
+      "allerSuivante": "Go to next page",
+      "autresPages": "More pages"
+    },
+    "commande": {
+      "titre": "Command Palette",
+      "description": "Search for a command to run..."
+    }
+  }
+}

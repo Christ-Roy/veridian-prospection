@@ -1,13 +1,14 @@
 "use client";
 
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
 import { titreValeur } from "@/atlas/libelles";
 
 import { appeler, estAnnulation, texteErreur } from "./api";
 import { Chargement } from "./icones";
-import { formaterNombre, phraseCondition } from "./logique";
-import { AXES_MARCHE, CHAMP_DE_AXE, COLONNES_MARCHE, STATUTS_MARCHE, codesPreselectionnes, etiquetteLigne, evolution, parClasseEffectif, part, serieCreations, type StatutMarche } from "./marche";
+import { phraseCondition } from "./logique";
+import { axesMarche, CHAMP_DE_AXE, colonnesMarche, statutsMarche, codesPreselectionnes, etiquetteLigne, evolution, parClasseEffectif, part, serieCreations, type StatutMarche } from "./marche";
 import type { AnalyseMarche, AxeMarche, ChampInfo, Filtre } from "./types";
 import { Erreur, Vide } from "./vues";
 
@@ -24,6 +25,9 @@ type CodeActivite = { naf: string; libelle: string; signaux: string[]; par_nom: 
 
 /** Trouver les codes d'un métier : libellés officiels et codes réellement portés par les entreprises du métier. */
 function RechercheMetier({ onCodes }: { onCodes: (codes: string[]) => void }) {
+  const t = useTranslations("atlasVues");
+  const format = useFormatter();
+  const nf = (n: number) => format.number(n);
   const [mots, setMots] = useState("");
   const [codes, setCodes] = useState<CodeActivite[] | null>(null);
   const [choisis, setChoisis] = useState<Set<string>>(new Set());
@@ -57,20 +61,20 @@ function RechercheMetier({ onCodes }: { onCodes: (codes: string[]) => void }) {
           if (mots.trim().length >= 3) void chercher();
         }}
       >
-        <label htmlFor="atlas-metier">Un métier</label>
-        <input id="atlas-metier" className="sel" type="search" placeholder="ex. chasse, toilettage chien" aria-describedby="atlas-metier-aide" value={mots} onChange={(e) => setMots(e.target.value)} />
+        <label htmlFor="atlas-metier">{t("metier.label")}</label>
+        <input id="atlas-metier" className="sel" type="search" placeholder={t("metier.placeholder")} aria-describedby="atlas-metier-aide" value={mots} onChange={(e) => setMots(e.target.value)} />
         <button type="submit" className="btn" disabled={envoi || mots.trim().length < 3}>
-          {envoi ? "Recherche…" : "Trouver les codes"}
+          {envoi ? t("metier.recherche") : t("metier.trouver")}
         </button>
       </form>
       <p id="atlas-metier-aide" className="hint">
-        {court ? "Tapez au moins 3 lettres pour lancer la recherche." : "Au moins 3 lettres. Plusieurs mots : tous doivent correspondre."}
+        {court ? t("metier.tropCourt") : t("metier.aide")}
       </p>
       {erreur && <Erreur texte={erreur} onReessayer={() => void chercher()} />}
-      {codes && codes.length === 0 && <p className="hint">Aucun code trouvé : essayez un autre mot.</p>}
+      {codes && codes.length === 0 && <p className="hint">{t("metier.aucunCode")}</p>}
       {codes && codes.length > 0 && (
         <>
-          <p className="hint">Codes dont le libellé correspond, et codes portés par les entreprises du métier (par leur nom). Cochez ceux qui ont du sens.</p>
+          <p className="hint">{t("metier.explication")}</p>
           <div className="codes">
             {codes.map((c) => (
               <label key={c.naf} className="ck">
@@ -81,10 +85,10 @@ function RechercheMetier({ onCodes }: { onCodes: (codes: string[]) => void }) {
                 />
                 <span>
                   <b>{c.naf}</b> {c.libelle}
-                  {!c.signaux.includes("libelle") && <em className="d-nom"> d&apos;après le nom</em>}
+                  {!c.signaux.includes("libelle") && <em className="d-nom"> {t("metier.dApresNom")}</em>}
                   <i>
-                    {formaterNombre(c.entreprises_actives)} entreprises · {formaterNombre(c.contactables)} contactables
-                    {c.par_nom ? ` · ${formaterNombre(c.par_nom)} par le nom` : ""}
+                    {t("metier.stats", { entreprises: nf(c.entreprises_actives), contactables: nf(c.contactables) })}
+                    {c.par_nom ? ` · ${t("metier.parNom", { n: nf(c.par_nom) })}` : ""}
                   </i>
                 </span>
               </label>
@@ -94,7 +98,7 @@ function RechercheMetier({ onCodes }: { onCodes: (codes: string[]) => void }) {
               onCodes([...choisis]);
               setCodes(null); // la liste se replie : le dossier du marché filtré reprend la place
             }}>
-            Filtrer sur ces {choisis.size} code{choisis.size > 1 ? "s" : ""}
+            {t("metier.filtrer", { n: choisis.size })}
           </button>
         </>
       )}
@@ -108,6 +112,10 @@ function RechercheMetier({ onCodes }: { onCodes: (codes: string[]) => void }) {
  * structure (taille, forme) ; la partie financière s'ajoutera avec le cube v4.
  */
 function Dossier({ filtre, onFiltrer }: { filtre: Filtre; onFiltrer?: SurFiltrer }) {
+  const t = useTranslations("atlasVues");
+  const locale = useLocale();
+  const format = useFormatter();
+  const nf = (n: number) => format.number(n);
   const [d, setD] = useState<{ creations: AnalyseMarche; effectif: AnalyseMarche; forme: AnalyseMarche } | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [essai, setEssai] = useState(0);
@@ -126,13 +134,13 @@ function Dossier({ filtre, onFiltrer }: { filtre: Filtre; onFiltrer?: SurFiltrer
       .catch((e) => !estAnnulation(e) && setErreur(texteErreur(e)));
     return () => ctl.abort();
   }, [cle, essai]);
-  if (erreur) return <Erreur texte={`Dossier du marché indisponible : ${erreur}`} onReessayer={() => setEssai((n) => n + 1)} />;
+  if (erreur) return <Erreur texte={t("dossierMarche.indisponible", { erreur })} onReessayer={() => setEssai((n) => n + 1)} />;
   if (!d) return <Chargement />;
   const fin = new Date().getFullYear();
   const serie = serieCreations(d.creations.lignes, fin);
   const maxC = Math.max(1, ...serie.map((s) => s.n));
-  const evo = evolution(serie, fin);
-  const classes = parClasseEffectif(d.effectif.lignes);
+  const evo = evolution(serie, fin, locale);
+  const classes = parClasseEffectif(d.effectif.lignes, locale);
   const maxE = Math.max(1, ...classes.map((c) => c.n));
   const formes = d.forme.lignes.filter((l) => l.entreprises > 0);
   const maxF = Math.max(1, ...formes.map((l) => l.entreprises));
@@ -140,49 +148,49 @@ function Dossier({ filtre, onFiltrer }: { filtre: Filtre; onFiltrer?: SurFiltrer
     <div className="dossier-marche">
       <section aria-labelledby="dossier-creations">
         <h4 id="dossier-creations">
-          Créations par an{evo ? <span className="evo"> · {evo}</span> : null}
+          {t("dossierMarche.creations")}{evo ? <span className="evo"> · {evo}</span> : null}
         </h4>
-        <div className="colonnes" role="img" aria-label={`Créations par an de ${serie[0].annee} à ${fin}`}>
+        <div className="colonnes" role="img" aria-label={t("dossierMarche.creationsAria", { debut: serie[0].annee, fin })}>
           {serie.map((s) => (
-            <div key={s.annee} className={s.annee === fin ? "col encours" : "col"} title={`${s.annee} : ${formaterNombre(s.n)} créations${s.annee === fin ? " (année en cours)" : ""}`}>
+            <div key={s.annee} className={s.annee === fin ? "col encours" : "col"} title={`${t("dossierMarche.creationsAnnee", { annee: s.annee, nf: nf(s.n) })}${s.annee === fin ? ` (${t("dossierMarche.anneeEnCours")})` : ""}`}>
               <i style={{ height: `${Math.max(2, (s.n / maxC) * 100)}%` }} />
               <span>{String(s.annee).slice(2)}</span>
             </div>
           ))}
         </div>
-        <p className="hint">Toutes les entreprises créées chaque année, actives ou fermées depuis. L&apos;année en cours est partielle.</p>
+        <p className="hint">{t("dossierMarche.creationsAide")}</p>
       </section>
       <section aria-labelledby="dossier-taille">
-        <h4 id="dossier-taille">Tranche d&apos;effectif</h4>
+        <h4 id="dossier-taille">{t("dossierMarche.effectif")}</h4>
         {classes.map((c) => (
           <div key={c.libelle} className="hb">
             <span>{c.libelle}</span>
             <span className="t" aria-hidden>
               <i style={{ width: `${(c.n / maxE) * 100}%`, background: "var(--blue)" }} />
             </span>
-            <span className="v num">{formaterNombre(c.n)}</span>
+            <span className="v num">{nf(c.n)}</span>
           </div>
         ))}
       </section>
       <section aria-labelledby="dossier-forme">
-        <h4 id="dossier-forme">Forme juridique</h4>
+        <h4 id="dossier-forme">{t("dossierMarche.forme")}</h4>
         {formes.map((l) => {
-          const etiquette = etiquetteLigne(l.cle, l.libelle, "forme_juridique");
+          const etiquette = etiquetteLigne(l.cle, l.libelle, "forme_juridique", locale);
           const contenu = (
             <>
               <span>{etiquette}</span>
               <span className="t" aria-hidden>
                 <i style={{ width: `${(l.entreprises / maxF) * 100}%`, background: "var(--blue)" }} />
               </span>
-              <span className="v num">{formaterNombre(l.entreprises)}</span>
+              <span className="v num">{nf(l.entreprises)}</span>
             </>
           );
           return onFiltrer && l.cle !== "" ? (
-            <button key={l.cle} type="button" className="hb" style={LIGNE_CLIQUABLE} title={`${titreValeur("forme_juridique", l.cle)} : filtrer sur cette forme`} onClick={() => onFiltrer("forme_juridique", l.cle)}>
+            <button key={l.cle} type="button" className="hb" style={LIGNE_CLIQUABLE} title={t("dossierMarche.filtrerForme", { titre: titreValeur("forme_juridique", l.cle, locale) })} onClick={() => onFiltrer("forme_juridique", l.cle)}>
               {contenu}
             </button>
           ) : (
-            <div key={l.cle} className="hb" title={titreValeur("forme_juridique", l.cle)}>
+            <div key={l.cle} className="hb" title={titreValeur("forme_juridique", l.cle, locale)}>
               {contenu}
             </div>
           );
@@ -211,6 +219,12 @@ export function VueMarche({
   /** Propose « Effacer les filtres » quand rien ne correspond. */
   onEffacerFiltres?: () => void;
 }) {
+  const t = useTranslations("atlasVues");
+  const format = useFormatter();
+  const nf = (n: number) => format.number(n);
+  const locale = useLocale();
+  const axes = axesMarche(locale);
+  const colonnesTableau = colonnesMarche(locale);
   const [axe, setAxe] = useState<AxeMarche>(() => (filtre.conditions.some((c) => c.champ === "naf" && c.op === "dans") ? "naf" : "departement"));
   const [statut, setStatut] = useState<StatutMarche>("actif");
   const [donnees, setDonnees] = useState<AnalyseMarche | null>(null);
@@ -229,23 +243,23 @@ export function VueMarche({
     return () => ctl.abort();
   }, [cle, axe, statut, essai]);
 
-  const t = donnees?.total;
+  const tot = donnees?.total;
   const max = Math.max(1, ...(donnees?.lignes ?? []).map((l) => l.entreprises));
   return (
     <div className="marche">
       <RechercheMetier onCodes={onCodes} />
       <Dossier filtre={filtre} onFiltrer={onFiltrer} />
       <div className="tools">
-        <label htmlFor="atlas-axe-marche">Répartir par</label>
+        <label htmlFor="atlas-axe-marche">{t("marche.repartirPar")}</label>
         <select id="atlas-axe-marche" className="sel" value={axe} onChange={(e) => setAxe(e.target.value as AxeMarche)}>
-          {AXES_MARCHE.map((a) => (
+          {axes.map((a) => (
             <option key={a.id} value={a.id}>
               {a.libelle}
             </option>
           ))}
         </select>
-        <span className="seg3" role="radiogroup" aria-label="Statut des entreprises">
-          {STATUTS_MARCHE.map((s) => (
+        <span className="seg3" role="radiogroup" aria-label={t("marche.statut")}>
+          {statutsMarche(locale).map((s) => (
             <button key={s.id} type="button" role="radio" aria-checked={statut === s.id} className={statut === s.id ? "on" : undefined} onClick={() => setStatut(s.id)}>
               {s.libelle}
             </button>
@@ -256,47 +270,47 @@ export function VueMarche({
       {erreur && <Erreur texte={erreur} onReessayer={() => setEssai((n) => n + 1)} />}
       {!donnees && !erreur && <Chargement />}
 
-      {donnees && t && (
+      {donnees && tot && (
         <>
           <div className="kpis marche-kpis" aria-live="polite">
             <div className="kpi">
-              <b className="num">{formaterNombre(t.entreprises)}</b>
-              <span>entreprises sur le marché</span>
+              <b className="num">{nf(tot.entreprises)}</b>
+              <span>{t("marche.kpiEntreprises")}</span>
             </div>
             <div className="kpi">
-              <b className="num">{formaterNombre(t.email_connu)}</b>
-              <span>email connu · {part(t.email_connu, t.entreprises)}</span>
+              <b className="num">{nf(tot.email_connu)}</b>
+              <span>{t("marche.kpiEmailConnu", { part: part(tot.email_connu, tot.entreprises, locale) })}</span>
             </div>
             <div className="kpi">
-              <b className="num">{formaterNombre(t.email_envoyable)}</b>
-              <span>email envoyable · {part(t.email_envoyable, t.entreprises)}</span>
+              <b className="num">{nf(tot.email_envoyable)}</b>
+              <span>{t("marche.kpiEmailEnvoyable", { part: part(tot.email_envoyable, tot.entreprises, locale) })}</span>
             </div>
             <div className="kpi">
-              <b className="num">{formaterNombre(t.un_canal_connu)}</b>
-              <span>au moins un canal connu</span>
+              <b className="num">{nf(tot.un_canal_connu)}</b>
+              <span>{t("marche.kpiCanal")}</span>
             </div>
             <div className="kpi">
-              <b className="num">{formaterNombre(t.prospectables)}</b>
-              <span>contactables dans Atlas</span>
+              <b className="num">{nf(tot.prospectables)}</b>
+              <span>{t("marche.kpiContactables")}</span>
             </div>
           </div>
 
           {donnees.conditions_ignorees.length > 0 && (
             <p className="hint">
-              Le marché se compte sur l&apos;activité, le lieu, la forme, l&apos;effectif et l&apos;année de création. Non pris en compte ici :{" "}
-              {donnees.conditions_ignorees.map((c) => phraseCondition(c, index)).join(" ; ")}.
+              {t("marche.ignorees")}{" "}
+              {donnees.conditions_ignorees.map((c) => phraseCondition(c, index, locale)).join(" ; ")}.
             </p>
           )}
 
           {donnees.lignes.length === 0 ? (
-            <Vide texte="Aucune entreprise pour ces critères." onEffacer={filtre.conditions.length ? onEffacerFiltres : undefined} />
+            <Vide texte={t("marche.aucune")} onEffacer={filtre.conditions.length ? onEffacerFiltres : undefined} />
           ) : (
             <div className="tbl">
               <table>
                 <thead>
                   <tr>
-                    <th scope="col">{AXES_MARCHE.find((a) => a.id === donnees.axe)?.libelle ?? "Valeur"}</th>
-                    {COLONNES_MARCHE.map((c) => (
+                    <th scope="col">{axes.find((a) => a.id === donnees.axe)?.libelle ?? t("marche.valeur")}</th>
+                    {colonnesTableau.map((c) => (
                       <th key={c.id} scope="col" className="num" title={c.aide}>
                         {c.libelle}
                       </th>
@@ -305,7 +319,7 @@ export function VueMarche({
                 </thead>
                 <tbody>
                   {(toutVoir ? donnees.lignes : donnees.lignes.slice(0, LIGNES_VISIBLES)).map((l) => {
-                    const etiquette = etiquetteLigne(l.cle, l.libelle, donnees.axe ?? undefined);
+                    const etiquette = etiquetteLigne(l.cle, l.libelle, donnees.axe ?? undefined, locale);
                     const champ = donnees.axe ? CHAMP_DE_AXE[donnees.axe] : undefined;
                     const filtrer = onFiltrer && champ && l.cle !== "" ? () => onFiltrer(champ, l.cle) : null;
                     return (
@@ -315,16 +329,16 @@ export function VueMarche({
                         tabIndex={filtrer ? 0 : undefined}
                         onClick={filtrer ?? undefined}
                         onKeyDown={filtrer ? (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), filtrer()) : undefined}
-                        aria-label={filtrer ? `Filtrer sur ${etiquette}` : undefined}
+                        aria-label={filtrer ? t("marche.filtrerSur", { etiquette }) : undefined}
                       >
-                        <td title={champ ? `${titreValeur(champ, l.cle)}${filtrer ? " : cliquer pour filtrer" : ""}` : etiquette}>
+                        <td title={champ ? (filtrer ? t("marche.titreFiltrable", { titre: titreValeur(champ, l.cle, locale) }) : titreValeur(champ, l.cle, locale)) : etiquette}>
                           <span className="barre" aria-hidden style={{ width: `${Math.max(2, (l.entreprises / max) * 100)}%` }} />
                           <span className="barre-p" aria-hidden style={{ width: `${(l.prospectables / max) * 100}%` }} />
                           {etiquette}
                         </td>
-                        {COLONNES_MARCHE.map((c) => (
+                        {colonnesTableau.map((c) => (
                           <td key={c.id} className="num">
-                            {formaterNombre(l[c.id] ?? 0)}
+                            {nf(l[c.id] ?? 0)}
                           </td>
                         ))}
                       </tr>
@@ -336,15 +350,14 @@ export function VueMarche({
           )}
           {donnees.lignes.length > LIGNES_VISIBLES && (
             <button type="button" className="lnk" onClick={() => setToutVoir((v) => !v)}>
-              {toutVoir ? "Réduire" : `Voir les ${donnees.lignes.length} lignes`}
+              {toutVoir ? t("marche.reduire") : t("marche.voirLignes", { n: donnees.lignes.length })}
             </button>
           )}
 
-          {onFiltrer && CHAMP_DE_AXE[donnees.axe ?? axe] && <p className="hint">Cliquez une ligne pour filtrer le marché sur cette valeur.</p>}
+          {onFiltrer && CHAMP_DE_AXE[donnees.axe ?? axe] && <p className="hint">{t("marche.cliquezLigne")}</p>}
           <p className="hint">
-            Source : cube de marché ODH (INSEE SIRENE et contacts trouvés par ODH)
-            {donnees.provenance ? `, calculé le ${donnees.provenance.calcule_le.slice(0, 10).split("-").reverse().join("/")}` : ""}. « Connu » : contact trouvé,
-            même écarté ensuite ; « envoyable » : ce qu&apos;on peut utiliser pour un envoi.
+            {t("marche.source")}
+            {donnees.provenance ? `, ${t("marche.calculeLe", { date: new Date(`${donnees.provenance.calcule_le.slice(0, 10)}T00:00:00Z`).toLocaleDateString(locale, { timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric" }) })}` : ""}. {t("marche.glossaire")}
           </p>
         </>
       )}

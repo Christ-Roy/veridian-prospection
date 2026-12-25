@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
+import { getFormatter, getTranslations } from "next-intl/server";
 
 import { cheminMarche, lireNaf, marchePublic } from "@/atlas/marches-publics";
 import { NAF_LIBELLES } from "@/atlas/naf";
@@ -10,23 +11,22 @@ export const dynamic = "force-dynamic";
 const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://prospection.app.veridian.site";
 /** L'indexation par les moteurs est une décision de Robert : fermée tant que la variable n'est pas posée. */
 const INDEXER = process.env.ATLAS_PUBLIC_INDEX === "1";
-const n = (x: number) => x.toLocaleString("fr-FR");
-const pc = (a: number, b: number) => (b ? `${Math.round((a * 100) / b)} %` : "–");
 
 type Props = { params: Promise<{ naf: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const naf = lireNaf((await params).naf);
-  if (!naf) return { title: "Marché introuvable", robots: { index: false } };
+  const t = await getTranslations("pages.marche");
+  if (!naf) return { title: t("introuvable"), robots: { index: false } };
   return {
-    title: `${NAF_LIBELLES[naf]} : le marché en France`,
-    description: `Combien d'entreprises, où, quelle taille, combien de créations : le marché « ${NAF_LIBELLES[naf]} » (NAF ${naf}) en chiffres.`,
+    title: t("titreMeta", { libelle: NAF_LIBELLES[naf] }),
+    description: t("descriptionMeta", { libelle: NAF_LIBELLES[naf], naf }),
     alternates: { canonical: `${SITE}${cheminMarche(naf)}` },
     robots: { index: INDEXER, follow: INDEXER },
   };
 }
 
-function Barres({ titre, lignes }: { titre: string; lignes: { libelle: string; n: number }[] }) {
+function Barres({ titre, lignes, n }: { titre: string; lignes: { libelle: string; n: number }[]; n: (x: number) => string }) {
   const max = Math.max(1, ...lignes.map((l) => l.n));
   if (!lignes.length) return null;
   return (
@@ -52,6 +52,10 @@ export default async function PageMarche({ params }: Props) {
   const naf = lireNaf(param);
   if (!naf) notFound();
   if (`/marche/${param}` !== cheminMarche(naf)) permanentRedirect(cheminMarche(naf));
+  const t = await getTranslations("pages.marche");
+  const f = await getFormatter();
+  const n = (x: number) => f.number(x);
+  const pc = (a: number, b: number) => (b ? t("pourcent", { valeur: Math.round((a * 100) / b) }) : "–");
   const m = await marchePublic(naf).catch((e) => {
     console.error("[marche-public]", naf, e instanceof Error ? e.message : e);
     return null;
@@ -60,26 +64,26 @@ export default async function PageMarche({ params }: Props) {
     return (
       <CadrePublic>
         <h1 className="text-2xl font-semibold">{NAF_LIBELLES[naf]}</h1>
-        <p className="mt-3 text-neutral-600">Les chiffres sont momentanément indisponibles. Réessayez dans une minute.</p>
+        <p className="mt-3 text-neutral-600">{t("indisponible")}</p>
       </CadrePublic>
     );
   const kpis: [string, string][] = [
-    [n(m.total.entreprises), "entreprises actives"],
-    [n(m.total.prospectables), `contactables (${pc(m.total.prospectables, m.total.entreprises)})`],
-    [n(m.total.email_envoyable), "avec un email utilisable"],
-    [n(m.total.telephone_envoyable), "avec un téléphone utilisable"],
+    [n(m.total.entreprises), t("kpiEntreprises")],
+    [n(m.total.prospectables), t("kpiContactables", { pct: pc(m.total.prospectables, m.total.entreprises) })],
+    [n(m.total.email_envoyable), t("kpiEmail")],
+    [n(m.total.telephone_envoyable), t("kpiTelephone")],
   ];
   const max = Math.max(1, ...m.creations.map((c) => c.n));
   return (
     <CadrePublic>
       <p className="text-sm text-neutral-500">
         <a href="/marches" className="hover:underline">
-          Tous les marchés
+          {t("tousLesMarches")}
         </a>{" "}
-        · NAF {naf}
+        · {t("naf", { naf })}
       </p>
       <h1 className="mt-2 text-3xl font-semibold tracking-tight">{m.libelle}</h1>
-      <p className="mt-2 text-neutral-600">Le marché français : combien d&apos;entreprises, où elles sont, quelle taille elles font.</p>
+      <p className="mt-2 text-neutral-600">{t("intro")}</p>
       <dl className="mt-7 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4">
         {kpis.map(([v, l]) => (
           <div key={l}>
@@ -91,21 +95,21 @@ export default async function PageMarche({ params }: Props) {
           </div>
         ))}
       </dl>
-      <Barres titre="Départements en tête" lignes={m.departements} />
+      <Barres titre={t("departements")} lignes={m.departements} n={n} />
       <section className="mt-9">
-        <h2 className="text-lg font-semibold">Créations par année</h2>
-        <div className="mt-3 flex h-36 items-end gap-1.5" role="img" aria-label={`Créations par année, de ${m.creations[0].annee} à ${m.creations[m.creations.length - 1].annee}`}>
+        <h2 className="text-lg font-semibold">{t("creations")}</h2>
+        <div className="mt-3 flex h-36 items-end gap-1.5" role="img" aria-label={t("creationsAria", { debut: m.creations[0].annee, fin: m.creations[m.creations.length - 1].annee })}>
           {m.creations.map((c) => (
-            <div key={c.annee} className="flex h-full min-w-0 flex-1 flex-col justify-end" title={`${c.annee} : ${n(c.n)}`}>
+            <div key={c.annee} className="flex h-full min-w-0 flex-1 flex-col justify-end" title={t("creationsTitre", { annee: c.annee, n: n(c.n) })}>
               <div className="rounded-t bg-blue-600" style={{ height: `${(c.n * 100) / max}%` }} />
               <span className="mt-1 text-center text-[10px] text-neutral-500">{String(c.annee).slice(2)}</span>
             </div>
           ))}
         </div>
-        <p className="mt-2 text-xs text-neutral-500">Entreprises encore actives aujourd&apos;hui, par année de création. L&apos;année en cours est incomplète.</p>
+        <p className="mt-2 text-xs text-neutral-500">{t("creationsNote")}</p>
       </section>
-      <Barres titre="Taille (salariés)" lignes={m.tailles} />
-      <Invitation quoi="ce marché" />
+      <Barres titre={t("tailles")} lignes={m.tailles} n={n} />
+      <Invitation quoi="ce" />
     </CadrePublic>
   );
 }

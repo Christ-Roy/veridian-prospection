@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { headers } from "next/headers";
+import { NextIntlClientProvider } from "next-intl";
+import { getLocale, getTranslations } from "next-intl/server";
 import { ThemeProvider } from "next-themes";
 
 import { Toaster } from "@/components/ui/sonner";
@@ -18,16 +20,19 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-export const metadata: Metadata = {
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("pages.meta");
+  return {
   title: { default: "Atlas", template: "%s · Atlas" },
-  description: "Analyser un marché, définir ses cibles, les classer par priorité.",
+  description: t("description"),
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
     title: "Atlas",
   },
-};
+  };
+}
 
 export const viewport: Viewport = {
   themeColor: "#ffffff",
@@ -46,13 +51,15 @@ export default async function RootLayout({
   // Lire les en-têtes rend chaque page dynamique : Next pose alors le nonce de la CSP (VER-265) sur ses scripts,
   // et next-themes le reçoit pour son script de thème.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const locale = await getLocale();
   return (
-    <html lang="fr">
+    <html lang={locale}>
       <head>
         <link rel="apple-touch-icon" href="/icons/icon-192.png" />
         <meta name="mobile-web-app-capable" content="yes" />
       </head>
       <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased bg-white`}>
+        <NextIntlClientProvider>
         <SessionProviderClient>
           <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} nonce={nonce}>
             <ClientErrorBoundary />
@@ -60,6 +67,7 @@ export default async function RootLayout({
             <Toaster richColors position="bottom-left" />
           </ThemeProvider>
         </SessionProviderClient>
+        </NextIntlClientProvider>
       </body>
     </html>
   );

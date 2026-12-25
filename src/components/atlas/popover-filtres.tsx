@@ -1,11 +1,12 @@
 "use client";
 
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type KeyboardEvent as ClavierReact } from "react";
 
 import { libelleAvecCode, titreValeur, valeurCorrespond } from "@/atlas/libelles";
 
 import { appeler, estAnnulation } from "./api";
-import { ajouterValeurs, construireCondition, grouperChamps, libelleOperateur, operateurParDefaut, phraseCondition, saisieDepuis, saisieVide, type Saisie } from "./logique";
+import { ajouterValeurs, construireCondition, grouperChamps, libelleOperateur, nomChamp, nomGroupe, operateurParDefaut, phraseCondition, saisieDepuis, saisieVide, type Saisie } from "./logique";
 import type { ChampInfo, Condition, Filtre, RepartitionMarche } from "./types";
 
 type Edition = { index: number | null; champ: string; op: string; saisie: Saisie };
@@ -27,15 +28,17 @@ type Props = {
  * de liste sont proposées depuis la répartition réelle (repartir_marche).
  */
 export function PopoverFiltres({ champs, index, propres, heritees, inclureBloques, lectureSeule, onChange, onFermer }: Props) {
+  const t = useTranslations("atlasEnvois.filtres");
+  const locale = useLocale();
   const ref = useRef<HTMLDivElement>(null);
   const [edition, setEdition] = useState<Edition | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
     const dehors = (e: MouseEvent) => {
-      const t = e.target as Element;
+      const cible = e.target as Element;
       // Les menus déroulants shadcn vivent dans un portail : un clic dedans n'est pas « dehors ».
-      if (!ref.current?.contains(t) && !t.closest?.("[data-atlas-filtres]") && !t.closest?.("[data-radix-popper-content-wrapper]")) onFermer();
+      if (!ref.current?.contains(cible) && !cible.closest?.("[data-atlas-filtres]") && !cible.closest?.("[data-radix-popper-content-wrapper]")) onFermer();
     };
     const echap = (e: KeyboardEvent) => e.key === "Escape" && onFermer();
     document.addEventListener("mousedown", dehors);
@@ -58,7 +61,7 @@ export function PopoverFiltres({ champs, index, propres, heritees, inclureBloque
     if (!edition) return;
     const champ = index.get(edition.champ);
     if (!champ) return;
-    const r = construireCondition(champ, edition.op, edition.saisie);
+    const r = construireCondition(champ, edition.op, edition.saisie, locale);
     if (!r.ok) return setMsg(r.erreur);
     const conditions = edition.index === null ? [...propres, r.condition] : propres.map((c, i) => (i === edition.index ? r.condition : c));
     onChange({ conditions, inclure_bloques: inclureBloques });
@@ -75,18 +78,18 @@ export function PopoverFiltres({ champs, index, propres, heritees, inclureBloque
   const contexte: Filtre = { conditions: [...heritees, ...propres.filter((_, i) => i !== edition?.index)], inclure_bloques: inclureBloques };
 
   return (
-    <div className="pop" ref={ref} role="dialog" aria-label="Filtres" data-atlas-filtres>
-      {lectureSeule && <p className="callout">Lecture seule sur cet espace : les filtres ne s&apos;enregistrent pas.</p>}
+    <div className="pop" ref={ref} role="dialog" aria-label={t("titre")} data-atlas-filtres>
+      {lectureSeule && <p className="callout">{t("lectureSeule")}</p>}
       {groupes.map((g) => {
         const miens = propres.map((c, i) => ({ c, i })).filter(({ c }) => index.get(c.champ)?.groupe === g.groupe);
         const herites = heritees.filter((c) => index.get(c.champ)?.groupe === g.groupe);
         return (
           <div className="prow" key={g.groupe}>
-            <span>{g.groupe}</span>
+            <span>{nomGroupe(g.groupe, locale)}</span>
             <div className="opts">
               {herites.map((c, i) => (
-                <span key={`h${i}`} className="opt lock" title="Hérité du marché : se modifie sur le marché">
-                  {phraseCondition(c, index)}
+                <span key={`h${i}`} className="opt lock" title={t("herite")}>
+                  {phraseCondition(c, index, locale)}
                 </span>
               ))}
               {miens.map(({ c, i }) => (
@@ -95,25 +98,25 @@ export function PopoverFiltres({ champs, index, propres, heritees, inclureBloque
                   type="button"
                   className="opt on"
                   aria-pressed={edition?.index === i}
-                  title="Modifier ou retirer"
+                  title={t("modifierOuRetirer")}
                   onClick={() => commencer(c.champ, i)}
                   disabled={lectureSeule}
                 >
-                  {phraseCondition(c, index)}
+                  {phraseCondition(c, index, locale)}
                 </button>
               ))}
               {!lectureSeule && (
                 <select
-                  aria-label={`Ajouter un filtre : ${g.groupe}`}
+                  aria-label={t("ajouterAria", { groupe: nomGroupe(g.groupe, locale) })}
                   value=""
                   onChange={(e) => {
                     if (e.target.value) commencer(e.target.value, null);
                   }}
                 >
-                  <option value="">+ ajouter</option>
+                  <option value="">{t("ajouter")}</option>
                   {g.champs.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.libelle}
+                      {nomChamp(c, locale)}
                     </option>
                   ))}
                 </select>
@@ -123,7 +126,7 @@ export function PopoverFiltres({ champs, index, propres, heritees, inclureBloque
         );
       })}
       <div className="prow">
-        <span>Exclues</span>
+        <span>{t("exclues")}</span>
         <label className="ck">
           <input
             type="checkbox"
@@ -131,24 +134,24 @@ export function PopoverFiltres({ champs, index, propres, heritees, inclureBloque
             disabled={lectureSeule}
             onChange={(e) => onChange({ conditions: propres, inclure_bloques: e.target.checked })}
           />
-          Inclure les entreprises exclues du ciblage (cessées, sans contact…)
+          {t("inclureBloques")}
         </label>
       </div>
 
       {edition && champEdite && (
-        <div className="edit" aria-label={`Filtre ${champEdite.libelle}`} role="group">
+        <div className="edit" aria-label={t("edition", { champ: nomChamp(champEdite, locale) })} role="group">
           <div className="row">
-            <b>{champEdite.libelle}</b>
+            <b>{nomChamp(champEdite, locale)}</b>
             {champEdite.operateurs.length > 1 && (
               <select
                 className="fld"
-                aria-label="Opérateur"
+                aria-label={t("operateur")}
                 value={edition.op}
                 onChange={(e) => setEdition({ ...edition, op: e.target.value })}
               >
                 {champEdite.operateurs.map((op) => (
                   <option key={op} value={op}>
-                    {libelleOperateur(op, champEdite.type)}
+                    {libelleOperateur(op, champEdite.type, locale)}
                   </option>
                 ))}
               </select>
@@ -163,14 +166,14 @@ export function PopoverFiltres({ champs, index, propres, heritees, inclureBloque
           <div className="row end">
             {edition.index !== null && (
               <button type="button" className="btn ghost sm" onClick={() => retirer(edition.index as number)} style={{ marginRight: "auto" }}>
-                Retirer
+                {t("retirer")}
               </button>
             )}
             <button type="button" className="btn sm" onClick={() => setEdition(null)}>
-              Annuler
+              {t("annuler")}
             </button>
             <button type="button" className="btn pri sm" onClick={appliquer}>
-              Appliquer
+              {t("appliquer")}
             </button>
           </div>
         </div>
@@ -194,6 +197,9 @@ function ValeurCondition({
   onChange: (s: Saisie) => void;
   onValider: () => void;
 }) {
+  const t = useTranslations("atlasEnvois.valeurFiltre");
+  const locale = useLocale();
+  const f = useFormatter();
   const [brut, setBrut] = useState("");
   const [suggestions, setSuggestions] = useState<RepartitionMarche["valeurs"] | null>(null);
   const set = (patch: Partial<Saisie>) => onChange({ ...saisie, ...patch });
@@ -217,10 +223,10 @@ function ValeurCondition({
   };
 
   if (op === "renseigne" || champ.type === "oui_non") {
-    const oui = op === "renseigne" ? "Renseigné" : "Oui";
-    const non = op === "renseigne" ? "Non renseigné" : "Non";
+    const oui = op === "renseigne" ? t("renseigne") : t("oui");
+    const non = op === "renseigne" ? t("nonRenseigne") : t("non");
     return (
-      <div className="opts" role="radiogroup" aria-label="Valeur">
+      <div className="opts" role="radiogroup" aria-label={t("valeur")}>
         <button type="button" role="radio" aria-checked={saisie.oui} className={saisie.oui ? "opt on" : "opt"} onClick={() => set({ oui: true })}>
           {oui}
         </button>
@@ -233,42 +239,42 @@ function ValeurCondition({
   if (champ.type === "liste") {
     const bascule = (v: string) => set({ liste: saisie.liste.includes(v) ? saisie.liste.filter((x) => x !== v) : [...saisie.liste, v] });
     const proposes = new Set((suggestions ?? []).map((s) => s.cle));
-    const visibles = (suggestions ?? []).filter((s) => valeurCorrespond(champ.id, s.cle, brut));
+    const visibles = (suggestions ?? []).filter((s) => valeurCorrespond(champ.id, s.cle, brut, locale));
     return (
       <>
-        <div className="opts" aria-label="Valeurs choisies">
+        <div className="opts" aria-label={t("valeursChoisies")}>
           {saisie.liste
             .filter((v) => !proposes.has(v))
             .map((v) => (
-              <button key={v} type="button" className="opt on" title={titreValeur(champ.id, v)} onClick={() => bascule(v)} aria-label={`Retirer ${libelleAvecCode(champ.id, v)}`}>
-                {libelleAvecCode(champ.id, v)} ×
+              <button key={v} type="button" className="opt on" title={titreValeur(champ.id, v, locale)} onClick={() => bascule(v)} aria-label={t("retirerValeur", { valeur: libelleAvecCode(champ.id, v, locale) })}>
+                {libelleAvecCode(champ.id, v, locale)} ×
               </button>
             ))}
           {visibles.map((s) => (
-            <button key={s.cle} type="button" className={saisie.liste.includes(s.cle) ? "opt on" : "opt"} aria-pressed={saisie.liste.includes(s.cle)} title={titreValeur(champ.id, s.cle)} onClick={() => bascule(s.cle)}>
-              {libelleAvecCode(champ.id, s.cle)} <span className="num" style={{ opacity: 0.6 }}>{s.nombre.toLocaleString("fr-FR")}</span>
+            <button key={s.cle} type="button" className={saisie.liste.includes(s.cle) ? "opt on" : "opt"} aria-pressed={saisie.liste.includes(s.cle)} title={titreValeur(champ.id, s.cle, locale)} onClick={() => bascule(s.cle)}>
+              {libelleAvecCode(champ.id, s.cle, locale)} <span className="num" style={{ opacity: 0.6 }}>{f.number(s.nombre)}</span>
             </button>
           ))}
-          {suggere && suggestions === null && <span className="hint">Valeurs en cours de chargement…</span>}
+          {suggere && suggestions === null && <span className="hint">{t("chargement")}</span>}
         </div>
         <input
           className="fld"
-          placeholder="Un code ou un nom, puis Entrée (virgules acceptées)"
-          aria-label={`Valeurs pour ${champ.libelle}`}
+          placeholder={t("placeholderListe")}
+          aria-label={t("valeursPour", { champ: nomChamp(champ, locale) })}
           value={brut}
           onChange={(e) => setBrut(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
               if (brut.trim()) {
-                set({ liste: ajouterValeurs(saisie.liste, brut, champ.id) });
+                set({ liste: ajouterValeurs(saisie.liste, brut, champ.id, locale) });
                 setBrut("");
               } else onValider();
             }
           }}
           onBlur={() => {
             if (brut.trim()) {
-              set({ liste: ajouterValeurs(saisie.liste, brut, champ.id) });
+              set({ liste: ajouterValeurs(saisie.liste, brut, champ.id, locale) });
               setBrut("");
             }
           }}
@@ -278,28 +284,28 @@ function ValeurCondition({
   }
   if (champ.type === "nombre") {
     const un = (cle: "min" | "max", label: string) => (
-      <input key={cle} className="fld n" inputMode="decimal" placeholder={label} aria-label={`${champ.libelle} ${label}`} value={saisie[cle]} onChange={(e) => set({ [cle]: e.target.value })} onKeyDown={entree} />
+      <input key={cle} className="fld n" inputMode="decimal" placeholder={label} aria-label={t("champEtiquette", { champ: nomChamp(champ, locale), label })} value={saisie[cle]} onChange={(e) => set({ [cle]: e.target.value })} onKeyDown={entree} />
     );
     return op === "entre" ? (
       <div className="row">
-        {un("min", "minimum")}
-        <span className="hint">et</span>
-        {un("max", "maximum")}
+        {un("min", t("minimum"))}
+        <span className="hint">{t("et")}</span>
+        {un("max", t("maximum"))}
       </div>
     ) : (
-      <div className="row">{un(op === "max" ? "max" : "min", "nombre")}</div>
+      <div className="row">{un(op === "max" ? "max" : "min", t("nombre"))}</div>
     );
   }
   if (champ.type === "date") {
     return (
       <div className="row">
-        <input type="date" className="fld" aria-label={`${champ.libelle} : date`} value={saisie.texte} onChange={(e) => set({ texte: e.target.value })} onKeyDown={entree} />
+        <input type="date" className="fld" aria-label={t("dateAria", { champ: nomChamp(champ, locale) })} value={saisie.texte} onChange={(e) => set({ texte: e.target.value })} onKeyDown={entree} />
       </div>
     );
   }
   return (
     <div className="row">
-      <input className="fld w" placeholder="Texte" aria-label={`${champ.libelle} : texte`} value={saisie.texte} onChange={(e) => set({ texte: e.target.value })} onKeyDown={entree} autoFocus />
+      <input className="fld w" placeholder={t("texte")} aria-label={t("texteAria", { champ: nomChamp(champ, locale) })} value={saisie.texte} onChange={(e) => set({ texte: e.target.value })} onKeyDown={entree} autoFocus />
     </div>
   );
 }

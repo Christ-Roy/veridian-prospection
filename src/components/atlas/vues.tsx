@@ -1,5 +1,6 @@
 "use client";
 
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type KeyboardEvent as ClavierReact } from "react";
 
 import { libelleValeur, titreValeur } from "@/atlas/libelles";
@@ -9,8 +10,8 @@ import { EditeurConditions } from "./editeur-conditions";
 import { avecCondition, type EtapeEntonnoir } from "./flux";
 import { lienValeur } from "./fiche-logique";
 import { Chargement, Icone } from "./icones";
-import { DEMANDE_PRIORITE, lignesDepuis, suggestionsRestantes, validerCriteres, type LigneEditeur } from "./lignes";
-import { CLE_COLONNES_MAITRE, COLONNES_MAITRE_CHOIX, colonnesAffichees, contactConnu, formaterCellule, lireColonnesMaitre, formaterNombre, grouperChamps, largeurBarre, libellePoints, libelleColonne, phraseCondition, titreCellule } from "./logique";
+import { demandePriorite, lignesDepuis, suggestionsRestantes, validerCriteres, type LigneEditeur } from "./lignes";
+import { CLE_COLONNES_MAITRE, COLONNES_MAITRE_CHOIX, colonnesAffichees, contactConnu, formaterCellule, lireColonnesMaitre, grouperChamps, largeurBarre, libellePoints, libelleColonne, nomChamp, nomGroupe, phraseCondition, titreCellule } from "./logique";
 import type { ApercuMarche, ChampInfo, Critere, Filtre, LigneMarche, RepartitionMarche } from "./types";
 
 const PAR_PAGE = 20;
@@ -20,12 +21,13 @@ const LIGNE_CLIQUABLE = { background: "none", border: 0, padding: 0, font: "inhe
 
 /** Rien à montrer : un message, et « Effacer les filtres » quand l'écran sait le faire. */
 export function Vide({ texte, onEffacer }: { texte: string; onEffacer?: () => void }) {
+  const t = useTranslations("atlasVues");
   return (
     <div className="empty">
       <p style={{ margin: 0 }}>{texte}</p>
       {onEffacer && (
         <button type="button" className="btn sm" style={{ marginTop: 12 }} onClick={onEffacer}>
-          Effacer les filtres
+          {t("vide.effacer")}
         </button>
       )}
     </div>
@@ -33,13 +35,14 @@ export function Vide({ texte, onEffacer }: { texte: string; onEffacer?: () => vo
 }
 
 export function Erreur({ texte, onReessayer }: { texte: string; onReessayer?: () => void }) {
+  const t = useTranslations("atlasVues");
   return (
     <p className="err" role="alert">
       <Icone nom="alerte" />
       <span>{texte}</span>
       {onReessayer && (
         <button type="button" onClick={onReessayer}>
-          Réessayer
+          {t("erreur.reessayer")}
         </button>
       )}
     </p>
@@ -62,6 +65,10 @@ export function VueBarres({
   onFiltrer?: (champ: string, valeur: string) => void;
   onEffacerFiltres?: () => void;
 }) {
+  const t = useTranslations("atlasVues");
+  const locale = useLocale();
+  const format = useFormatter();
+  const nf = (n: number) => format.number(n);
   const axes = champs.filter((c) => c.repartition);
   const [champ, setChamp] = useState(() => (axes.some((c) => c.id === "departement") ? "departement" : (axes[0]?.id ?? "")));
   const [donnees, setDonnees] = useState<{ cle: string; total: number; site: number | null }[] | null>(null);
@@ -91,13 +98,13 @@ export function VueBarres({
   return (
     <div>
       <div className="tools">
-        <label htmlFor="atlas-axe">Répartir par</label>
+        <label htmlFor="atlas-axe">{t("barres.repartirPar")}</label>
         <select id="atlas-axe" className="sel" value={champ} onChange={(e) => setChamp(e.target.value)}>
           {grouperChamps(axes).map((g) => (
-            <optgroup key={g.groupe} label={g.groupe}>
+            <optgroup key={g.groupe} label={nomGroupe(g.groupe, locale)}>
               {g.champs.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.libelle}
+                  {nomChamp(c, locale)}
                 </option>
               ))}
             </optgroup>
@@ -106,11 +113,11 @@ export function VueBarres({
       </div>
       {erreur && <Erreur texte={erreur} onReessayer={() => setEssai((n) => n + 1)} />}
       {!donnees && !erreur && <Chargement />}
-      {donnees && donnees.length === 0 && <Vide texte="Aucune valeur renseignée pour ces filtres." onEffacer={filtre.conditions.length ? onEffacerFiltres : undefined} />}
+      {donnees && donnees.length === 0 && <Vide texte={t("barres.aucuneValeur")} onEffacer={filtre.conditions.length ? onEffacerFiltres : undefined} />}
       {donnees && donnees.length > 0 && (
         <div className="hbars">
           {donnees.map((d) => {
-            const etiquette = libelleValeur(champ, d.cle);
+            const etiquette = libelleValeur(champ, d.cle, locale);
             const contenu = (
               <>
                 <span>{etiquette}</span>
@@ -124,12 +131,12 @@ export function VueBarres({
                     </>
                   )}
                 </span>
-                <span className="v num">{formaterNombre(d.total)}</span>
+                <span className="v num">{nf(d.total)}</span>
               </>
             );
-            const titre = titreValeur(champ, d.cle);
+            const titre = titreValeur(champ, d.cle, locale);
             return onFiltrer && d.cle !== "" ? (
-              <button key={d.cle} type="button" className="hb" style={LIGNE_CLIQUABLE} title={`${titre} : filtrer sur cette valeur`} onClick={() => onFiltrer(champ, d.cle)}>
+              <button key={d.cle} type="button" className="hb" style={LIGNE_CLIQUABLE} title={t("barres.filtrerValeur", { titre })} onClick={() => onFiltrer(champ, d.cle)}>
                 {contenu}
               </button>
             ) : (
@@ -140,7 +147,7 @@ export function VueBarres({
           })}
           {avecSite && (
             <p className="hint">
-              <span style={{ color: "var(--fg)" }}>■</span> avec site web &nbsp; <span style={{ color: "var(--blue)" }}>■</span> sans site web.
+              <span style={{ color: "var(--fg)" }}>■</span> {t("barres.avecSite")} &nbsp; <span style={{ color: "var(--blue)" }}>■</span> {t("barres.sansSite")}.
             </p>
           )}
         </div>
@@ -152,6 +159,9 @@ export function VueBarres({
 // ---------------------------------------------------------------- entonnoir
 
 export function VueEntonnoir({ etapes }: { etapes: EtapeEntonnoir[] }) {
+  const t = useTranslations("atlasVues");
+  const format = useFormatter();
+  const nf = (n: number) => format.number(n);
   const [comptes, setComptes] = useState<number[] | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const cle = JSON.stringify(etapes.map((e) => e.filtre));
@@ -178,10 +188,10 @@ export function VueEntonnoir({ etapes }: { etapes: EtapeEntonnoir[] }) {
           <span className="t" aria-hidden>
             <i style={{ width: `${largeurBarre(comptes[i] ?? 0, max)}%`, background: i === etapes.length - 1 ? "var(--blue)" : "oklch(.82 0 0)" }} />
           </span>
-          <span className="v num">{formaterNombre(comptes[i] ?? 0)}</span>
+          <span className="v num">{nf(comptes[i] ?? 0)}</span>
         </div>
       ))}
-      <p className="hint">{etapes.length > 1 ? "Ce que coûte chaque filtre, dans l'ordre." : "Ajoutez des filtres pour voir ce que coûte chacun."}</p>
+      <p className="hint">{etapes.length > 1 ? t("entonnoir.cout") : t("entonnoir.ajouter")}</p>
     </div>
   );
 }
@@ -191,6 +201,8 @@ export function VueEntonnoir({ etapes }: { etapes: EtapeEntonnoir[] }) {
 const MAX_COLONNES = 25;
 
 export function SelecteurColonnes({ champs, colonnes, onChange }: { champs: ChampInfo[]; colonnes: string[]; onChange: (c: string[]) => void }) {
+  const t = useTranslations("atlasVues");
+  const locale = useLocale();
   const [ouvert, setOuvert] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -214,20 +226,20 @@ export function SelecteurColonnes({ champs, colonnes, onChange }: { champs: Cham
     <div ref={ref} style={{ position: "relative", marginLeft: "auto" }}>
       <button type="button" className="btn sm" aria-expanded={ouvert} aria-haspopup="dialog" onClick={() => setOuvert((o) => !o)}>
         <Icone nom="colonnes" />
-        Colonnes <span className="num" style={{ color: "var(--muted)" }}>{colonnes.length}</span>
+        {t("colonnes.bouton")} <span className="num" style={{ color: "var(--muted)" }}>{colonnes.length}</span>
       </button>
       {ouvert && (
-        <div className="colpop" role="dialog" aria-label="Colonnes affichées">
+        <div className="colpop" role="dialog" aria-label={t("colonnes.titre")}>
           <p className="hint">
-            {colonnes.length} sur {MAX_COLONNES} colonnes au plus.
+            {t("colonnes.maximum", { n: colonnes.length, max: MAX_COLONNES })}
           </p>
           {grouperChamps(champs.filter((c) => c.colonne !== false)).map((g) => (
             <fieldset key={g.groupe}>
-              <legend>{g.groupe}</legend>
+              <legend>{nomGroupe(g.groupe, locale)}</legend>
               {g.champs.map((c) => (
                 <label key={c.id} className="ck">
                   <input type="checkbox" checked={colonnes.includes(c.id)} disabled={!colonnes.includes(c.id) && colonnes.length >= MAX_COLONNES} onChange={() => bascule(c.id)} />
-                  {c.libelle}
+                  {nomChamp(c, locale)}
                 </label>
               ))}
             </fieldset>
@@ -256,6 +268,8 @@ function Tableau({
   onFiche: (siren: string, nom: string) => void;
   busy: boolean;
 }) {
+  const t = useTranslations("atlasVues");
+  const locale = useLocale();
   const cols = colonnesChoisies
     ? colonnesChoisies.filter((c) => c === "contact" || apercu.colonnes.includes(c))
     : colonnesAffichees(apercu.colonnes, apercu.lignes).filter((c) => c !== "siren" || montrerSiren);
@@ -280,17 +294,17 @@ function Tableau({
             {rang !== undefined && <th className="r">#</th>}
             {cols.map((c) => (
               <th key={c} className={[c === "score" ? "r" : "", fige(c) ?? ""].join(" ").trim() || undefined} scope="col">
-                {libelleColonne(c, index)}
+                {libelleColonne(c, index, locale)}
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
           {apercu.lignes.map((l, i) => (
-            <tr key={`${String(l.siren ?? "")}-${i}`} tabIndex={0} onClick={() => ouvrir(l)} onKeyDown={(e) => clavier(e, l)} aria-label={`Ouvrir la fiche de ${String(l.nom ?? l.siren ?? "l'entreprise")}`}>
+            <tr key={`${String(l.siren ?? "")}-${i}`} tabIndex={0} onClick={() => ouvrir(l)} onKeyDown={(e) => clavier(e, l)} aria-label={t("tableau.ouvrirFiche", { nom: String(l.nom ?? l.siren ?? t("tableau.entreprise")) })}>
               {rang !== undefined && <td className="r num" style={{ color: "var(--muted)" }}>{rang + i}</td>}
               {cols.map((c) => {
-                const v = c === "contact" ? contactConnu(l) : l[c];
+                const v = c === "contact" ? contactConnu(l, locale) : l[c];
                 if (c === "score" && typeof v === "number") {
                   return (
                     <td key={c} className="r">
@@ -303,10 +317,10 @@ function Tableau({
                     </td>
                   );
                 }
-                const texte = formaterCellule(v, index.get(c), c);
+                const texte = formaterCellule(v, index.get(c), c, locale);
                 const href = typeof v === "string" && v !== "" ? lienValeur(c, v) : undefined;
                 return (
-                  <td key={c} className={[typeof v === "number" ? "r num" : "", fige(c) ?? ""].join(" ").trim() || undefined} title={titreCellule(v, index.get(c), c)}>
+                  <td key={c} className={[typeof v === "number" ? "r num" : "", fige(c) ?? ""].join(" ").trim() || undefined} title={titreCellule(v, index.get(c), c, locale)}>
                     {href ? (
                       <a href={href} onClick={(e) => e.stopPropagation()} {...(c === "site" ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
                         {texte}
@@ -314,7 +328,7 @@ function Tableau({
                     ) : (
                       texte
                     )}
-                    {c === "nom" && l.client === true && <span className="badge-client">Client</span>}
+                    {c === "nom" && l.client === true && <span className="badge-client">{t("badgeClient")}</span>}
                   </td>
                 );
               })}
@@ -327,22 +341,25 @@ function Tableau({
 }
 
 function Pager({ page, total, parPage, busy, onPage }: { page: number; total: number; parPage: number; busy: boolean; onPage: (p: number) => void }) {
+  const t = useTranslations("atlasVues");
+  const format = useFormatter();
+  const nf = (n: number) => format.number(n);
   const pages = Math.max(1, Math.ceil(total / parPage));
   const debut = total ? (page - 1) * parPage + 1 : 0;
   const fin = Math.min(total, page * parPage);
   return (
     <div className="pager hint">
       <span className="num">
-        {formaterNombre(debut)} à {formaterNombre(fin)} sur {formaterNombre(total)}. Cliquez une ligne pour la fiche complète.
+        {t("pager.resume", { debut: nf(debut), fin: nf(fin), total: nf(total) })}
       </span>
       <div>
-        <button type="button" className="x" aria-label="Page précédente" disabled={page <= 1 || busy} onClick={() => onPage(page - 1)}>
+        <button type="button" className="x" aria-label={t("pager.precedente")} disabled={page <= 1 || busy} onClick={() => onPage(page - 1)}>
           <Icone nom="retour" />
         </button>
         <span className="num">
-          {formaterNombre(page)} / {formaterNombre(Math.min(pages, 500))}
+          {nf(page)} / {nf(Math.min(pages, 500))}
         </span>
-        <button type="button" className="x" aria-label="Page suivante" disabled={page >= Math.min(pages, 500) || busy} onClick={() => onPage(page + 1)}>
+        <button type="button" className="x" aria-label={t("pager.suivante")} disabled={page >= Math.min(pages, 500) || busy} onClick={() => onPage(page + 1)}>
           <Icone nom="chev" />
         </button>
       </div>
@@ -371,6 +388,8 @@ export function VueTableau({
   /** Propose « Effacer les filtres » quand aucune entreprise ne correspond. */
   onEffacerFiltres?: () => void;
 }) {
+  const t = useTranslations("atlasVues");
+  const locale = useLocale();
   const [page, setPage] = useState(1);
   const [apercu, setApercu] = useState<ApercuMarche | null>(null);
   const [busy, setBusy] = useState(false);
@@ -423,27 +442,27 @@ export function VueTableau({
       <div className="tools">
         {base === "maitre" ? (
           <>
-            <span>Toutes les entreprises actives de France (base maître) : identité et lieu. Les coordonnées s&apos;ouvrent dans la fiche des entreprises contactables.</span>
+            <span>{t("tableau.baseMaitre")}</span>
             <SelecteurColonnes
-              champs={COLONNES_MAITRE_CHOIX.map((id) => ({ ...(index.get(id) ?? {}), id, libelle: libelleColonne(id, index), groupe: "Base maître" }) as ChampInfo)}
+              champs={COLONNES_MAITRE_CHOIX.map((id) => ({ ...(index.get(id) ?? {}), id, libelle: libelleColonne(id, index, locale), groupe: t("tableau.groupeBaseMaitre") }) as ChampInfo)}
               colonnes={colsMaitre}
               onChange={choisirMaitre}
             />
           </>
         ) : (
           <>
-            <span>Entreprises contactables du marché ou de la cible, par ordre du catalogue.</span>
+            <span>{t("tableau.contactables")}</span>
             <SelecteurColonnes champs={champs} colonnes={colonnes} onChange={onColonnes} />
           </>
         )}
       </div>
       {sansCritere ? (
-        <Vide texte="Choisissez une activité, un nom ou un département (Filtres, ou un métier dans « Taille du marché ») pour lister les entreprises." />
+        <Vide texte={t("tableau.sansCritere")} />
       ) : (
         <>
       {erreur && <Erreur texte={erreur} onReessayer={() => setEssai((n) => n + 1)} />}
       {!apercu && !erreur && <Chargement />}
-      {apercu && apercu.lignes.length === 0 && <Vide texte="Aucune entreprise ne répond à ces filtres." onEffacer={filtre.conditions.length ? onEffacerFiltres : undefined} />}
+      {apercu && apercu.lignes.length === 0 && <Vide texte={t("tableau.aucune")} onEffacer={filtre.conditions.length ? onEffacerFiltres : undefined} />}
       {apercu && apercu.lignes.length > 0 && (
         <>
           {apercu.coordonnees_retirees && <p className="hint note-plan" role="note">{apercu.coordonnees_retirees}</p>}
@@ -482,6 +501,9 @@ export function VuePriorite({
   onFiche: (siren: string, nom: string) => void;
   rafraichir: number;
 }) {
+  const t = useTranslations("atlasVues");
+  const locale = useLocale();
+  const format = useFormatter();
   const [lignes, setLignes] = useState<LigneEditeur[]>(() => lignesDepuis(scoring?.criteres ?? []));
   const [erreurs, setErreurs] = useState<string[]>([]);
   const [envoi, setEnvoi] = useState(false);
@@ -512,7 +534,7 @@ export function VuePriorite({
   }, [aScoring, segmentId, page, versionComparee, cleScoring, rafraichir]);
 
   const enregistrer = async () => {
-    const r = validerCriteres(lignes, index);
+    const r = validerCriteres(lignes, index, locale);
     if (!r.ok) return setErreurs(r.erreurs);
     setEnvoi(true);
     setErreurs([]);
@@ -528,7 +550,7 @@ export function VuePriorite({
   };
 
   const poidsTotal = lignes.reduce((a, l) => a + (Number(l.poids.replace(",", ".")) || 0), 0);
-  const suggestions = suggestionsRestantes(lignes, index);
+  const suggestions = suggestionsRestantes(lignes, index, locale);
   const [copie, setCopie] = useState(false);
   const [propose, setPropose] = useState<{ busy: boolean; texte: string | null }>({ busy: false, texte: null });
   const proposer = async () => {
@@ -540,8 +562,8 @@ export function VuePriorite({
       const deja = new Set(lignes.map(({ champ, op, saisie }) => JSON.stringify([[champ, op, saisie]])));
       const neuves = r.regles.filter((x) => !deja.has(corps({ ...x.condition, poids: x.points })));
       if (neuves.length) setLignes((l) => [...l, ...lignesDepuis(neuves.map((x) => ({ ...x.condition, poids: x.points })))]);
-      const pct = (n: number) => n.toLocaleString("fr-FR", { maximumFractionDigits: 1 });
-      setPropose({ busy: false, texte: r.message ?? r.regles.map((x) => `${x.libelle} : ${x.part_montant_pct !== undefined ? `${pct(x.part_montant_pct)} % de vos ventes (${pct(x.moyenne ?? 0)} € par client contre ${pct(x.moyenne_autres ?? 0)} €)` : `${pct(x.part_clients_pct)} % de vos clients`}, ${pct(x.part_segment_pct)} % de la cible`).join(" · ") });
+      const pct = (n: number) => format.number(n, { maximumFractionDigits: 1 });
+      setPropose({ busy: false, texte: r.message ?? r.regles.map((x) => (x.part_montant_pct !== undefined ? t("priorite.regleVentes", { libelle: x.libelle, part: pct(x.part_montant_pct), moyenne: pct(x.moyenne ?? 0), autres: pct(x.moyenne_autres ?? 0), segment: pct(x.part_segment_pct) }) : t("priorite.regleClients", { libelle: x.libelle, part: pct(x.part_clients_pct), segment: pct(x.part_segment_pct) }))).join(" · ") });
     } catch (e) {
       setPropose({ busy: false, texte: texteErreur(e) });
     }
@@ -550,28 +572,28 @@ export function VuePriorite({
   return (
     <div className="prio">
       <section className="ed" aria-labelledby="atlas-prio-titre">
-        <h3 id="atlas-prio-titre">Priorité{scoring ? ` · v${scoring.version}` : ""}</h3>
+        <h3 id="atlas-prio-titre">{t("priorite.titre")}{scoring ? ` · v${scoring.version}` : ""}</h3>
         <p className="callout">
-          Une règle = une condition et des points. Les entreprises qui cumulent le plus de points sont contactées en premier (score ramené sur 100).
+          {t("priorite.regle")}
         </p>
         {peutEcrire && (
           <div className="ia-reco">
-            <b>Hautement recommandé : laissez votre IA écrire les règles.</b>
-            <span>Elle connaît les champs et les essaie sur la cible ; vous validez.</span>
+            <b>{t("priorite.recommande")}</b>
+            <span>{t("priorite.recommandeAide")}</span>
             <button
               type="button"
               className="btn"
               onClick={() => {
-                void navigator.clipboard?.writeText(DEMANDE_PRIORITE).then(() => {
+                void navigator.clipboard?.writeText(demandePriorite(locale)).then(() => {
                   setCopie(true);
                   setTimeout(() => setCopie(false), 1500);
                 });
               }}
             >
-              {copie ? "Demande copiée" : "Copier la demande pour l'IA"}
+              {copie ? t("priorite.demandeCopiee") : t("priorite.copierDemande")}
             </button>
             <button type="button" className="btn" disabled={propose.busy} onClick={() => void proposer()}>
-              {propose.busy ? "Comparaison…" : "Proposer d'après mes clients et ventes"}
+              {propose.busy ? t("priorite.comparaison") : t("priorite.proposer")}
             </button>
             {propose.texte && <span role="status">{propose.texte}</span>}
           </div>
@@ -580,16 +602,16 @@ export function VuePriorite({
           <>
             <EditeurConditions champs={champs} index={index} lignes={lignes} onChange={setLignes} avecPoids />
             {suggestions.length > 0 && (
-              <div className="sugg" aria-label="Règles suggérées">
-                <span className="hint">Ajouter en un clic :</span>
+              <div className="sugg" aria-label={t("priorite.reglesSuggerees")}>
+                <span className="hint">{t("priorite.ajouterUnClic")}</span>
                 {suggestions.map((r) => (
                   <button key={r.id} type="button" className="chip" onClick={() => setLignes((l) => [...l, ...lignesDepuis([{ ...r.condition, poids: r.points }])])}>
-                    + {r.libelle} · {libellePoints(r.points)}
+                    + {r.libelle} · {libellePoints(r.points, locale)}
                   </button>
                 ))}
               </div>
             )}
-            {lignes.length > 0 && <p className="hint num">Total : {libellePoints(Math.round(poidsTotal * 10) / 10)}</p>}
+            {lignes.length > 0 && <p className="hint num">{t("priorite.total", { points: libellePoints(Math.round(poidsTotal * 10) / 10, locale) })}</p>}
             {erreurs.length > 0 && (
               <ul className="msg" role="alert" style={{ paddingLeft: 18, margin: 0 }}>
                 {erreurs.map((e) => (
@@ -599,7 +621,7 @@ export function VuePriorite({
             )}
             <div>
               <button type="button" className="btn pri" onClick={enregistrer} disabled={envoi || lignes.length === 0}>
-                {envoi ? "Enregistrement…" : scoring ? "Enregistrer une nouvelle version" : "Créer la priorité"}
+                {envoi ? t("priorite.enregistrement") : scoring ? t("priorite.nouvelleVersion") : t("priorite.creer")}
               </button>
             </div>
           </>
@@ -607,22 +629,22 @@ export function VuePriorite({
           <ul className="hint" style={{ margin: 0, paddingLeft: 18 }}>
             {(scoring?.criteres ?? []).map((c, i) => (
               <li key={i}>
-                {phraseCondition(c, index)} · +{libellePoints(c.poids)}
+                {phraseCondition(c, index, locale)} · +{libellePoints(c.poids, locale)}
               </li>
             ))}
-            {!scoring && <li>Aucune priorité définie. Lecture seule sur cet espace.</li>}
+            {!scoring && <li>{t("priorite.aucunePriorite")}</li>}
           </ul>
         )}
       </section>
 
       <section aria-labelledby="atlas-classement-titre" style={{ minWidth: 0 }}>
         <h3 id="atlas-classement-titre" className="hint" style={{ margin: "0 0 10px", fontWeight: 500 }}>
-          Classement{versionComparee ? ` selon la v${versionComparee} (comparaison)` : ""}
+          {versionComparee ? t("priorite.classementSelon", { version: versionComparee }) : t("priorite.classement")}
         </h3>
-        {!scoring && <Vide texte="Ajoutez des règles pour classer la cible." />}
+        {!scoring && <Vide texte={t("priorite.ajoutezRegles")} />}
         {scoring && erreur && <Erreur texte={erreur} />}
         {scoring && !apercu && !erreur && <Chargement />}
-        {scoring && apercu && apercu.lignes.length === 0 && <Vide texte="Aucune entreprise dans cette cible." />}
+        {scoring && apercu && apercu.lignes.length === 0 && <Vide texte={t("priorite.aucuneCible")} />}
         {scoring && apercu && apercu.lignes.length > 0 && (
           <>
             {apercu.coordonnees_retirees && <p className="hint note-plan" role="note">{apercu.coordonnees_retirees}</p>}

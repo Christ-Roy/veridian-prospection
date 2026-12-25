@@ -54,7 +54,7 @@ Format : `docs/ORGANISATION-AS-CODE.md`, exemple : `exemples/organisation.exempl
 | `outil:admin` | Exécute un outil MCP dans une organisation (--org), avec la connexion de l'opérateur ou un compte de service d'organisation (--compte-service <PRÉFIXE du coffre>). | `POST /api/mcp` |
 | `statut` | Contrôles détaillés (base, authentification) et leurs durées, pour la surveillance. Un anonyme ne lit que l'état global. | `GET /api/status` |
 | `utilisateur` | Un compte et ses espaces, par hub_user_id ou adresse (ce que lit `hub reconcile`). | `GET /api/users/by-email` |
-| `utilisateur:sync` | Copie d'un compte du Hub : {hub_user_id, email?, name?, deleted?, revoke_sessions?}. | `POST /api/hub/users/sync` |
+| `utilisateur:sync` | Copie d'un compte du Hub : {hub_user_id, email?, name?, locale?, deleted?, revoke_sessions?}. | `POST /api/hub/users/sync` |
 | `utilisateurs` | Comptes connus de Prospection et leur lien au Hub (relevé de réconciliation). | `GET /api/hub/users` |
 
 ## Commandes `prospection`

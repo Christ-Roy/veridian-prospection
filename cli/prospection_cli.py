@@ -340,7 +340,7 @@ def c_utilisateurs(a):
     sortie(*hmac_hub("GET", "/api/hub/users" + (("?" + a.requete) if a.requete else "")))
 
 
-@commande("utilisateur:sync", "admin", "Copie d'un compte du Hub : {hub_user_id, email?, name?, deleted?, revoke_sessions?}.",
+@commande("utilisateur:sync", "admin", "Copie d'un compte du Hub : {hub_user_id, email?, name?, locale?, deleted?, revoke_sessions?}.",
           [("POST", "/api/hub/users/sync")], [A("--json", required=True)])
 def c_utilisateur_sync(a):
     sortie(*hmac_hub("POST", "/api/hub/users/sync", _corps(a)))

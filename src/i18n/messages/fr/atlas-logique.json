@@ -1,0 +1,376 @@
+{
+  "op": {
+    "egal": "est égal à",
+    "contient": "contient",
+    "renseigne": "renseigné",
+    "dans": "parmi",
+    "hors": "hors de",
+    "min": "au moins",
+    "max": "au plus",
+    "entre": "entre",
+    "apres": "à partir du",
+    "avant": "avant le",
+    "est": "est",
+    "renseigneOuNon": "renseigné ou non"
+  },
+  "phrase": {
+    "nonRenseigne": "non renseigné",
+    "renseigne": "renseigné",
+    "non": "non",
+    "oui": "oui",
+    "ouiMaj": "Oui",
+    "nonMaj": "Non",
+    "egalDeuxPoints": "{nom} : {v}",
+    "entre": "{nom} entre {a} et {b}",
+    "valeur": "« {v} »",
+    "et": " et ",
+    "toutes": "Toutes les entreprises",
+    "excluesIncluses": "entreprises exclues du ciblage incluses",
+    "etAutre": {
+      "un": "et {n} autre",
+      "autre": "et {n} autres"
+    },
+    "point": {
+      "un": "{n} point",
+      "autre": "{n} points"
+    },
+    "jonctionMarche": " › "
+  },
+  "saisie": {
+    "erreurChamp": "{champ} : {m}",
+    "operateurImpossible": "opérateur impossible",
+    "saisirTexte": "saisissez un texte",
+    "max200": "200 caractères au plus",
+    "ajouterValeur": "ajoutez au moins une valeur",
+    "max300": "300 valeurs au plus",
+    "max100": "100 caractères au plus par valeur",
+    "deuxNombres": "saisissez deux nombres",
+    "minMax": "le minimum dépasse le maximum",
+    "unNombre": "saisissez un nombre",
+    "dateFormat": "date attendue au format AAAA-MM-JJ",
+    "champInconnu": "champ inconnu « {champ} »",
+    "poids": "poids entre {min} et {max}",
+    "ajouterCritere": "ajoutez au moins un critère"
+  },
+  "colonnes": {
+    "score": "Score",
+    "enseigne": "Enseigne",
+    "forme": "Type de structure",
+    "a_email": "Email connu",
+    "a_telephone": "Téléphone connu",
+    "a_site": "Site connu",
+    "prospectable": "Contactable",
+    "contact": "Contact"
+  },
+  "contact": {
+    "email": "Email",
+    "tel": "Tél.",
+    "site": "Site",
+    "separateur": " · "
+  },
+  "fiche": {
+    "sansNom": "Entreprise",
+    "siteLie": "Site lié (publie le SIREN, pas forcément l'officiel)",
+    "l": {
+      "siren": "SIREN",
+      "nom": "Nom",
+      "forme_juridique": "Forme juridique",
+      "categorie": "Catégorie",
+      "date_creation": "Date de création",
+      "capital": "Capital",
+      "statut": "Statut",
+      "procedure": "Procédure",
+      "date_procedure": "Date de procédure",
+      "naf": "Code NAF",
+      "secteur": "Secteur",
+      "activite": "Activité",
+      "services": "Services",
+      "idcc": "Convention collective",
+      "opco": "OPCO",
+      "commune": "Commune",
+      "code_postal": "Code postal",
+      "departement": "Département",
+      "commune_insee": "Commune (INSEE)",
+      "role": "Rôle",
+      "email": "Email",
+      "email_verifie": "Email vérifié",
+      "type_email": "Type d'email",
+      "verification": "Vérification de l'email",
+      "preuve": "Preuve de l'email",
+      "email_envoyable": "Email envoyable",
+      "motif_email": "Pourquoi l'email n'est pas envoyable",
+      "telephone_envoyable": "Téléphone utilisable",
+      "messagerie": "Messagerie",
+      "telephone": "Téléphone",
+      "delivrable": "Joignable par un canal",
+      "site": "Site web",
+      "utilises": "Utilisés",
+      "dernier": "Dernier signal",
+      "date_dernier": "Le",
+      "types_12_mois": "Sur 12 mois",
+      "nombre_12_mois": "Nombre sur 12 mois",
+      "recents": "Derniers événements",
+      "types": "Types",
+      "cites": "Cités sur le site, sans preuve d'usage",
+      "domaines": "Domaines",
+      "niveau": "Niveau du site",
+      "obsolete": "Site obsolète",
+      "https": "HTTPS",
+      "responsive": "Adapté au mobile",
+      "outil": "Outil du site",
+      "ecommerce": "Vente en ligne",
+      "plateforme_ecommerce": "Plateforme de vente",
+      "chiffre_affaires": "Chiffre d'affaires",
+      "resultat_net": "Résultat net",
+      "ebe": "EBE",
+      "tresorerie_nette": "Trésorerie nette",
+      "annee": "Exercice",
+      "croissance_pct": "Croissance",
+      "tendance": "Tendance",
+      "effectif": "Effectif (salariés)",
+      "taille": "Taille",
+      "maison_mere": "Maison mère",
+      "filiales": "Filiales",
+      "tete_de_groupe": "Tête de groupe",
+      "taille_groupe": "Taille du groupe",
+      "rge": "Label RGE",
+      "qualiopi": "Qualiopi",
+      "bio": "Label bio",
+      "ess": "ESS",
+      "marches_publics": "Marchés publics remportés",
+      "montant_marches": "Montant des marchés",
+      "permis_3_ans": "Permis (3 ans)",
+      "aides_minimis": "Aides de minimis",
+      "score_odh": "Score",
+      "grade": "Grade",
+      "confiance": "Confiance",
+      "blocages": "Blocages"
+    },
+    "themes": {
+      "identite": "Identité",
+      "activite": "Activité",
+      "lieu": "Lieu",
+      "dirigeant": "Dirigeant",
+      "contact": "Contact",
+      "web": "Site web",
+      "logiciels": "Logiciels",
+      "finances": "Finances",
+      "groupe": "Groupe",
+      "evolutions": "Évolutions récentes",
+      "signaux": "Signaux",
+      "qualite": "Qualité"
+    },
+    "eurosM": "{n} M€",
+    "eurosK": "{n} k€",
+    "euros": "{n} €"
+  },
+  "flux": {
+    "sansDossier": "Sans dossier",
+    "creation": "création",
+    "sansChangement": "sans changement de filtre",
+    "marche": "Marché",
+    "interface": "Interface",
+    "assistantIA": "Assistant IA",
+    "ia": "IA",
+    "cree": "{ia} a créé « {nom} »",
+    "priorite": "{ia} a revu la priorité de « {nom} » (v{v})",
+    "modifie": "{ia} a modifié « {nom} » (v{v})"
+  },
+  "kpis": {
+    "entreprises": "entreprises sur le marché",
+    "prospectables": "contactables",
+    "email_envoyable": "email envoyable",
+    "telephone_envoyable": "téléphone utilisable",
+    "signal_90j": "ont bougé ces 90 jours",
+    "total": "entreprises",
+    "email": "avec email",
+    "envoyable": "email envoyable",
+    "dirigeant": "dirigeants identifiés"
+  },
+  "carte": {
+    "france": "France",
+    "etAutres": "et {n} autres",
+    "regions": {
+      "ARA": "Auvergne-Rhône-Alpes",
+      "BFC": "Bourgogne-Franche-Comté",
+      "BRE": "Bretagne",
+      "CVL": "Centre-Val de Loire",
+      "COR": "Corse",
+      "GES": "Grand Est",
+      "HDF": "Hauts-de-France",
+      "IDF": "Île-de-France",
+      "NOR": "Normandie",
+      "NAQ": "Nouvelle-Aquitaine",
+      "OCC": "Occitanie",
+      "PDL": "Pays de la Loire",
+      "PAC": "Provence-Alpes-Côte d'Azur"
+    }
+  },
+  "clients": {
+    "zero": "0 %",
+    "pourcent": "{p} %"
+  },
+  "liaisons": {
+    "crm": "le CRM",
+    "mail": "Mail",
+    "eteintes": {
+      "plusieurs": "Envoi vers {noms} indisponible : ces applications ne sont pas ouvertes dans votre organisation, ou leurs liaisons ont été coupées.",
+      "une": "Envoi vers {noms} indisponible : cette application n'est pas ouverte dans votre organisation, ou sa liaison a été coupée."
+    },
+    "reseau": "Réseau indisponible. Vous pouvez réessayer, rien ne sera créé deux fois.",
+    "session": "Session expirée : reconnectez-vous.",
+    "envoiImpossible": "Envoi impossible ({status}).",
+    "refuseCrm": "Refusé par le CRM.",
+    "dejaCrm": "Déjà dans votre CRM.",
+    "sansTelephone": " Le téléphone a été refusé, il reste dans la note de la tâche.",
+    "creeeCrm": "Société ajoutée à votre CRM.",
+    "completeeCrm": "Société complétée dans votre CRM.",
+    "crmCreees": {
+      "un": "{n} société ajoutée",
+      "autre": "{n} sociétés ajoutées"
+    },
+    "crmCompletees": {
+      "un": "{n} société complétée",
+      "autre": "{n} sociétés complétées"
+    },
+    "crmDeja": {
+      "un": "{n} société déjà dans le CRM",
+      "autre": "{n} sociétés déjà dans le CRM"
+    },
+    "crmRetirees": {
+      "un": "{n} société qui n'est plus contactable, non envoyée",
+      "autre": "{n} sociétés qui n'est plus contactable, non envoyée"
+    },
+    "crmRefusees": {
+      "un": "{n} société refusée par le CRM",
+      "autre": "{n} sociétés refusées par le CRM"
+    },
+    "mailCrees": {
+      "un": "{n} nouveau contact créé",
+      "autre": "{n} nouveaux contacts créés"
+    },
+    "mailACreer": {
+      "un": "{n} nouveau contact à créer",
+      "autre": "{n} nouveaux contacts à créer"
+    },
+    "mailACreerAuPlus": {
+      "un": "{n} nouveau contact à créer au plus",
+      "autre": "{n} nouveaux contacts à créer au plus"
+    },
+    "mailExistants": {
+      "un": "{n} contact déjà dans Mail, fiche laissée intacte",
+      "autre": "{n} contacts déjà dans Mail, fiche laissée intacte"
+    },
+    "mailEcartes": {
+      "un": "{n} contact écarté par Mail",
+      "autre": "{n} contacts écartés par Mail"
+    },
+    "mailMotif": "– {motif} : {n}",
+    "mailRetirees": {
+      "un": "{n} entreprise retirée, plus contactable",
+      "autre": "{n} entreprises retirées, plus contactables"
+    },
+    "mailExact": "Compte exact à l'ajout : la règle d'un seul contact par domaine s'applique aussi d'une page de 1 000 à l'autre.",
+    "motifs": {
+      "doublon_domaine_dans_le_lot": "un seul contact par domaine d'entreprise",
+      "domaine_deja_present": "domaine d'entreprise déjà dans Mail (un seul contact par domaine)",
+      "doublon_siren_dans_le_lot": "entreprise en double",
+      "siren_deja_present": "entreprise déjà dans Mail",
+      "doublon_email_dans_le_lot": "adresse en double",
+      "desinscrit": "désinscrits",
+      "plainte": "plaintes",
+      "rebond": "adresses en erreur",
+      "email_invalide": "adresses invalides",
+      "contact_invalide": "contacts illisibles",
+      "ecriture_refusee": "refusés à l'écriture"
+    }
+  },
+  "lignes": {
+    "regles": {
+      "email_envoyable": "Email envoyable",
+      "telephone_envoyable": "Téléphone utilisable",
+      "dirigeant": "Dirigeant identifié",
+      "site": "Site web connu",
+      "signal_90j": "A bougé ces 90 jours (dirigeant, siège, établissement…)",
+      "chiffre_affaires": "Chiffre d'affaires publié"
+    },
+    "demande": "Avec Veridian (Atlas), propose des règles de priorité simples pour ma cible (une condition et des points chacune) pour la prospection à froid, explique-les en une phrase, puis enregistre-les."
+  },
+  "marche": {
+    "axes": {
+      "naf": "Code NAF",
+      "departement": "Département",
+      "effectif": "Tranche d'effectif",
+      "forme": "Type de structure",
+      "forme_juridique": "Forme juridique",
+      "annee_creation": "Année de création",
+      "diffusion": "Diffusion SIRENE"
+    },
+    "statuts": {
+      "actif": "Actives",
+      "ferme": "Fermées",
+      "tous": "Toutes"
+    },
+    "colonnes": {
+      "entreprises": {
+        "libelle": "Entreprises",
+        "aide": "Toutes les entreprises de la case, contactables ou non"
+      },
+      "email_connu": {
+        "libelle": "Email connu",
+        "aide": "Un email a été trouvé, même s'il a été écarté ensuite"
+      },
+      "email_envoyable": {
+        "libelle": "Email envoyable",
+        "aide": "Email qu'on peut utiliser pour un envoi"
+      },
+      "telephone_connu": {
+        "libelle": "Téléphone connu",
+        "aide": "Un téléphone a été trouvé"
+      },
+      "telephone_envoyable": {
+        "libelle": "Téléphone utilisable",
+        "aide": "Téléphone qu'on peut utiliser"
+      },
+      "site_connu": {
+        "libelle": "Site connu",
+        "aide": "Un site web a été trouvé"
+      },
+      "prospectables": {
+        "libelle": "Contactables",
+        "aide": "Entreprises qu'Atlas peut contacter : non exclues du ciblage (cessées, sans contact…)"
+      },
+      "signal_90j": {
+        "libelle": "Ont bougé (90 j)",
+        "aide": "Changement de dirigeant, de siège, nouvel établissement, rachat… ces 90 derniers jours : un motif d'appel"
+      }
+    },
+    "partMoinsDe1": "< 1 %",
+    "partPourcent": "{p} %",
+    "inconnu": "Inconnu",
+    "evoFois": "× {x} en dix ans",
+    "evoDiv": "÷ {x} en dix ans",
+    "evoStable": "stable sur dix ans",
+    "classes": {
+      "cNN": "Non renseignée",
+      "c00": "0 salarié",
+      "c01": "1 à 9",
+      "c11": "10 à 49",
+      "c21": "50 à 249",
+      "c32": "250 et plus"
+    }
+  },
+  "api": {
+    "reseau": "Réseau indisponible.",
+    "session": "Session expirée : reconnectez-vous.",
+    "aucunEspace": "Aucun espace Prospection ouvert pour ce compte.",
+    "nonPermise": "Cette action n'est pas permise sur votre espace.",
+    "tropDeRequetes": "Trop de requêtes, patientez quelques secondes.",
+    "serveur": "Erreur du serveur, réessayez.",
+    "erreurN": "Erreur {status}",
+    "inconnue": "Erreur inconnue",
+    "exportGratuit": "L'export est réservé aux plans payants Veridian.",
+    "exportTrop": "Trop d'exports cette heure.",
+    "exportImpossible": "Export impossible ({status})."
+  }
+}

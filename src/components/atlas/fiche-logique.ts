@@ -3,100 +3,27 @@
  * Logique pure (testée dans __tests__/atlas-ui).
  */
 import { libelleValeur } from "@/atlas/libelles";
+import type { Locale } from "@/i18n/locale";
+import { bcp47, fmt, TL } from "@/i18n/logique";
 
 import { formaterDate, formaterNombre } from "./logique";
 import type { Fiche, ValeurFiche } from "./types";
 
-export const THEMES: readonly { id: string; titre: string }[] = [
-  { id: "identite", titre: "Identité" },
-  { id: "activite", titre: "Activité" },
-  { id: "lieu", titre: "Lieu" },
-  { id: "dirigeant", titre: "Dirigeant" },
-  { id: "contact", titre: "Contact" },
-  { id: "web", titre: "Site web" },
-  { id: "logiciels", titre: "Logiciels" },
-  { id: "finances", titre: "Finances" },
-  { id: "groupe", titre: "Groupe" },
-  { id: "evolutions", titre: "Évolutions récentes" },
-  { id: "signaux", titre: "Signaux" },
-  { id: "qualite", titre: "Qualité" },
-];
+const IDS_THEMES = ["identite", "activite", "lieu", "dirigeant", "contact", "web", "logiciels", "finances", "groupe", "evolutions", "signaux", "qualite"] as const;
+export const themes = (locale: Locale = "fr"): { id: string; titre: string }[] => IDS_THEMES.map((id) => ({ id, titre: TL(locale).fiche.themes[id] }));
+export const THEMES: readonly { id: string; titre: string }[] = themes("fr");
 
-const LIBELLES: Record<string, string> = {
-  siren: "SIREN",
-  nom: "Nom",
-  forme_juridique: "Forme juridique",
-  categorie: "Catégorie",
-  date_creation: "Date de création",
-  capital: "Capital",
-  statut: "Statut",
-  procedure: "Procédure",
-  date_procedure: "Date de procédure",
-  naf: "Code NAF",
-  secteur: "Secteur",
-  activite: "Activité",
-  services: "Services",
-  idcc: "Convention collective",
-  opco: "OPCO",
-  commune: "Commune",
-  code_postal: "Code postal",
-  departement: "Département",
-  commune_insee: "Commune (INSEE)",
-  role: "Rôle",
-  email: "Email",
-  email_verifie: "Email vérifié",
-  type_email: "Type d'email",
-  verification: "Vérification de l'email",
-  preuve: "Preuve de l'email",
-  email_envoyable: "Email envoyable",
-  motif_email: "Pourquoi l'email n'est pas envoyable",
-  telephone_envoyable: "Téléphone utilisable",
-  messagerie: "Messagerie",
-  telephone: "Téléphone",
-  delivrable: "Joignable par un canal",
-  site: "Site web",
-  utilises: "Utilisés",
-  dernier: "Dernier signal",
-  date_dernier: "Le",
-  types_12_mois: "Sur 12 mois",
-  nombre_12_mois: "Nombre sur 12 mois",
-  recents: "Derniers événements",
-  types: "Types",
-  cites: "Cités sur le site, sans preuve d'usage",
-  domaines: "Domaines",
-  niveau: "Niveau du site",
-  obsolete: "Site obsolète",
-  https: "HTTPS",
-  responsive: "Adapté au mobile",
-  outil: "Outil du site",
-  ecommerce: "Vente en ligne",
-  plateforme_ecommerce: "Plateforme de vente",
-  chiffre_affaires: "Chiffre d'affaires",
-  resultat_net: "Résultat net",
-  ebe: "EBE",
-  tresorerie_nette: "Trésorerie nette",
-  annee: "Exercice",
-  croissance_pct: "Croissance",
-  tendance: "Tendance",
-  effectif: "Effectif (salariés)",
-  taille: "Taille",
-  maison_mere: "Maison mère",
-  filiales: "Filiales",
-  tete_de_groupe: "Tête de groupe",
-  taille_groupe: "Taille du groupe",
-  rge: "Label RGE",
-  qualiopi: "Qualiopi",
-  bio: "Label bio",
-  ess: "ESS",
-  marches_publics: "Marchés publics remportés",
-  montant_marches: "Montant des marchés",
-  permis_3_ans: "Permis (3 ans)",
-  aides_minimis: "Aides de minimis",
-  score_odh: "Score",
-  grade: "Grade",
-  confiance: "Confiance",
-  blocages: "Blocages",
-};
+/** Titre d'un thème de la fiche dans la langue de l'écran ; un thème inconnu garde son identifiant. */
+export function titreTheme(id: string, locale: Locale = "fr"): string {
+  const t = TL(locale).fiche.themes as Record<string, string>;
+  return Object.hasOwn(t, id) ? t[id] : id;
+}
+
+/** Libellé d'une ligne de la fiche (clé de l'API), dans la langue de l'écran ; une clé inconnue reste telle quelle. */
+export function libelleLigne(cle: string, locale: Locale = "fr"): string {
+  const t = TL(locale).fiche.l as Record<string, string>;
+  return Object.hasOwn(t, cle) ? t[cle] : cle;
+}
 
 const EUROS = new Set(["capital", "chiffre_affaires", "resultat_net", "ebe", "tresorerie_nette", "montant_marches"]);
 const DATES = new Set(["date_creation", "date_procedure", "date_dernier"]);
@@ -105,10 +32,11 @@ const MASQUES = new Set(["lieu.latitude", "lieu.longitude"]);
 /** Dans ces thèmes, « non » est l'absence d'un signal : on le masque. */
 const FAUX_MASQUE = new Set(["signaux"]);
 
-export function formaterEuros(n: number): string {
-  if (Math.abs(n) >= 1e6) return `${(n / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} M€`;
-  if (Math.abs(n) >= 1e3) return `${formaterNombre(Math.round(n / 1000))} k€`;
-  return `${formaterNombre(Math.round(n))} €`;
+export function formaterEuros(n: number, locale: Locale = "fr"): string {
+  const t = TL(locale).fiche;
+  if (Math.abs(n) >= 1e6) return fmt(t.eurosM, { n: (n / 1e6).toLocaleString(bcp47(locale), { maximumFractionDigits: 1 }) });
+  if (Math.abs(n) >= 1e3) return fmt(t.eurosK, { n: formaterNombre(Math.round(n / 1000), locale) });
+  return fmt(t.euros, { n: formaterNombre(Math.round(n), locale) });
 }
 
 export function formaterSiren(s: string): string {
@@ -135,37 +63,38 @@ export function lienValeur(cle: string, texte: string): string | undefined {
   return undefined;
 }
 
-export function formaterValeur(cle: string, v: Exclude<ValeurFiche, null>): string {
-  if (typeof v === "boolean") return v ? "Oui" : "Non";
+export function formaterValeur(cle: string, v: Exclude<ValeurFiche, null>, locale: Locale = "fr"): string {
+  if (typeof v === "boolean") return v ? TL(locale).phrase.ouiMaj : TL(locale).phrase.nonMaj;
   if (Array.isArray(v)) {
     // Pile logicielle : noms commerciaux plutôt qu'identifiants (odoo → Odoo, erp → ERP (gestion)).
     const champ = cle === "types" ? "type_logiciel" : cle === "utilises" || cle === "cites" ? "logiciel" : cle === "types_12_mois" ? "signal" : null;
-    return v.filter((x) => x.trim() !== "").map((x) => (champ ? libelleValeur(champ, x) : x)).join(cle === "recents" ? " ; " : ", ");
+    return v.filter((x) => x.trim() !== "").map((x) => (champ ? libelleValeur(champ, x, locale) : x)).join(cle === "recents" ? " ; " : ", ");
   }
   if (typeof v === "number") {
-    if (EUROS.has(cle)) return formaterEuros(v);
-    if (cle === "croissance_pct") return `${v > 0 ? "+" : ""}${v.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
+    if (EUROS.has(cle)) return formaterEuros(v, locale);
+    if (cle === "croissance_pct") return fmt(TL(locale).marche.partPourcent, { p: `${v > 0 ? "+" : ""}${v.toLocaleString(bcp47(locale), { maximumFractionDigits: 1 })}` });
     if (cle === "annee") return String(v);
-    return formaterNombre(v);
+    return formaterNombre(v, locale);
   }
-  if (DATES.has(cle)) return formaterDate(v);
+  if (DATES.has(cle)) return formaterDate(v, locale);
   if (cle === "siren") return formaterSiren(v);
-  return libelleValeur(cle, v);
+  return libelleValeur(cle, v, locale);
 }
 
 /** Thèmes dans l'ordre de la maquette ; valeurs vides et thèmes vides retirés ; thèmes inconnus à la fin. */
-export function themesFiche(f: Fiche): ThemeFiche[] {
-  const connus = new Set(THEMES.map((t) => t.id));
-  const ordre = [...THEMES, ...Object.keys(f).filter((k) => !connus.has(k)).map((id) => ({ id, titre: id }))];
+export function themesFiche(f: Fiche, locale: Locale = "fr"): ThemeFiche[] {
+  const liste = themes(locale);
+  const connus = new Set(liste.map((t) => t.id));
+  const ordre = [...liste, ...Object.keys(f).filter((k) => !connus.has(k)).map((id) => ({ id, titre: id }))];
   return ordre
     .map(({ id, titre }) => {
       const brut = f[id] ?? {};
       const lignes: LigneFiche[] = [];
       for (const [cle, v] of Object.entries(brut)) {
         if (MASQUES.has(`${id}.${cle}`) || v === null || estVide(v, id)) continue;
-        const texte = formaterValeur(cle, v);
+        const texte = formaterValeur(cle, v, locale);
         // Grande entreprise : ODH rattache un site qui publie le SIREN, pas forcément l'officiel (17/11, en correction chez ODH).
-        const libelle = id === "web" && cle === "site" && f.finances?.taille === "grande" ? "Site lié (publie le SIREN, pas forcément l'officiel)" : (LIBELLES[cle] ?? cle);
+        const libelle = id === "web" && cle === "site" && f.finances?.taille === "grande" ? TL(locale).fiche.siteLie : libelleLigne(cle, locale);
         lignes.push({ cle, libelle, texte, lien: lienValeur(cle, texte), mono: ["siren", "email", "telephone", "site", "code_postal", "commune_insee"].includes(cle) });
       }
       return { id, titre, lignes };
@@ -176,11 +105,11 @@ export function themesFiche(f: Fiche): ThemeFiche[] {
 const texte = (v: ValeurFiche | undefined) => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
 
 /** En-tête du volet : « SARL Martin » et « Plomberie · Lyon (69) ». */
-export function enteteFiche(f: Fiche, nomDeRepli = "Entreprise"): { titre: string; sous: string } {
+export function enteteFiche(f: Fiche, nomDeRepli?: string, locale: Locale = "fr"): { titre: string; sous: string } {
   const id = f.identite ?? {};
-  const nom = texte(id.nom) || nomDeRepli;
+  const nom = texte(id.nom) || (nomDeRepli ?? TL(locale).fiche.sansNom);
   const brute = texte(id.forme_juridique);
-  const forme = brute ? libelleValeur("forme_juridique", brute) : "";
+  const forme = brute ? libelleValeur("forme_juridique", brute, locale) : "";
   const activite = texte(f.activite?.activite) || texte(f.activite?.secteur);
   const commune = texte(f.lieu?.commune);
   const dep = texte(f.lieu?.departement);

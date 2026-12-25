@@ -1,3 +1,7 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+
 /** Icônes de la maquette (16 px, trait 1,5) : mêmes tracés, pour garder le dessin exact. */
 const TRACES = {
   carte: "M2 3.8l4-1.6 4 1.6 4-1.6v10l-4 1.6-4-1.6-4 1.6zM6 2.2v10M10 3.8v10",
@@ -40,13 +44,14 @@ export function Icone({ nom, className = "i", label }: { nom: NomIcone; classNam
   );
 }
 
-export function Chargement({ texte = "Chargement…" }: { texte?: string }) {
+export function Chargement({ texte }: { texte?: string }) {
+  const t = useTranslations("atlasApp.icones");
   return (
     <p className="loading" role="status">
       <svg className="i spin" viewBox="0 0 16 16" aria-hidden>
         <path d={TRACES.charge} />
       </svg>
-      {texte}
+      {texte ?? t("chargement")}
     </p>
   );
 }

@@ -5,6 +5,7 @@
  * cadre (une fenêtre qui refuserait chaque question ne s'affiche pas) ; null = rien (éteinte, Hub muet).
  * Jamais de champ de clé ; le mot n'apparaît que dans le lien replié vers la page du Hub (règle de Robert du 25/11, §5.24.2).
  */
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import type { AffichageMonIA } from "@/lib/hub/ia-etat";
@@ -15,6 +16,7 @@ import { Icone } from "./icones";
 type Props = { affichage: AffichageMonIA; hub: string; organisationHub: string | null; liens: LiensIA | null; retour: string; onFermer: () => void };
 
 function Copier({ texte, libelle }: { texte: string; libelle: string }) {
+  const t = useTranslations("atlasEnvois.monIa");
   const [fait, setFait] = useState(false);
   return (
     <button
@@ -27,7 +29,7 @@ function Copier({ texte, libelle }: { texte: string; libelle: string }) {
         });
       }}
     >
-      {fait ? "Copié" : libelle}
+      {fait ? t("copie") : libelle}
     </button>
   );
 }
@@ -45,18 +47,19 @@ export function lienConnecterClaude(hub: string, retour: string, cle = false): s
  * Aucune action IA ne part de l'app sans geste de l'utilisateur.
  */
 export function CarteRelierMonIA({ hub, liens, retour }: { hub: string; liens: LiensIA | null; retour: string }) {
+  const t = useTranslations("atlasEnvois.monIa");
   const autres = (liens?.assistants ?? []).filter((a) => a.cle !== "claude");
   return (
     <div className="mon-ia-carte" data-carte="relier-mon-ia">
-      <b>Connecter Claude</b>
-      <p>Connectez votre Claude une fois : il travaille dans Atlas à votre demande, et vous gardez la main sur tout.</p>
+      <b>{t("connecterClaude")}</b>
+      <p>{t("intro")}</p>
       <a className="btn pri" data-veridian-ia="connecter-claude" href={lienConnecterClaude(hub, retour)} target="_blank" rel="noopener noreferrer">
-        Connecter Claude
+        {t("connecterClaude")}
       </a>
       <details className="ia-options">
-        <summary>Autres options</summary>
+        <summary>{t("autresOptions")}</summary>
         <a className="btn" href={lienConnecterClaude(hub, retour, true)} target="_blank" rel="noopener noreferrer">
-          Utiliser une clé d&apos;API à la place
+          {t("cleApi")}
         </a>
         {autres.length > 0 && (
           <div className="ia-boutons">
@@ -72,14 +75,14 @@ export function CarteRelierMonIA({ hub, liens, retour }: { hub: string; liens: L
         )}
         {liens && (
           <div className="ia-copie">
-            <span className="lbl">Adresse MCP</span>
+            <span className="lbl">{t("adresseMcp")}</span>
             <code>{liens.url}</code>
-            <Copier texte={liens.url} libelle="Copier l'adresse" />
+            <Copier texte={liens.url} libelle={t("copierAdresse")} />
             {liens.claudeCode && (
               <>
-                <span className="lbl">Claude Code</span>
+                <span className="lbl">{t("claudeCode")}</span>
                 <code>{liens.claudeCode}</code>
-                <Copier texte={liens.claudeCode} libelle="Copier la commande" />
+                <Copier texte={liens.claudeCode} libelle={t("copierCommande")} />
               </>
             )}
           </div>
@@ -94,6 +97,7 @@ export function CarteRelierMonIA({ hub, liens, retour }: { hub: string; liens: L
  * « Connecter Claude » sans moteur (§5.24.2) ; rien sinon. Le cadre n'est jamais inséré avant le clic.
  */
 export function BoutonMonIA({ affichage, ouvert, onBasculer }: { affichage: AffichageMonIA; ouvert: boolean; onBasculer: () => void }) {
+  const t = useTranslations("atlasEnvois.monIa");
   if (!affichage) return null;
   const pret = affichage === "cadre";
   // La marque est le conteneur, le bouton est dedans : le cas 56 du Hub clique `[data-mon-ia] button` (b3ff834, 27/11).
@@ -102,29 +106,30 @@ export function BoutonMonIA({ affichage, ouvert, onBasculer }: { affichage: Affi
       <button
         type="button"
         className={ouvert ? "btn ghost on" : "btn ghost"}
-        title={pret ? "Discuter avec votre IA, qui agit dans Atlas" : "Connecter votre Claude à Atlas"}
+        title={pret ? t("titrePret") : t("titreSansMoteur")}
         aria-expanded={ouvert}
         aria-controls="atlas-mon-ia"
         onClick={onBasculer}
       >
-        {pret ? "Mon IA" : "Connecter Claude"}
+        {pret ? t("monIa") : t("connecterClaude")}
       </button>
     </span>
   );
 }
 
 export function FenetreMonIA({ affichage, hub, organisationHub, liens, retour, onFermer }: Props) {
+  const t = useTranslations("atlasEnvois.monIa");
   if (!affichage || !organisationHub) return null;
   return (
-    <aside id="atlas-mon-ia" className="mon-ia" role="dialog" aria-label="Mon IA" data-affichage={affichage}>
+    <aside id="atlas-mon-ia" className="mon-ia" role="dialog" aria-label={t("monIa")} data-affichage={affichage}>
       <div className="mon-ia-tete">
-        <b>Mon IA</b>
-        <button type="button" className="x" aria-label="Fermer Mon IA" onClick={onFermer}>
+        <b>{t("monIa")}</b>
+        <button type="button" className="x" aria-label={t("fermer")} onClick={onFermer}>
           <Icone nom="x" />
         </button>
       </div>
       {affichage === "cadre" ? (
-        <iframe title="Mon IA" src={`${hub}/ia/chat?app=prospection&tenant=${encodeURIComponent(organisationHub)}`} allow="clipboard-write" />
+        <iframe title={t("monIa")} src={`${hub}/ia/chat?app=prospection&tenant=${encodeURIComponent(organisationHub)}`} allow="clipboard-write" />
       ) : (
         <CarteRelierMonIA hub={hub} liens={liens} retour={retour} />
       )}

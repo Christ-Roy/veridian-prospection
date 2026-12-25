@@ -1,11 +1,11 @@
 "use client";
 
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { appeler, estAnnulation, texteErreur } from "./api";
 import { lireFichierClients, pourcent } from "./clients-logique";
 import { Chargement, Icone } from "./icones";
-import { formaterNombre } from "./logique";
 import { Volet } from "./volets";
 
 type Resume = { clients: number; maximum: number; ventes: number; montant_total: number; du: string | null; au: string | null; peut_ecrire: boolean; marches: { segment_id: string; nom: string; clients: number; entreprises: number; taux_pct: number | null; conditions_ignorees: number }[] };
@@ -16,6 +16,10 @@ const LOT = 5000;
 
 /** Mes clients : importer un fichier de SIREN ou SIRET, voir sa part de chaque marché. */
 export function VoletClients({ onChoisir, onChange, onFermer }: { onChoisir: (segmentId: string) => void; onChange: (clients: number) => void; onFermer: () => void }) {
+  const t = useTranslations("atlasVues");
+  const format = useFormatter();
+  const nf = (n: number) => format.number(n);
+  const locale = useLocale();
   const [resume, setResume] = useState<Resume | null>(null);
   const [texte, setTexte] = useState("");
   const [fichier, setFichier] = useState<string | null>(null);
@@ -37,17 +41,18 @@ export function VoletClients({ onChoisir, onChange, onFermer }: { onChoisir: (se
   }, [lire]);
 
   const { numeros, colonne, ecartes, ventes, colonneMontant, ventesEcartees } = useMemo(() => lireFichierClients(texte), [texte]);
-  const euros = (n: number) => n.toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+  const euros = (n: number) => format.number(n, { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+  const dateCourte = (iso: string) => new Date(iso).toLocaleDateString(locale);
   const charger = async (f: File | undefined) => {
     if (!f) return;
     setErreur(null);
     setFait(null);
-    if (f.size > 10_000_000) return setErreur("Fichier trop lourd : 10 Mo au plus.");
-    if (/\.xlsx?$/i.test(f.name)) return setErreur("Enregistrez d'abord votre tableau en CSV (Fichier, Enregistrer sous, CSV).");
+    if (f.size > 10_000_000) return setErreur(t("clients.fichierLourd"));
+    if (/\.xlsx?$/i.test(f.name)) return setErreur(t("clients.enregistrerCsv"));
     const octets = await f.arrayBuffer();
-    let t = new TextDecoder("utf-8").decode(octets);
-    if (t.includes("\uFFFD")) t = new TextDecoder("windows-1252").decode(octets);
-    setTexte(t);
+    let contenu = new TextDecoder("utf-8").decode(octets);
+    if (contenu.includes("\uFFFD")) contenu = new TextDecoder("windows-1252").decode(octets);
+    setTexte(contenu);
     setFichier(f.name);
   };
   const importer = async () => {
@@ -65,7 +70,7 @@ export function VoletClients({ onChoisir, onChange, onFermer }: { onChoisir: (se
           v.total = r.ventes;
           v.montant = r.montant_total;
         }
-        setFait(`${formaterNombre(v.ajoutees)} vente${v.ajoutees > 1 ? "s" : ""} ajoutée${v.ajoutees > 1 ? "s" : ""}${v.changees ? `, ${formaterNombre(v.changees)} corrigée${v.changees > 1 ? "s" : ""}` : ""}${v.inchangees ? `, ${formaterNombre(v.inchangees)} déjà là` : ""}, ${formaterNombre(v.clients_ajoutes)} nouveau${v.clients_ajoutes > 1 ? "x" : ""} client${v.clients_ajoutes > 1 ? "s" : ""}. ${formaterNombre(v.total)} ventes en tout, ${euros(v.montant)}.`);
+        setFait(`${t("clients.ventesAjoutees", { n: v.ajoutees, nf: nf(v.ajoutees) })}${v.changees ? `, ${t("clients.ventesCorrigees", { n: v.changees, nf: nf(v.changees) })}` : ""}${v.inchangees ? `, ${t("clients.dejaLa", { nf: nf(v.inchangees) })}` : ""}, ${t("clients.nouveauxClients", { n: v.clients_ajoutes, nf: nf(v.clients_ajoutes) })}. ${t("clients.ventesTotal", { nf: nf(v.total), montant: euros(v.montant) })}`);
         setTexte("");
         setFichier(null);
         await lire();
@@ -79,7 +84,7 @@ export function VoletClients({ onChoisir, onChange, onFermer }: { onChoisir: (se
         somme.deja += r.deja;
         somme.total = r.total;
       }
-      setFait(`${formaterNombre(somme.ajoutes)} ajouté${somme.ajoutes > 1 ? "s" : ""}${somme.deja ? `, ${formaterNombre(somme.deja)} déjà là` : ""}. ${formaterNombre(somme.total)} clients en tout.`);
+      setFait(`${t("clients.ajoutes", { n: somme.ajoutes, nf: nf(somme.ajoutes) })}${somme.deja ? `, ${t("clients.dejaLa", { nf: nf(somme.deja) })}` : ""}. ${t("clients.totalClients", { nf: nf(somme.total) })}`);
       setTexte("");
       setFichier(null);
       await lire();
@@ -90,7 +95,7 @@ export function VoletClients({ onChoisir, onChange, onFermer }: { onChoisir: (se
     }
   };
   const vider = async () => {
-    if (!window.confirm(`Retirer les ${formaterNombre(resume?.clients ?? 0)} clients importés et leurs ventes ? Vos marchés ne changent pas.`)) return;
+    if (!window.confirm(t("clients.confirmerRetrait", { nf: nf(resume?.clients ?? 0) }))) return;
     try {
       await appeler("retirer_clients", { tous: true });
       setFait(null);
@@ -102,11 +107,9 @@ export function VoletClients({ onChoisir, onChange, onFermer }: { onChoisir: (se
   const max = Math.max(0.0001, ...(resume?.marches ?? []).map((m) => m.taux_pct ?? 0));
 
   return (
-    <Volet titre="Mes clients" sous={resume ? `${formaterNombre(resume.clients)} client${resume.clients > 1 ? "s" : ""} importé${resume.clients > 1 ? "s" : ""}` : undefined} large onFermer={onFermer}>
+    <Volet titre={t("clients.titre")} sous={resume ? t("clients.sous", { n: resume.clients, nf: nf(resume.clients) }) : undefined} large onFermer={onFermer}>
       <p className="hint">
-        Importez vos clients par SIREN ou SIRET : Atlas mesure votre part de chaque marché, les signale dans les listes, et le filtre « Est déjà
-        client » les écarte de vos cibles. Un fichier de ventes (avec une colonne de montant, et si possible de date et de facture) sert aussi à
-        proposer des règles de priorité. On garde le numéro, le montant, la date et la référence, rien d&apos;autre.
+        {t("clients.intro")}
       </p>
       {erreur && (
         <p className="err" role="alert">
@@ -119,31 +122,31 @@ export function VoletClients({ onChoisir, onChange, onFermer }: { onChoisir: (se
         <>
           <label className="btn" style={{ alignSelf: "flex-start", cursor: "pointer" }}>
             <Icone nom="tableau" />
-            {fichier ?? "Choisir un fichier CSV"}
+            {fichier ?? t("clients.choisirFichier")}
             <input type="file" accept=".csv,.txt,text/csv,text/plain" className="sr-only" onChange={(e) => (void charger(e.target.files?.[0]), (e.target.value = ""))} />
           </label>
-          {!fichier && <textarea className="saisie-liste" rows={4} aria-label="Ou collez vos numéros" value={texte} onChange={(e) => (setTexte(e.target.value), setFait(null))} placeholder={"Ou collez vos SIREN ou SIRET, un par ligne"} />}
+          {!fichier && <textarea className="saisie-liste" rows={4} aria-label={t("clients.ariaColler")} value={texte} onChange={(e) => (setTexte(e.target.value), setFait(null))} placeholder={t("clients.placeholderColler")} />}
           {texte && (
             <p className="callout">
               {ventes
-                ? `${formaterNombre(ventes.length)} vente${ventes.length > 1 ? "s" : ""} lue${ventes.length > 1 ? "s" : ""}, ${euros(ventes.reduce((a, v) => a + v.montant, 0))} (colonne « ${colonneMontant} »), chez ${formaterNombre(numeros.length)} entreprise${numeros.length > 1 ? "s" : ""}${ventesEcartees ? ` · ${formaterNombre(ventesEcartees)} ligne${ventesEcartees > 1 ? "s" : ""} écartée${ventesEcartees > 1 ? "s" : ""} (numéro ou montant illisible)` : ""}`
+                ? `${t("clients.lectureVentes", { n: ventes.length, nf: nf(ventes.length), montant: euros(ventes.reduce((a, v) => a + v.montant, 0)), colonne: colonneMontant ?? "", e: numeros.length, enf: nf(numeros.length) })}${ventesEcartees ? ` · ${t("clients.lignesEcartees", { n: ventesEcartees, nf: nf(ventesEcartees) })}` : ""}`
                 : numeros.length
-                ? `${formaterNombre(numeros.length)} entreprise${numeros.length > 1 ? "s" : ""} reconnue${numeros.length > 1 ? "s" : ""}${colonne ? ` dans la colonne « ${colonne} »` : ""}${ecartes ? ` · ${formaterNombre(ecartes)} valeur${ecartes > 1 ? "s" : ""} écartée${ecartes > 1 ? "s" : ""} (numéro incomplet ou faux)` : ""}`
-                : "Aucun SIREN ni SIRET valide reconnu."}
+                ? `${t("clients.reconnues", { n: numeros.length, nf: nf(numeros.length) })}${colonne ? ` ${t("clients.dansColonne", { colonne })}` : ""}${ecartes ? ` · ${t("clients.valeursEcartees", { n: ecartes, nf: nf(ecartes) })}` : ""}`
+                : t("clients.aucunValide")}
             </p>
           )}
           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <button type="button" className="btn pri" disabled={busy || !numeros.length} onClick={() => void importer()}>
-              {busy ? "Import…" : ventes ? `Importer ${formaterNombre(ventes.length)} vente${ventes.length > 1 ? "s" : ""}` : `Importer ${numeros.length ? formaterNombre(numeros.length) : ""} client${numeros.length > 1 ? "s" : ""}`}
+              {busy ? t("clients.import") : ventes ? t("clients.importerVentes", { n: ventes.length, nf: nf(ventes.length) }) : t("clients.importerClients", { n: numeros.length, nf: numeros.length ? nf(numeros.length) : "" })}
             </button>
             {texte && !busy && (
               <button type="button" className="btn ghost" onClick={() => (setTexte(""), setFichier(null))}>
-                Annuler
+                {t("clients.annuler")}
               </button>
             )}
             {!texte && resume.clients > 0 && (
               <button type="button" className="btn ghost" onClick={() => void vider()}>
-                Tout retirer
+                {t("clients.toutRetirer")}
               </button>
             )}
           </div>
@@ -158,21 +161,21 @@ export function VoletClients({ onChoisir, onChange, onFermer }: { onChoisir: (se
         <div className="block">
           {resume.ventes > 0 && (
             <p className="hint">
-              {formaterNombre(resume.ventes)} ventes, {euros(resume.montant_total)}
-              {resume.du ? `, du ${new Date(resume.du).toLocaleDateString("fr-FR")} au ${new Date(resume.au!).toLocaleDateString("fr-FR")}` : ""}.
+              {t("clients.resumeVentes", { nf: nf(resume.ventes), montant: euros(resume.montant_total) })}
+              {resume.du ? `, ${t("clients.periode", { du: dateCourte(resume.du), au: dateCourte(resume.au!) })}` : ""}.
             </p>
           )}
-          <h3>Part de vos marchés</h3>
-          {resume.marches.length === 0 && <p className="empty">Créez un marché pour voir votre part.</p>}
+          <h3>{t("clients.partMarches")}</h3>
+          {resume.marches.length === 0 && <p className="empty">{t("clients.creerMarche")}</p>}
           <div className="hbars">
             {resume.marches.map((m) => (
-              <button type="button" className="hb lien" key={m.segment_id} title={`${formaterNombre(m.clients)} clients sur ${formaterNombre(m.entreprises)} entreprises${m.conditions_ignorees ? `, ${m.conditions_ignorees} filtre(s) hors du calcul` : ""}`} onClick={() => onChoisir(m.segment_id)}>
+              <button type="button" className="hb lien" key={m.segment_id} title={`${t("clients.titreMarche", { clients: nf(m.clients), entreprises: nf(m.entreprises) })}${m.conditions_ignorees ? `, ${t("clients.filtresIgnores", { n: m.conditions_ignorees })}` : ""}`} onClick={() => onChoisir(m.segment_id)}>
                 <span>{m.nom}</span>
                 <span className="t">
                   <i style={{ width: `${((m.taux_pct ?? 0) * 100) / max}%`, background: "var(--blue)" }} />
                 </span>
                 <span className="v num">
-                  {pourcent(m.taux_pct)} <small>({formaterNombre(m.clients)})</small>
+                  {pourcent(m.taux_pct, locale)} <small>({nf(m.clients)})</small>
                 </span>
               </button>
             ))}

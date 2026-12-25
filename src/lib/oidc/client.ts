@@ -5,6 +5,7 @@
  */
 import * as client from "openid-client";
 
+import { langueDe } from "@/i18n/locale";
 import { CHEMIN_RETOUR, EMETTEUR_DEFAUT, urlApp } from "./config";
 
 export const SCOPES = "openid email profile veridian";
@@ -66,6 +67,8 @@ export type ClaimsConnexion = {
   email: string;
   emailVerifie: boolean;
   nom: string | undefined;
+  /** Langue du Hub (claim standard `locale`, portée `profile`) réduite à « fr » ou « en » ; `undefined` si absente ou inconnue. */
+  locale: string | undefined;
   /** Organisations ouvertes au Hub (`veridian_orgs`), les fermées exclues par le Hub ; `null` si le claim est absent. */
   orgs: { id: string; role: string }[] | null;
   /** id_token brut, pour demander les poignées de délégation au Hub (jamais stocké ni journalisé). */
@@ -96,6 +99,7 @@ export async function echangerCode(urlRetour: URL, t: { state: string; nonce: st
     email,
     emailVerifie: c.email_verified === true,
     nom: typeof c.name === "string" ? c.name : undefined,
+    locale: langueDe(c.locale) ?? undefined,
     orgs,
     idToken: String(jetons.id_token ?? ""),
   };

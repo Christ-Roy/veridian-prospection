@@ -3,7 +3,10 @@
  * (segments enfants) → Priorité (scoring) → Envoi. Plus la lecture des versions (diff, auteur IA) et
  * la détection de l'activité d'une IA entre deux relevés. Logique pure, testée dans __tests__/atlas-ui.
  */
-import { cheminDossier, phraseCondition, TEXTE_EXCLUES_INCLUSES } from "./logique";
+import type { Locale } from "@/i18n/locale";
+import { bcp47, fmt, plur, TL } from "@/i18n/logique";
+
+import { cheminDossier, phraseCondition, texteExcluesIncluses } from "./logique";
 import type { Arbre, ChampInfo, Condition, Filtre, SegmentArbre } from "./types";
 
 // ---------------------------------------------------------------- marchés et cibles
@@ -45,15 +48,15 @@ export function ciblesDe(a: Arbre, marcheId: string): CibleRail[] {
 export type SectionRail = { id: string; nom: string; marches: SegmentArbre[] };
 
 /** Sections du rail : un dossier (chemin complet) par section, ses marchés dedans ; « Sans dossier » à la fin. */
-export function sectionsRail(a: Arbre): SectionRail[] {
+export function sectionsRail(a: Arbre, locale: Locale = "fr"): SectionRail[] {
   const dossiers = new Set(a.dossiers.map((d) => d.id));
   const marches = a.segments.filter((s) => estMarche(s, a));
   const sections: SectionRail[] = a.dossiers
     .map((d) => ({ id: d.id, nom: cheminDossier(a, d.id).join(" › "), marches: marches.filter((s) => s.dossier_id === d.id) }))
     .filter((s) => s.marches.length > 0)
-    .sort((x, y) => x.nom.localeCompare(y.nom, "fr"));
+    .sort((x, y) => x.nom.localeCompare(y.nom, locale));
   const libres = marches.filter((s) => !s.dossier_id || !dossiers.has(s.dossier_id));
-  if (libres.length) sections.push({ id: "", nom: "Sans dossier", marches: libres });
+  if (libres.length) sections.push({ id: "", nom: TL(locale).flux.sansDossier, marches: libres });
   return sections;
 }
 
@@ -70,17 +73,17 @@ export function etapeCourante(a: Arbre | null, id: string | null, vuePriorite: b
 // ---------------------------------------------------------------- versions
 
 /** Les différences entre deux filtres, en phrases : « + Département parmi Rhône (69) », « − Site web renseigné ». */
-export function diffFiltres(avant: Filtre | null, apres: Filtre, champs: ReadonlyMap<string, ChampInfo>): string[] {
-  if (!avant) return ["création"];
+export function diffFiltres(avant: Filtre | null, apres: Filtre, champs: ReadonlyMap<string, ChampInfo>, locale: Locale = "fr"): string[] {
+  if (!avant) return [TL(locale).flux.creation];
   const cle = (c: Condition) => JSON.stringify([c.champ, c.op, c.valeur]);
   const a = new Map(avant.conditions.map((c) => [cle(c), c]));
   const b = new Map(apres.conditions.map((c) => [cle(c), c]));
   const out = [
-    ...[...b].filter(([k]) => !a.has(k)).map(([, c]) => `+ ${phraseCondition(c, champs)}`),
-    ...[...a].filter(([k]) => !b.has(k)).map(([, c]) => `− ${phraseCondition(c, champs)}`),
+    ...[...b].filter(([k]) => !a.has(k)).map(([, c]) => `+ ${phraseCondition(c, champs, locale)}`),
+    ...[...a].filter(([k]) => !b.has(k)).map(([, c]) => `− ${phraseCondition(c, champs, locale)}`),
   ];
-  if (!!avant.inclure_bloques !== !!apres.inclure_bloques) out.push(`${apres.inclure_bloques ? "+" : "−"} ${TEXTE_EXCLUES_INCLUSES}`);
-  return out.length ? out : ["sans changement de filtre"];
+  if (!!avant.inclure_bloques !== !!apres.inclure_bloques) out.push(`${apres.inclure_bloques ? "+" : "−"} ${texteExcluesIncluses(locale)}`);
+  return out.length ? out : [TL(locale).flux.sansChangement];
 }
 
 export const estAuteurIA = (auteur: string) => auteur.startsWith("ia:");
@@ -110,24 +113,26 @@ export function fusionnerIAs(session: readonly IAVue[], connexions: readonly Con
 }
 
 /** « ia:claude-ai » → « Claude » ; « ia:chatgpt » → « ChatGPT » ; un humain → « Interface ». */
-export function nomAuteur(auteur: string): string {
-  if (!estAuteurIA(auteur)) return "Interface";
+export function nomAuteur(auteur: string, locale: Locale = "fr"): string {
+  const t = TL(locale).flux;
+  if (!estAuteurIA(auteur)) return t.interface;
   const client = auteur.slice(3).trim();
   const bas = client.toLowerCase();
-  if (bas.startsWith("mcpc_")) return "Assistant IA"; // identifiant OAuth opaque, sans nom donné par le Hub
+  if (bas.startsWith("mcpc_")) return t.assistantIA; // identifiant OAuth opaque, sans nom donné par le Hub
   if (bas.includes("claude") || bas.includes("anthropic")) return "Claude";
   if (bas.includes("chatgpt") || bas.includes("openai") || bas.includes("gpt")) return "ChatGPT";
   if (bas.includes("mistral") || bas.includes("lechat")) return "Mistral";
   if (bas.includes("gemini") || bas.includes("google")) return "Gemini";
-  return client ? client.charAt(0).toUpperCase() + client.slice(1) : "IA";
+  return client ? client.charAt(0).toUpperCase() + client.slice(1) : t.ia;
 }
 
 export const initialeAuteur = (nom: string) => (nom.trim().charAt(0) || "?").toUpperCase();
 
-export function formaterHorodatage(iso: string): string {
+export function formaterHorodatage(iso: string, locale: Locale = "fr"): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return `${d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })} ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
+  const l = bcp47(locale);
+  return `${d.toLocaleDateString(l, { day: "2-digit", month: "2-digit" })} ${d.toLocaleTimeString(l, { hour: "2-digit", minute: "2-digit" })}`;
 }
 
 // ---------------------------------------------------------------- présence de l'IA
@@ -152,10 +157,11 @@ export function segmentsChanges(avant: readonly SegmentArbre[] | null, apres: re
 }
 
 /** La phrase de la bulle d'activité : « Claude a modifié « Éleveurs bovins » (v4) ». */
-export function phraseActivite(ia: string, c: Changement): string {
-  if (c.nouveau) return `${ia} a créé « ${c.nom} »`;
-  if (c.scoring) return `${ia} a revu la priorité de « ${c.nom} » (v${c.apres})`;
-  return `${ia} a modifié « ${c.nom} » (v${c.apres})`;
+export function phraseActivite(ia: string, c: Changement, locale: Locale = "fr"): string {
+  const t = TL(locale).flux;
+  if (c.nouveau) return fmt(t.cree, { ia, nom: c.nom });
+  if (c.scoring) return fmt(t.priorite, { ia, nom: c.nom, v: c.apres });
+  return fmt(t.modifie, { ia, nom: c.nom, v: c.apres });
 }
 
 // ---------------------------------------------------------------- chiffres et entonnoir
@@ -179,21 +185,27 @@ export type Kpi = { id: string; libelle: string; condition: Condition | null; /*
  * Chiffres clés de l'étape marché, lus sur le cube (toutes les entreprises) : le marché, puis ce qu'on
  * peut en contacter. Les ids correspondent aux mesures d'analyser_marche.
  */
-export const KPIS_MARCHE: Kpi[] = [
-  { id: "entreprises", libelle: "entreprises sur le marché", condition: null },
-  { id: "prospectables", libelle: "contactables", condition: null, part: true },
-  { id: "email_envoyable", libelle: "email envoyable", condition: null, part: true },
-  { id: "telephone_envoyable", libelle: "téléphone utilisable", condition: null, part: true },
-  // Signaux d'ODH (cube v5) : les entreprises qui ont bougé, motif d'appel tout trouvé.
-  { id: "signal_90j", libelle: "ont bougé ces 90 jours", condition: null, part: true },
-];
+export function kpisMarche(locale: Locale = "fr"): Kpi[] {
+  const t = TL(locale).kpis;
+  return [
+    { id: "entreprises", libelle: t.entreprises, condition: null },
+    { id: "prospectables", libelle: t.prospectables, condition: null, part: true },
+    { id: "email_envoyable", libelle: t.email_envoyable, condition: null, part: true },
+    { id: "telephone_envoyable", libelle: t.telephone_envoyable, condition: null, part: true },
+    // Signaux d'ODH (cube v5) : les entreprises qui ont bougé, motif d'appel tout trouvé.
+    { id: "signal_90j", libelle: t.signal_90j, condition: null, part: true },
+  ];
+}
+/** Version française, pour qui n'a pas de langue sous la main (tests). */
+export const KPIS_MARCHE: Kpi[] = kpisMarche("fr");
 
 /** Chiffres clés : toujours le total, puis ceux dont le champ existe au catalogue. */
-export function kpisDisponibles(champs: ReadonlyMap<string, ChampInfo>): Kpi[] {
-  const kpis: Kpi[] = [{ id: "total", libelle: "entreprises", condition: null }];
-  if (champs.has("email")) kpis.push({ id: "email", libelle: "avec email", condition: { champ: "email", op: "renseigne", valeur: true } });
-  if (champs.has("email_envoyable")) kpis.push({ id: "envoyable", libelle: "email envoyable", condition: { champ: "email_envoyable", op: "est", valeur: true } });
-  if (champs.has("dirigeant")) kpis.push({ id: "dirigeant", libelle: "dirigeants identifiés", condition: { champ: "dirigeant", op: "renseigne", valeur: true } });
+export function kpisDisponibles(champs: ReadonlyMap<string, ChampInfo>, locale: Locale = "fr"): Kpi[] {
+  const t = TL(locale).kpis;
+  const kpis: Kpi[] = [{ id: "total", libelle: t.total, condition: null }];
+  if (champs.has("email")) kpis.push({ id: "email", libelle: t.email, condition: { champ: "email", op: "renseigne", valeur: true } });
+  if (champs.has("email_envoyable")) kpis.push({ id: "envoyable", libelle: t.envoyable, condition: { champ: "email_envoyable", op: "est", valeur: true } });
+  if (champs.has("dirigeant")) kpis.push({ id: "dirigeant", libelle: t.dirigeant, condition: { champ: "dirigeant", op: "renseigne", valeur: true } });
   return kpis;
 }
 
@@ -204,14 +216,14 @@ export type EtapeEntonnoir = { libelle: string; filtre: Filtre };
  * les entreprises) et on ajoute une à une celles du segment. Au plus `max` étapes, la dernière
  * portant toujours le filtre complet.
  */
-export function etapesEntonnoir(propres: readonly Condition[], heritees: readonly Condition[], inclureBloques: boolean, champs: ReadonlyMap<string, ChampInfo>, max = 8): EtapeEntonnoir[] {
+export function etapesEntonnoir(propres: readonly Condition[], heritees: readonly Condition[], inclureBloques: boolean, champs: ReadonlyMap<string, ChampInfo>, max = 8, locale: Locale = "fr"): EtapeEntonnoir[] {
   const base: Filtre = { conditions: [...heritees], inclure_bloques: inclureBloques };
-  const etapes: EtapeEntonnoir[] = [{ libelle: heritees.length ? "Marché" : "Toutes les entreprises", filtre: base }];
+  const etapes: EtapeEntonnoir[] = [{ libelle: heritees.length ? TL(locale).flux.marche : TL(locale).phrase.toutes, filtre: base }];
   const n = Math.min(propres.length, Math.max(1, max - 1));
   for (let i = 0; i < n; i++) {
     const derniere = i === n - 1;
     const conditions = derniere ? [...heritees, ...propres] : [...heritees, ...propres.slice(0, i + 1)];
-    const libelle = derniere && propres.length > n ? `${phraseCondition(propres[i], champs)} et ${propres.length - n} autres` : phraseCondition(propres[i], champs);
+    const libelle = derniere && propres.length > n ? `${phraseCondition(propres[i], champs, locale)} ${fmt(plur(locale, propres.length - n, TL(locale).phrase.etAutre), { n: propres.length - n })}` : phraseCondition(propres[i], champs, locale);
     etapes.push({ libelle, filtre: { conditions, inclure_bloques: inclureBloques } });
   }
   return etapes;

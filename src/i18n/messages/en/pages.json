@@ -1,0 +1,88 @@
+{
+  "meta": {
+    "description": "Analyse a market, define its targets, rank them by priority."
+  },
+  "chargement": "Loading...",
+  "login": {
+    "sousTitre": "Sign in with your Veridian account",
+    "dejaConnecte": "Already signed in as <fort>{email}</fort>",
+    "continuer": "Continue",
+    "changerDeCompte": "Switch account",
+    "seConnecter": "Sign in",
+    "voirMarches": "<lien>Browse French markets</lien>, no account needed",
+    "erreurs": {
+      "connexion": "Sign-in didn't go through. Please try again.",
+      "transaction": "The sign-in attempt has expired. Please try again.",
+      "hubIndisponible": "The Veridian sign-in service isn't responding. Please try again in a moment.",
+      "conflit": "This email address is already linked to another Veridian account. Please contact us.",
+      "subInvalide": "This Veridian account can't open Atlas. Please contact us.",
+      "rebondCoupe": "This sign-in link is no longer used. Click Sign in.",
+      "oidcInactif": "Veridian sign-in isn't configured on this server yet."
+    }
+  },
+  "espaces": {
+    "titre": "Choose an organization",
+    "intro": "You belong to several organizations. You can switch between them later from the menu.",
+    "erreur": "Can't choose right now. <lien>Continue</lien>",
+    "roles": {
+      "owner": "owner",
+      "admin": "administrator",
+      "member": "member",
+      "viewer": "read-only"
+    },
+    "membres": "{count, plural, one {# member} other {# members}}"
+  },
+  "marches": {
+    "titre": "French markets in figures",
+    "description": "How many companies in each industry, where they are, how big: French markets, industry by industry.",
+    "intro": "Pick an industry: how many companies, where they are, how big they are.",
+    "indisponible": "The list is temporarily unavailable. Please try again in a minute.",
+    "recherchePlaceholder": "Restaurant, veterinarian, 4711D…",
+    "rechercheAria": "Search for an industry",
+    "nbActivites": "{count, plural, one {# industry} other {# industries}}"
+  },
+  "marche": {
+    "introuvable": "Market not found",
+    "titreMeta": "{libelle}: the market in France",
+    "descriptionMeta": "How many companies, where, how big, how many new businesses: the “{libelle}” market (NAF {naf}) in figures.",
+    "indisponible": "The figures are temporarily unavailable. Please try again in a minute.",
+    "tousLesMarches": "All markets",
+    "naf": "NAF {naf}",
+    "intro": "The French market: how many companies, where they are, how big they are.",
+    "kpiEntreprises": "active companies",
+    "kpiContactables": "reachable ({pct})",
+    "kpiEmail": "with a usable email",
+    "kpiTelephone": "with a usable phone number",
+    "pourcent": "{valeur}%",
+    "departements": "Top departments",
+    "creations": "New businesses per year",
+    "creationsAria": "New businesses per year, from {debut} to {fin}",
+    "creationsNote": "Companies still active today, by year of creation. The current year is incomplete.",
+    "tailles": "Size (employees)",
+    "creationsTitre": "{annee}: {n}"
+  },
+  "cadre": {
+    "seConnecter": "Sign in",
+    "creerCompte": "Create an account",
+    "pied": "Counts of active companies, based on the Sirene register and the public sources gathered by Veridian. No personal data.",
+    "invitationVotre": "Go further on your market",
+    "invitationCe": "Go further on this market",
+    "invitationTexte": "The map down to the municipality, your penetration rate, your ranked targets, and your AI connected to it. Free to start.",
+    "ouvrirAtlas": "Open Atlas"
+  },
+  "introuvable": {
+    "titreMeta": "Page not found · Atlas",
+    "titre": "This page doesn't exist",
+    "texte": "The address is outdated or mistyped. All of Prospection now lives in Atlas.",
+    "retour": "Back to Atlas",
+    "deconnexion": "Sign out",
+    "deconnexionEmail": "Sign out ({email})"
+  },
+  "erreur": {
+    "miseAJour": "Update in progress, reloading…",
+    "recharger": "Reload now",
+    "titre": "Something went wrong",
+    "inattendue": "Unexpected error.",
+    "reessayer": "Try again"
+  }
+}

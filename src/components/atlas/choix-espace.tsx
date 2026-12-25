@@ -1,15 +1,16 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
 import { Icone } from "./icones";
 
 type Espace = { id: string; nom: string; role: string; membres: number };
 
-const ROLES: Record<string, string> = { owner: "propriétaire", admin: "administrateur", member: "membre", viewer: "lecture seule" };
-
 /** Organisation où l'on travaille. Rien ne s'affiche à qui n'en a qu'une et y est seul. */
 export function ChoixEspace() {
+  const t = useTranslations("atlasApp.choixEspace");
+  const roles: Record<string, string> = { owner: t("roleOwner"), admin: t("roleAdmin"), member: t("roleMember"), viewer: t("roleViewer") };
   const [e, setE] = useState<{ courant: string; espaces: Espace[] } | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState(false);
@@ -39,15 +40,15 @@ export function ChoixEspace() {
 
   return (
     <div className="rsec">
-      <div className="rhead lbl">Organisation</div>
+      <div className="rhead lbl">{t("organisation")}</div>
       {e.espaces.map((x) => (
-        <button key={x.id} type="button" className={x.id === e.courant ? "ritem on" : "ritem"} aria-current={x.id === e.courant ? "true" : undefined} disabled={envoi || x.id === e.courant} title={`${x.nom} · ${ROLES[x.role] ?? x.role} · ${x.membres} membre${x.membres > 1 ? "s" : ""}`} onClick={() => void choisir(x.id)}>
+        <button key={x.id} type="button" className={x.id === e.courant ? "ritem on" : "ritem"} aria-current={x.id === e.courant ? "true" : undefined} disabled={envoi || x.id === e.courant} title={t("itemTitle", { nom: x.nom, role: roles[x.role] ?? x.role, membres: x.membres })} onClick={() => void choisir(x.id)}>
           <Icone nom="ent" />
           <span className="lbl">{x.nom}</span>
           <span className="n lbl">{x.membres}</span>
         </button>
       ))}
-      {erreur && <div className="rhead lbl" role="alert">Changement impossible, réessayez.</div>}
+      {erreur && <div className="rhead lbl" role="alert">{t("switchFailed")}</div>}
     </div>
   );
 }

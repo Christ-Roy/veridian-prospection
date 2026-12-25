@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { encode } from "next-auth/jwt";
 import type { NextResponse } from "next/server";
 
+import { langueDe } from "@/i18n/locale";
 import { prisma } from "@/lib/prisma";
 import { AUTO_BOUNCE_COOKIE, LOGGED_OUT_COOKIE } from "@/lib/auth/auto-bounce";
 import { chiffrer, dechiffrer } from "@/lib/liaisons/poignee";
@@ -29,7 +30,7 @@ export type Compte =
  * l'adresse ne sert qu'à relier un compte encore sans lien, et seulement si le Hub l'atteste prouvée. Un compte relié à une
  * autre identité du Hub n'est jamais ouvert. Sans espace actif (propriétaire ou membre), on n'entre pas.
  */
-export async function trouverCompte(c: { sub: string; email: string; emailVerifie: boolean }): Promise<Compte> {
+export async function trouverCompte(c: { sub: string; email: string; emailVerifie: boolean; locale?: string }): Promise<Compte> {
   if (!UUID.test(c.sub)) return { ok: false, motif: "sub_invalide" };
   let user = await prisma.user.findFirst({ where: { hubUserId: c.sub, deletedAt: null }, select: { id: true, hubUserId: true } });
   if (!user && c.emailVerifie) {
@@ -55,6 +56,8 @@ export async function trouverCompte(c: { sub: string; email: string; emailVerifi
   if (!tenant) return { ok: false, motif: "sans_espace" };
   // Rattachement au premier contact : la condition rend l'écriture atomique, un lien existant n'est jamais réécrit.
   if (!user.hubUserId) await prisma.user.updateMany({ where: { id: user.id, hubUserId: null }, data: { hubUserId: c.sub } });
+  // Le Hub est la source de la langue : elle suit son claim à chaque entrée. Absente, on garde la dernière connue.
+  if (c.locale) await prisma.user.updateMany({ where: { id: user.id, NOT: { locale: c.locale } }, data: { locale: c.locale } }).catch(() => undefined);
   return { ok: true, userId: user.id };
 }
 
@@ -67,7 +70,7 @@ const contexteIdToken = (sid: string) => `idtoken:${sid}`;
 export async function ouvrirSession(reponse: NextResponse, userId: string, hubSid: string | undefined, idToken?: string): Promise<string> {
   const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
   if (!secret) throw new Error("AUTH_SECRET absent");
-  const user = await prisma.user.findFirst({ where: { id: userId, deletedAt: null }, select: { id: true, email: true, name: true, image: true } });
+  const user = await prisma.user.findFirst({ where: { id: userId, deletedAt: null }, select: { id: true, email: true, name: true, image: true, locale: true } });
   if (!user) throw new Error("compte supprimé");
   const sid = randomUUID();
   const authAt = Date.now();
@@ -82,7 +85,7 @@ export async function ouvrirSession(reponse: NextResponse, userId: string, hubSi
   });
   const nom = nomCookieSession();
   const jwt = await encode({
-    token: { sub: user.id, uid: user.id, sid, oidc: true, authAt, email: user.email, name: user.name ?? undefined, picture: user.image ?? undefined },
+    token: { sub: user.id, uid: user.id, sid, oidc: true, authAt, email: user.email, name: user.name ?? undefined, picture: user.image ?? undefined, locale: langueDe(user.locale) ?? undefined },
     secret,
     salt: nom,
     maxAge: SESSION_MAX_AGE_S,

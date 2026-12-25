@@ -1,0 +1,88 @@
+{
+  "meta": {
+    "description": "Analyser un marché, définir ses cibles, les classer par priorité."
+  },
+  "chargement": "Chargement...",
+  "login": {
+    "sousTitre": "Connectez-vous avec votre compte Veridian",
+    "dejaConnecte": "Déjà connecté en tant que <fort>{email}</fort>",
+    "continuer": "Continuer",
+    "changerDeCompte": "Changer de compte",
+    "seConnecter": "Se connecter",
+    "voirMarches": "<lien>Voir les marchés français</lien>, sans compte",
+    "erreurs": {
+      "connexion": "La connexion n'a pas abouti. Réessayez.",
+      "transaction": "La connexion a expiré. Réessayez.",
+      "hubIndisponible": "Le service de connexion Veridian ne répond pas. Réessayez dans un instant.",
+      "conflit": "Cette adresse est déjà reliée à un autre compte Veridian. Contactez-nous.",
+      "subInvalide": "Ce compte Veridian ne peut pas ouvrir Atlas. Contactez-nous.",
+      "rebondCoupe": "Ce lien de connexion n'est plus utilisé. Cliquez sur Se connecter.",
+      "oidcInactif": "La connexion Veridian n'est pas encore configurée sur ce serveur."
+    }
+  },
+  "espaces": {
+    "titre": "Choisir une organisation",
+    "intro": "Vous êtes membre de plusieurs organisations. Vous pourrez en changer dans le menu.",
+    "erreur": "Choix impossible pour l'instant. <lien>Continuer</lien>",
+    "roles": {
+      "owner": "propriétaire",
+      "admin": "administrateur",
+      "member": "membre",
+      "viewer": "lecture seule"
+    },
+    "membres": "{count, plural, one {# membre} other {# membres}}"
+  },
+  "marches": {
+    "titre": "Les marchés français en chiffres",
+    "description": "Combien d'entreprises dans chaque activité, où, quelle taille : les marchés français, activité par activité.",
+    "intro": "Choisissez une activité : combien d'entreprises, où elles sont, quelle taille elles font.",
+    "indisponible": "La liste est momentanément indisponible. Réessayez dans une minute.",
+    "recherchePlaceholder": "Restaurant, vétérinaire, 4711D…",
+    "rechercheAria": "Chercher une activité",
+    "nbActivites": "{count, number} activités"
+  },
+  "marche": {
+    "introuvable": "Marché introuvable",
+    "titreMeta": "{libelle} : le marché en France",
+    "descriptionMeta": "Combien d'entreprises, où, quelle taille, combien de créations : le marché « {libelle} » (NAF {naf}) en chiffres.",
+    "indisponible": "Les chiffres sont momentanément indisponibles. Réessayez dans une minute.",
+    "tousLesMarches": "Tous les marchés",
+    "naf": "NAF {naf}",
+    "intro": "Le marché français : combien d'entreprises, où elles sont, quelle taille elles font.",
+    "kpiEntreprises": "entreprises actives",
+    "kpiContactables": "contactables ({pct})",
+    "kpiEmail": "avec un email utilisable",
+    "kpiTelephone": "avec un téléphone utilisable",
+    "pourcent": "{valeur} %",
+    "departements": "Départements en tête",
+    "creations": "Créations par année",
+    "creationsAria": "Créations par année, de {debut} à {fin}",
+    "creationsNote": "Entreprises encore actives aujourd'hui, par année de création. L'année en cours est incomplète.",
+    "tailles": "Taille (salariés)",
+    "creationsTitre": "{annee} : {n}"
+  },
+  "cadre": {
+    "seConnecter": "Se connecter",
+    "creerCompte": "Créer un compte",
+    "pied": "Comptes d'entreprises actives, d'après la base Sirene et les sources publiques réunies par Veridian. Aucune donnée personnelle.",
+    "invitationVotre": "Aller plus loin sur votre marché",
+    "invitationCe": "Aller plus loin sur ce marché",
+    "invitationTexte": "La carte jusqu'à la commune, votre taux de pénétration, vos cibles classées, et votre IA branchée dessus. Gratuit pour commencer.",
+    "ouvrirAtlas": "Ouvrir Atlas"
+  },
+  "introuvable": {
+    "titreMeta": "Page introuvable · Atlas",
+    "titre": "Cette page n'existe pas",
+    "texte": "L'adresse est ancienne ou mal recopiée. Tout Prospection se trouve maintenant dans Atlas.",
+    "retour": "Retour à Atlas",
+    "deconnexion": "Se déconnecter",
+    "deconnexionEmail": "Se déconnecter ({email})"
+  },
+  "erreur": {
+    "miseAJour": "Mise à jour en cours, rechargement…",
+    "recharger": "Recharger maintenant",
+    "titre": "Une erreur est survenue",
+    "inattendue": "Erreur inattendue.",
+    "reessayer": "Réessayer"
+  }
+}

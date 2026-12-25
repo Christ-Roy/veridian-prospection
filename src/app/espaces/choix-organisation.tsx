@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
 
 import { safeReturnPath } from "@/lib/auth/auto-bounce";
 
@@ -11,9 +12,12 @@ import { safeReturnPath } from "@/lib/auth/auto-bounce";
  */
 type Espace = { id: string; nom: string; role: string; membres: number };
 
-const ROLES: Record<string, string> = { owner: "propriétaire", admin: "administrateur", member: "membre", viewer: "lecture seule" };
+const ROLES = ["owner", "admin", "member", "viewer"] as const;
+const estRole = (r: string): r is (typeof ROLES)[number] => (ROLES as readonly string[]).includes(r);
 
 function Choix() {
+  const t = useTranslations("pages.espaces");
+  const tc = useTranslations("pages");
   const params = useSearchParams();
   const [e, setE] = useState<{ courant: string; espaces: Espace[] } | null>(null);
   const [etat, setEtat] = useState<"chargement" | "pret" | "envoi" | "erreur">("chargement");
@@ -50,14 +54,14 @@ function Choix() {
         <div className="h-12 w-12 rounded-xl bg-indigo-600 flex items-center justify-center mx-auto mb-3">
           <span className="text-white font-bold text-xl">A</span>
         </div>
-        <h1 className="text-xl font-bold">Choisir une organisation</h1>
-        <p className="text-sm text-muted-foreground">Vous êtes membre de plusieurs organisations. Vous pourrez en changer dans le menu.</p>
+        <h1 className="text-xl font-bold">{t("titre")}</h1>
+        <p className="text-sm text-muted-foreground">{t("intro")}</p>
       </div>
 
-      {etat === "chargement" && <p className="text-sm text-center text-gray-500">Chargement...</p>}
+      {etat === "chargement" && <p className="text-sm text-center text-gray-500">{tc("chargement")}</p>}
       {etat === "erreur" && (
         <div role="alert" className="bg-red-50 text-red-700 text-sm p-3 rounded-lg">
-          Choix impossible pour l&apos;instant. <a href={retour()} className="underline">Continuer</a>
+          {t.rich("erreur", { lien: (c) => <a href={retour()} className="underline">{c}</a> })}
         </div>
       )}
 
@@ -74,7 +78,7 @@ function Choix() {
               >
                 <span className="block text-sm font-medium">{x.nom}</span>
                 <span className="block text-xs text-gray-500">
-                  {ROLES[x.role] ?? x.role} · {x.membres} membre{x.membres > 1 ? "s" : ""}
+                  {estRole(x.role) ? t(`roles.${x.role}`) : x.role} · {t("membres", { count: x.membres })}
                 </span>
               </button>
             </li>
@@ -86,9 +90,10 @@ function Choix() {
 }
 
 export function ChoixOrganisation() {
+  const tc = useTranslations("pages");
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <Suspense fallback={<div className="text-sm text-gray-500">Chargement...</div>}>
+      <Suspense fallback={<div className="text-sm text-gray-500">{tc("chargement")}</div>}>
         <Choix />
       </Suspense>
     </div>

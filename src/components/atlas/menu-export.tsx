@@ -1,5 +1,6 @@
 "use client";
 
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
 import { messageExport } from "./api";
@@ -21,6 +22,8 @@ export function MenuExport({
   onEnvoi: (cible: "crm" | "notifuse") => void;
   notifier: (texte: string, ko?: boolean) => void;
 }) {
+  const t = useTranslations("atlasApp.menuExport");
+  const locale = useLocale();
   const [ouvert, setOuvert] = useState(false);
   const [envoi, setEnvoi] = useState<string | null>(null);
   const [payant, setPayant] = useState(true);
@@ -44,7 +47,7 @@ export function MenuExport({
       if (!r.ok) {
         const corps = await r.json().catch(() => null);
         if (r.status === 402 && corps?.error === "export_reserve_plan_payant") setPayant(false);
-        notifier(messageExport(r.status, corps), true);
+        notifier(messageExport(r.status, corps, locale), true);
         return;
       }
       const nom = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? `atlas.${format}`;
@@ -54,11 +57,11 @@ export function MenuExport({
       a.download = nom;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      const coupe = r.headers.get("x-atlas-coupe-quota") === "1" ? " : quota du jour atteint, la suite demain (5 000 lignes par jour pour l'espace)" : "";
-      notifier(`${r.headers.get("x-atlas-lignes") ?? ""} entreprises exportées${coupe}`.trim());
+      const coupe = r.headers.get("x-atlas-coupe-quota") === "1" ? t("quotaCut") : "";
+      notifier(`${t("exported", { lignes: r.headers.get("x-atlas-lignes") ?? "" })}${coupe}`.trim());
       setOuvert(false);
     } catch {
-      notifier("Export impossible : réseau indisponible.", true);
+      notifier(t("networkError"), true);
     } finally {
       setEnvoi(null);
     }
@@ -68,34 +71,34 @@ export function MenuExport({
     <div className="mexport" ref={ref}>
       <button type="button" className="btn ghost" aria-haspopup="menu" aria-expanded={ouvert} onClick={() => setOuvert((o) => !o)}>
         <Icone nom="tableau" />
-        Exporter
+        {t("export")}
       </button>
       {ouvert && (
         <div className="menu" role="menu">
           <button type="button" role="menuitem" disabled={!!envoi} onClick={() => void exporter("xlsx")}>
-            {envoi === "xlsx" ? "Préparation…" : "Tableau Excel (.xlsx)"}
+            {envoi === "xlsx" ? t("preparing") : t("excel")}
           </button>
           <button type="button" role="menuitem" disabled={!!envoi} onClick={() => void exporter("csv")}>
-            {envoi === "csv" ? "Préparation…" : "Fichier CSV"}
+            {envoi === "csv" ? t("preparing") : t("csv")}
           </button>
           <a role="menuitem" href={`/api/atlas/rapport?segment_id=${encodeURIComponent(segmentId)}`} target="_blank" rel="noopener noreferrer" onClick={() => setOuvert(false)}>
-            Rapport PDF
+            {t("pdf")}
           </a>
           {liaisons.crm && (
             <button type="button" role="menuitem" onClick={() => (setOuvert(false), onEnvoi("crm"))}>
-              Envoyer au CRM
+              {t("sendCrm")}
             </button>
           )}
           {liaisons.notifuse && (
             <button type="button" role="menuitem" onClick={() => (setOuvert(false), onEnvoi("notifuse"))}>
-              Envoyer vers Mail
+              {t("sendMail")}
             </button>
           )}
           <LiaisonsEteintes etat={liaisons} />
-          <p className="hint">{payant ? "5 000 entreprises au plus, classées par la priorité." : "Réservé aux plans payants."}</p>
+          <p className="hint">{payant ? t("hintPaid") : t("hintFree")}</p>
           {!payant && (
             <a className="lnk" href={`${HUB}/dashboard/billing`} target="_blank" rel="noopener noreferrer">
-              Voir les plans
+              {t("seePlans")}
             </a>
           )}
         </div>

@@ -106,6 +106,18 @@ describe("POST /api/hub/users/sync", () => {
     expect(mocks.tokenDeleteMany).not.toHaveBeenCalled();
   });
 
+  test("locale du Hub : « en-GB » devient « en », une langue non servie efface le choix, invalide : 400", async () => {
+    mocks.findUnique.mockResolvedValue({ id: "local-1", email: "ancien@x.fr", name: "Ancien", locale: "fr", deletedAt: null });
+    expect(await readJson(await post({ hub_user_id: HUB, locale: "en-GB" }))).toEqual({ updated: true });
+    expect(mocks.update).toHaveBeenLastCalledWith({ where: { id: "local-1" }, data: { locale: "en" } });
+    await post({ hub_user_id: HUB, locale: "de" });
+    expect(mocks.update).toHaveBeenLastCalledWith({ where: { id: "local-1" }, data: { locale: null } });
+    mocks.update.mockClear();
+    expect(await readJson(await post({ hub_user_id: HUB, locale: "FR" }))).toEqual({ updated: false });
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect((await post({ hub_user_id: HUB, locale: 42 })).status).toBe(400);
+  });
+
   test("name null efface le nom, email normalisé en minuscules", async () => {
     await post({ hub_user_id: HUB, name: null, email: " Cible@X.fr " });
     expect(mocks.update.mock.calls[0][0].data).toEqual({ name: null, email: "cible@x.fr" });

@@ -5,13 +5,14 @@
  * Hub ne couperait aucune session déjà émise, et un email changé resterait figé
  * dans le jeton. Cache court pour le hot path, invalidé par `/api/hub/users/sync`.
  */
+import { langueDe } from "@/i18n/locale";
 import { prisma } from "@/lib/prisma";
 import { sessionVivante } from "@/lib/auth/session-hub";
 
 /** 3 s : invalidé seulement sur l'instance qui reçoit /api/hub/users/sync ; la durée borne le retard des autres (canari). */
 export const CACHE_TTL_MS = 3_000;
 
-type ActiveUser = { email: string; name: string | null; sessionsValidAfter: Date | null };
+type ActiveUser = { email: string; name: string | null; locale: string | null; sessionsValidAfter: Date | null };
 
 const cache = new Map<string, { user: ActiveUser | null; expiresAt: number }>();
 
@@ -21,7 +22,7 @@ export async function getActiveUser(userId: string): Promise<ActiveUser | null> 
 
   const row = await prisma.user.findFirst({
     where: { id: userId, deletedAt: null },
-    select: { email: true, name: true, sessionsValidAfter: true },
+    select: { email: true, name: true, locale: true, sessionsValidAfter: true },
   });
   cache.set(userId, { user: row, expiresAt: Date.now() + CACHE_TTL_MS });
   return row;
@@ -42,7 +43,7 @@ export function invalidateActiveUser(userId: string) {
  * `oidcSid` (jeton ouvert par l'OIDC du Hub) : la session doit être vivante dans `sessions_hub`.
  */
 export async function applyActiveUser<
-  S extends { user?: { id?: string; email?: string | null; name?: string | null } },
+  S extends { user?: { id?: string; email?: string | null; name?: string | null; locale?: string } },
 >(session: S, uid: string, authAt?: number, oidcSid?: string): Promise<S> {
   let user: ActiveUser | null;
   try {
@@ -62,6 +63,9 @@ export async function applyActiveUser<
     session.user.id = uid;
     session.user.email = user.email;
     session.user.name = user.name;
+    // Valeur du Hub, relue en base (à jour dès que le Hub pousse un changement), pas celle figée dans le jeton.
+    const l = langueDe(user.locale);
+    if (l) session.user.locale = l;
   }
   return session;
 }

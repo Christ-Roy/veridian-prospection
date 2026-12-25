@@ -3,12 +3,22 @@
  * vers le parcours du Hub, le reste replié (clé d'API au Hub, autres assistants, adresse MCP) ; avec moteur, le cadre du Hub ;
  * sinon rien. Forcer le cadre sans moteur, ou rendre un second bouton visible, doit faire échouer ce fichier.
  */
-import { createElement } from "react";
+import { NextIntlClientProvider } from "next-intl";
+import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
 import type { LiensIA } from "@/components/atlas/ia";
 import { BoutonMonIA, FenetreMonIA, lienConnecterClaude } from "@/components/atlas/mon-ia";
+import { MESSAGES } from "@/i18n/messages";
+
+/** Les composants lisent leurs textes par next-intl : on les rend avec les messages français. */
+const enFrancais = <P extends object>(composant: ComponentType<P>, props: P) =>
+  renderToStaticMarkup(
+    <NextIntlClientProvider locale="fr" messages={MESSAGES.fr}>
+      {createElement(composant, props)}
+    </NextIntlClientProvider>,
+  );
 
 const HUB = "https://app.veridian.site";
 // Forme servie par le Hub le 27/11 (`GET /api/mcp/liens-installation?app=prospection`, lue à travers liensIA).
@@ -25,7 +35,7 @@ const RETOUR = "https://prospection.app.veridian.site/?segment=abc";
 const CONNECTER = `${HUB}/dashboard/ia?connecter=claude&amp;app=prospection&amp;retour=${encodeURIComponent(RETOUR)}`;
 const CLE = `${HUB}/dashboard/ia?cle=1&amp;app=prospection&amp;retour=${encodeURIComponent(RETOUR)}`;
 const rendre = (affichage: "cadre" | "carte" | null, org: string | null = "8b9f0c1e-0000-4000-8000-000000000001", liens: LiensIA | null = LIENS) =>
-  renderToStaticMarkup(createElement(FenetreMonIA, { affichage, hub: HUB, organisationHub: org, liens, retour: RETOUR, onFermer: () => {} }));
+  enFrancais(FenetreMonIA, { affichage, hub: HUB, organisationHub: org, liens, retour: RETOUR, onFermer: () => {} });
 /** Ce qui est visible sans déplier : la carte privée de son <details>. */
 const visible = (html: string) => html.replace(/<details[\s\S]*<\/details>/, "");
 
@@ -90,7 +100,7 @@ describe("fenêtre Mon IA, autres états", () => {
 });
 
 const bouton = (affichage: "cadre" | "carte" | null) =>
-  renderToStaticMarkup(createElement(BoutonMonIA, { affichage, ouvert: false, onBasculer: () => {} }));
+  enFrancais(BoutonMonIA, { affichage, ouvert: false, onBasculer: () => {} });
 
 describe("bouton de la barre (marques communes §5.24.1, cas 56 du Hub)", () => {
   test("sans moteur : data-mon-ia=sans_moteur et « Connecter Claude »", () => {

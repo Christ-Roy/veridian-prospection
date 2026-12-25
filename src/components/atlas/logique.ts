@@ -2,31 +2,35 @@
  * Logique pure des écrans Atlas (sans React, sans réseau) : phrases de filtres, construction d'une
  * condition selon le type du champ, arbre des dossiers, filtre de la carte. Testée dans __tests__/atlas-ui.
  */
-import { cleDepuisSaisie, formaterDate, libelleValeur, titreValeur } from "@/atlas/libelles";
+import { cleDepuisSaisie, formaterDate, libelleChamp, libelleGroupe, libelleValeur, titreValeur } from "@/atlas/libelles";
+import type { Locale } from "@/i18n/locale";
+import { bcp47, fmt, plur, TL } from "@/i18n/logique";
 import type { Arbre, Cellule, ChampInfo, Condition, DossierArbre, Filtre, SegmentArbre, TypeChamp } from "./types";
 
 export const CHAMP_DEPARTEMENT = "departement";
 
-const LIBELLES_OPERATEURS: Record<string, string> = {
-  egal: "est égal à",
-  contient: "contient",
-  renseigne: "renseigné",
-  dans: "parmi",
-  hors: "hors de",
-  min: "au moins",
-  max: "au plus",
-  entre: "entre",
-  apres: "à partir du",
-  avant: "avant le",
-  est: "est",
+/** Libellé d'un opérateur dans la phrase d'une condition (les textes vivent dans `atlasLogique.op`). */
+const operateur = (op: string, locale: Locale): string => {
+  const o = TL(locale).op as Record<string, string>;
+  return Object.hasOwn(o, op) && op !== "renseigneOuNon" ? o[op] : op;
 };
 
 /** Libellé d'un opérateur pour le menu de l'éditeur. */
-export function libelleOperateur(op: string, type: TypeChamp): string {
-  if (type === "oui_non" && op === "est") return "est";
-  if (op === "renseigne") return "renseigné ou non";
-  return LIBELLES_OPERATEURS[op] ?? op;
+export function libelleOperateur(op: string, type: TypeChamp, locale: Locale = "fr"): string {
+  if (type === "oui_non" && op === "est") return TL(locale).op.est;
+  if (op === "renseigne") return TL(locale).op.renseigneOuNon;
+  return operateur(op, locale);
 }
+
+/** Nom affiché d'un champ du catalogue : le libellé du serveur en français, sa traduction sinon (repli : le libellé du serveur). */
+export function nomChamp(champ: ChampInfo, locale: Locale = "fr"): string {
+  if (locale === "fr") return champ.libelle;
+  const t = libelleChamp(champ.id, locale);
+  return t === champ.id ? champ.libelle : t;
+}
+
+/** Groupe affiché d'un champ du catalogue (`ChampInfo.groupe`), traduit. */
+export const nomGroupe = (groupe: string, locale: Locale = "fr"): string => libelleGroupe(groupe, locale);
 
 export function indexerChamps(champs: readonly ChampInfo[]): Map<string, ChampInfo> {
   return new Map(champs.map((c) => [c.id, c]));
@@ -39,47 +43,52 @@ export function grouperChamps(champs: readonly ChampInfo[]): { groupe: string; c
   return [...groupes].map(([groupe, liste]) => ({ groupe, champs: liste }));
 }
 
-export function formaterNombre(n: number): string {
-  return new Intl.NumberFormat("fr-FR").format(n);
+export function formaterNombre(n: number, locale: Locale = "fr"): string {
+  return new Intl.NumberFormat(bcp47(locale)).format(n);
 }
 
 export { formaterDate };
 
 /** Mention du filtre « inclure les entreprises exclues du ciblage » dans les phrases (un seul texte pour l'écran et l'historique). */
-export const TEXTE_EXCLUES_INCLUSES = "entreprises exclues du ciblage incluses";
+export const TEXTE_EXCLUES_INCLUSES = TL("fr").phrase.excluesIncluses;
+export const texteExcluesIncluses = (locale: Locale = "fr"): string => TL(locale).phrase.excluesIncluses;
 
 /** « 1 point », « 3 points » (le français garde le singulier sous 2). */
-export function libellePoints(n: number): string {
-  return `${formaterNombre(n)} point${Math.abs(n) >= 2 ? "s" : ""}`;
+export function libellePoints(n: number, locale: Locale = "fr"): string {
+  return fmt(plur(locale, n, TL(locale).phrase.point), { n: formaterNombre(n, locale) });
 }
 
 const TRONQUE = 4;
 
-function listeCourte(valeurs: (string | number)[], champ: string): string {
-  const l = valeurs.map((v) => libelleValeur(champ, v));
-  return l.length <= TRONQUE ? l.join(", ") : `${l.slice(0, TRONQUE).join(", ")} et ${l.length - TRONQUE} autre${l.length - TRONQUE > 1 ? "s" : ""}`;
+function listeCourte(valeurs: (string | number)[], champ: string, locale: Locale): string {
+  const l = valeurs.map((v) => libelleValeur(champ, v, locale));
+  const reste = l.length - TRONQUE;
+  return l.length <= TRONQUE ? l.join(", ") : `${l.slice(0, TRONQUE).join(", ")} ${fmt(plur(locale, reste, TL(locale).phrase.etAutre), { n: reste })}`;
 }
 
 /** Une condition en phrase courte : « Département parmi Rhône (69), Ain (01) ». */
-export function phraseCondition(c: Condition, champs: ReadonlyMap<string, ChampInfo>): string {
+export function phraseCondition(c: Condition, champs: ReadonlyMap<string, ChampInfo>, locale: Locale = "fr"): string {
+  const t = TL(locale).phrase;
   const champ = champs.get(c.champ);
-  const nom = champ?.libelle ?? c.champ;
+  const nom = champ ? nomChamp(champ, locale) : c.champ;
   const v = c.valeur;
-  if (c.op === "renseigne") return `${nom} ${v === false ? "non renseigné" : "renseigné"}`;
-  if (c.op === "est") return `${nom} : ${v === false ? "non" : "oui"}`;
-  if (c.op === "entre" && Array.isArray(v)) return `${nom} entre ${formaterNombre(Number(v[0]))} et ${formaterNombre(Number(v[1]))}`;
-  if ((c.op === "apres" || c.op === "avant") && typeof v === "string") return `${nom} ${LIBELLES_OPERATEURS[c.op]} ${formaterDate(v)}`;
-  if (Array.isArray(v)) return `${nom} ${LIBELLES_OPERATEURS[c.op] ?? c.op} ${listeCourte(v, c.champ)}`;
-  if (typeof v === "number") return `${nom} ${LIBELLES_OPERATEURS[c.op] ?? c.op} ${formaterNombre(v)}`;
-  const lisible = typeof v === "string" && champ?.type === "liste" ? libelleValeur(c.champ, v) : String(v);
-  return `${nom} ${LIBELLES_OPERATEURS[c.op] ?? c.op} ${v === undefined ? "" : `« ${lisible} »`}`.trim();
+  const op = operateur(c.op, locale);
+  const nb = (x: number) => formaterNombre(x, locale);
+  if (c.op === "renseigne") return `${nom} ${v === false ? t.nonRenseigne : t.renseigne}`;
+  if (c.op === "est") return fmt(t.egalDeuxPoints, { nom, v: v === false ? t.non : t.oui });
+  if (c.op === "entre" && Array.isArray(v)) return fmt(t.entre, { nom, a: nb(Number(v[0])), b: nb(Number(v[1])) });
+  if ((c.op === "apres" || c.op === "avant") && typeof v === "string") return `${nom} ${operateur(c.op, locale)} ${formaterDate(v, locale)}`;
+  if (Array.isArray(v)) return `${nom} ${op} ${listeCourte(v, c.champ, locale)}`;
+  if (typeof v === "number") return `${nom} ${op} ${nb(v)}`;
+  const lisible = typeof v === "string" && champ?.type === "liste" ? libelleValeur(c.champ, v, locale) : String(v);
+  return `${nom} ${op} ${v === undefined ? "" : fmt(t.valeur, { v: lisible })}`.trim();
 }
 
 /** Le filtre en une phrase : conditions jointes par « et ». */
-export function phraseFiltre(f: Filtre, champs: ReadonlyMap<string, ChampInfo>): string {
-  const parties = f.conditions.map((c) => phraseCondition(c, champs));
-  if (f.inclure_bloques) parties.push(TEXTE_EXCLUES_INCLUSES);
-  return parties.length ? parties.join(" et ") : "Toutes les entreprises";
+export function phraseFiltre(f: Filtre, champs: ReadonlyMap<string, ChampInfo>, locale: Locale = "fr"): string {
+  const parties = f.conditions.map((c) => phraseCondition(c, champs, locale));
+  if (f.inclure_bloques) parties.push(texteExcluesIncluses(locale));
+  return parties.length ? parties.join(TL(locale).phrase.et) : TL(locale).phrase.toutes;
 }
 
 // ---------------------------------------------------------------- saisie d'une condition
@@ -119,37 +128,39 @@ export function operateurParDefaut(champ: ChampInfo): string {
 }
 
 /** Construit la condition envoyée à l'API selon le type du champ ; message lisible si la saisie est incomplète. */
-export function construireCondition(champ: ChampInfo, op: string, s: Saisie): Construction {
-  if (!champ.operateurs.includes(op)) return { ok: false, erreur: `${champ.libelle} : opérateur impossible` };
+export function construireCondition(champ: ChampInfo, op: string, s: Saisie, locale: Locale = "fr"): Construction {
+  const t = TL(locale).saisie;
+  const nom = nomChamp(champ, locale);
+  if (!champ.operateurs.includes(op)) return { ok: false, erreur: fmt(t.erreurChamp, { champ: nom, m: t.operateurImpossible }) };
   const ok = (valeur: Condition["valeur"]): Construction => ({ ok: true, condition: { champ: champ.id, op, valeur } });
-  const ko = (m: string): Construction => ({ ok: false, erreur: `${champ.libelle} : ${m}` });
+  const ko = (m: string): Construction => ({ ok: false, erreur: fmt(t.erreurChamp, { champ: nom, m }) });
 
   if (op === "renseigne" || champ.type === "oui_non") return ok(s.oui);
   switch (champ.type) {
     case "texte": {
-      const t = s.texte.trim();
-      if (!t) return ko("saisissez un texte");
-      return t.length > 200 ? ko("200 caractères au plus") : ok(t);
+      const x = s.texte.trim();
+      if (!x) return ko(t.saisirTexte);
+      return x.length > 200 ? ko(t.max200) : ok(x);
     }
     case "liste": {
       const l = [...new Set(s.liste.map((x) => x.trim()).filter(Boolean))];
-      if (!l.length) return ko("ajoutez au moins une valeur");
-      if (l.length > 300) return ko("300 valeurs au plus");
-      return l.some((x) => x.length > 100) ? ko("100 caractères au plus par valeur") : ok(l);
+      if (!l.length) return ko(t.ajouterValeur);
+      if (l.length > 300) return ko(t.max300);
+      return l.some((x) => x.length > 100) ? ko(t.max100) : ok(l);
     }
     case "nombre": {
       if (op === "entre") {
         const a = lireNombre(s.min);
         const b = lireNombre(s.max);
-        if (a === null || b === null) return ko("saisissez deux nombres");
-        return a > b ? ko("le minimum dépasse le maximum") : ok([a, b]);
+        if (a === null || b === null) return ko(t.deuxNombres);
+        return a > b ? ko(t.minMax) : ok([a, b]);
       }
       const n = lireNombre(op === "max" ? s.max : s.min);
-      return n === null ? ko("saisissez un nombre") : ok(n);
+      return n === null ? ko(t.unNombre) : ok(n);
     }
     case "date": {
       const d = s.texte.trim();
-      return dateValide(d) ? ok(d) : ko("date attendue au format AAAA-MM-JJ");
+      return dateValide(d) ? ok(d) : ko(t.dateFormat);
     }
   }
 }
@@ -176,8 +187,8 @@ export function saisieDepuis(c: Condition): Saisie {
  * Ajoute une ou plusieurs valeurs saisies (virgule, point-virgule, retour) à une liste, sans doublon.
  * Avec le champ, un libellé tapé devient sa clé : « SAS » → 5710, « Rhône » → 69.
  */
-export function ajouterValeurs(liste: readonly string[], brut: string, champ?: string): string[] {
-  const nouvelles = brut.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean).map((x) => (champ ? cleDepuisSaisie(champ, x) : x));
+export function ajouterValeurs(liste: readonly string[], brut: string, champ?: string, locale: Locale = "fr"): string[] {
+  const nouvelles = brut.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean).map((x) => (champ ? cleDepuisSaisie(champ, x, locale) : x));
   return [...new Set([...liste, ...nouvelles])];
 }
 
@@ -267,36 +278,31 @@ export function cheminDossier(a: Arbre, dossierId: string | null): string[] {
 const estCode = (id: string, champ?: ChampInfo) => (champ ? champ.type === "liste" : id === "forme" || id === "effectif" || id === "naf" || id === "departement");
 
 /** `colonne` sert aux colonnes de la base maître, absentes du catalogue (`forme`, `effectif`…). */
-export function formaterCellule(v: Cellule | undefined, champ?: ChampInfo, colonne?: string): string {
+export function formaterCellule(v: Cellule | undefined, champ?: ChampInfo, colonne?: string, locale: Locale = "fr"): string {
   if (v === null || v === undefined || v === "") return "—";
-  if (typeof v === "boolean") return v ? "Oui" : "Non";
-  if (typeof v === "number") return formaterNombre(v);
-  if (champ?.type === "date") return formaterDate(v);
+  if (typeof v === "boolean") return v ? TL(locale).phrase.ouiMaj : TL(locale).phrase.nonMaj;
+  if (typeof v === "number") return formaterNombre(v, locale);
+  if (champ?.type === "date") return formaterDate(v, locale);
   const id = champ?.id ?? colonne ?? "";
-  return estCode(id, champ) ? libelleValeur(id, v) : v;
+  return estCode(id, champ) ? libelleValeur(id, v, locale) : v;
 }
 
 /** Infobulle d'une cellule : le libellé complet et le code brut quand la valeur est un code. */
-export function titreCellule(v: Cellule | undefined, champ?: ChampInfo, colonne?: string): string | undefined {
+export function titreCellule(v: Cellule | undefined, champ?: ChampInfo, colonne?: string, locale: Locale = "fr"): string | undefined {
   if (typeof v !== "string" || v === "") return undefined;
   const id = champ?.id ?? colonne ?? "";
-  return estCode(id, champ) ? titreValeur(id, v) : v;
+  return estCode(id, champ) ? titreValeur(id, v, locale) : v;
 }
 
-/** Colonnes de la base maître qui n'ont pas d'équivalent dans le catalogue. */
-const LIBELLES_HORS_CATALOGUE: Record<string, string> = {
-  enseigne: "Enseigne",
-  forme: "Type de structure",
-  a_email: "Email connu",
-  a_telephone: "Téléphone connu",
-  a_site: "Site connu",
-  prospectable: "Contactable",
-  contact: "Contact",
-};
+/** Colonnes de la base maître qui n'ont pas d'équivalent dans le catalogue (textes : `atlasLogique.colonnes`). */
+const HORS_CATALOGUE = ["enseigne", "forme", "a_email", "a_telephone", "a_site", "prospectable", "contact"] as const;
 
-export function libelleColonne(id: string, champs: ReadonlyMap<string, ChampInfo>): string {
-  if (id === "score") return "Score";
-  return champs.get(id)?.libelle ?? LIBELLES_HORS_CATALOGUE[id] ?? id;
+export function libelleColonne(id: string, champs: ReadonlyMap<string, ChampInfo>, locale: Locale = "fr"): string {
+  const t = TL(locale).colonnes;
+  if (id === "score") return t.score;
+  const champ = champs.get(id);
+  if (champ) return nomChamp(champ, locale);
+  return (HORS_CATALOGUE as readonly string[]).includes(id) ? t[id as (typeof HORS_CATALOGUE)[number]] : id;
 }
 
 /**
@@ -320,10 +326,11 @@ export function lireColonnesMaitre(brut: string | null): string[] {
 }
 
 /** « Email · Tél. · Site » d'après les drapeaux d'une ligne de la base maître ; null si rien n'est connu. */
-export function contactConnu(l: Record<string, Cellule>): string | null {
+export function contactConnu(l: Record<string, Cellule>, locale: Locale = "fr"): string | null {
   const vrai = (x: Cellule | undefined) => x === true || x === 1 || x === "1" || x === "true";
-  const c = [vrai(l.a_email) && "Email", vrai(l.a_telephone) && "Tél.", vrai(l.a_site) && "Site"].filter(Boolean);
-  return c.length ? c.join(" · ") : null;
+  const t = TL(locale).contact;
+  const c = [vrai(l.a_email) && t.email, vrai(l.a_telephone) && t.tel, vrai(l.a_site) && t.site].filter(Boolean);
+  return c.length ? c.join(t.separateur) : null;
 }
 
 /** Colonnes affichées : celles de la réponse ; « score » s'ajoute si les lignes en portent un. */

@@ -1,0 +1,376 @@
+{
+  "op": {
+    "egal": "equals",
+    "contient": "contains",
+    "renseigne": "is filled in",
+    "dans": "is one of",
+    "hors": "is not in",
+    "min": "at least",
+    "max": "at most",
+    "entre": "between",
+    "apres": "from",
+    "avant": "before",
+    "est": "is",
+    "renseigneOuNon": "filled in or not"
+  },
+  "phrase": {
+    "nonRenseigne": "not filled in",
+    "renseigne": "filled in",
+    "non": "no",
+    "oui": "yes",
+    "ouiMaj": "Yes",
+    "nonMaj": "No",
+    "egalDeuxPoints": "{nom}: {v}",
+    "entre": "{nom} between {a} and {b}",
+    "valeur": "“{v}”",
+    "et": " and ",
+    "toutes": "All companies",
+    "excluesIncluses": "companies excluded from targeting included",
+    "etAutre": {
+      "un": "and {n} other",
+      "autre": "and {n} others"
+    },
+    "point": {
+      "un": "{n} point",
+      "autre": "{n} points"
+    },
+    "jonctionMarche": " › "
+  },
+  "saisie": {
+    "erreurChamp": "{champ}: {m}",
+    "operateurImpossible": "operator not allowed",
+    "saisirTexte": "enter some text",
+    "max200": "200 characters at most",
+    "ajouterValeur": "add at least one value",
+    "max300": "300 values at most",
+    "max100": "100 characters at most per value",
+    "deuxNombres": "enter two numbers",
+    "minMax": "the minimum exceeds the maximum",
+    "unNombre": "enter a number",
+    "dateFormat": "date expected as YYYY-MM-DD",
+    "champInconnu": "unknown field “{champ}”",
+    "poids": "weight between {min} and {max}",
+    "ajouterCritere": "add at least one criterion"
+  },
+  "colonnes": {
+    "score": "Score",
+    "enseigne": "Trade name",
+    "forme": "Structure type",
+    "a_email": "Email known",
+    "a_telephone": "Phone known",
+    "a_site": "Website known",
+    "prospectable": "Contactable",
+    "contact": "Contact"
+  },
+  "contact": {
+    "email": "Email",
+    "tel": "Tel.",
+    "site": "Website",
+    "separateur": " · "
+  },
+  "fiche": {
+    "sansNom": "Company",
+    "siteLie": "Linked website (publishes the SIREN, not necessarily the official one)",
+    "l": {
+      "siren": "SIREN",
+      "nom": "Name",
+      "forme_juridique": "Legal form",
+      "categorie": "Category",
+      "date_creation": "Date founded",
+      "capital": "Share capital",
+      "statut": "Status",
+      "procedure": "Proceeding",
+      "date_procedure": "Proceeding date",
+      "naf": "NAF code",
+      "secteur": "Sector",
+      "activite": "Activity",
+      "services": "Services",
+      "idcc": "Collective agreement",
+      "opco": "OPCO",
+      "commune": "Municipality",
+      "code_postal": "Postcode",
+      "departement": "Department",
+      "commune_insee": "Municipality (INSEE)",
+      "role": "Role",
+      "email": "Email",
+      "email_verifie": "Email verified",
+      "type_email": "Email type",
+      "verification": "Email verification",
+      "preuve": "Email evidence",
+      "email_envoyable": "Email deliverable",
+      "motif_email": "Why the email is not deliverable",
+      "telephone_envoyable": "Phone usable",
+      "messagerie": "Mail provider",
+      "telephone": "Phone",
+      "delivrable": "Reachable by a channel",
+      "site": "Website",
+      "utilises": "In use",
+      "dernier": "Latest signal",
+      "date_dernier": "On",
+      "types_12_mois": "Over 12 months",
+      "nombre_12_mois": "Count over 12 months",
+      "recents": "Recent events",
+      "types": "Types",
+      "cites": "Mentioned on the site, no proof of use",
+      "domaines": "Domains",
+      "niveau": "Website level",
+      "obsolete": "Outdated website",
+      "https": "HTTPS",
+      "responsive": "Mobile-friendly",
+      "outil": "Website tool",
+      "ecommerce": "Online sales",
+      "plateforme_ecommerce": "Sales platform",
+      "chiffre_affaires": "Revenue",
+      "resultat_net": "Net income",
+      "ebe": "EBITDA",
+      "tresorerie_nette": "Net cash",
+      "annee": "Fiscal year",
+      "croissance_pct": "Growth",
+      "tendance": "Trend",
+      "effectif": "Headcount (employees)",
+      "taille": "Size",
+      "maison_mere": "Parent company",
+      "filiales": "Subsidiaries",
+      "tete_de_groupe": "Group head",
+      "taille_groupe": "Group size",
+      "rge": "RGE label",
+      "qualiopi": "Qualiopi",
+      "bio": "Organic label",
+      "ess": "Social economy (ESS)",
+      "marches_publics": "Public contracts won",
+      "montant_marches": "Contract value",
+      "permis_3_ans": "Permits (3 years)",
+      "aides_minimis": "De minimis aid",
+      "score_odh": "Score",
+      "grade": "Grade",
+      "confiance": "Confidence",
+      "blocages": "Blockers"
+    },
+    "themes": {
+      "identite": "Identity",
+      "activite": "Activity",
+      "lieu": "Location",
+      "dirigeant": "Executive",
+      "contact": "Contact",
+      "web": "Website",
+      "logiciels": "Software",
+      "finances": "Finances",
+      "groupe": "Group",
+      "evolutions": "Recent changes",
+      "signaux": "Signals",
+      "qualite": "Quality"
+    },
+    "eurosM": "€{n}M",
+    "eurosK": "€{n}k",
+    "euros": "€{n}"
+  },
+  "flux": {
+    "sansDossier": "No folder",
+    "creation": "creation",
+    "sansChangement": "no filter change",
+    "marche": "Market",
+    "interface": "Interface",
+    "assistantIA": "AI assistant",
+    "ia": "AI",
+    "cree": "{ia} created “{nom}”",
+    "priorite": "{ia} reviewed the priority of “{nom}” (v{v})",
+    "modifie": "{ia} edited “{nom}” (v{v})"
+  },
+  "kpis": {
+    "entreprises": "companies in the market",
+    "prospectables": "contactable",
+    "email_envoyable": "email deliverable",
+    "telephone_envoyable": "phone usable",
+    "signal_90j": "changed in the last 90 days",
+    "total": "companies",
+    "email": "with email",
+    "envoyable": "email deliverable",
+    "dirigeant": "executives identified"
+  },
+  "carte": {
+    "france": "France",
+    "etAutres": "and {n} others",
+    "regions": {
+      "ARA": "Auvergne-Rhône-Alpes",
+      "BFC": "Bourgogne-Franche-Comté",
+      "BRE": "Brittany",
+      "CVL": "Centre-Val de Loire",
+      "COR": "Corsica",
+      "GES": "Grand Est",
+      "HDF": "Hauts-de-France",
+      "IDF": "Île-de-France",
+      "NOR": "Normandy",
+      "NAQ": "Nouvelle-Aquitaine",
+      "OCC": "Occitanie",
+      "PDL": "Pays de la Loire",
+      "PAC": "Provence-Alpes-Côte d'Azur"
+    }
+  },
+  "clients": {
+    "zero": "0%",
+    "pourcent": "{p}%"
+  },
+  "liaisons": {
+    "crm": "the CRM",
+    "mail": "Mail",
+    "eteintes": {
+      "plusieurs": "Sending to {noms} is unavailable: these applications are not open in your organization, or their links have been cut.",
+      "une": "Sending to {noms} is unavailable: this application is not open in your organization, or its link has been cut."
+    },
+    "reseau": "Network unavailable. You can try again, nothing will be created twice.",
+    "session": "Session expired: please sign in again.",
+    "envoiImpossible": "Sending failed ({status}).",
+    "refuseCrm": "Refused by the CRM.",
+    "dejaCrm": "Already in your CRM.",
+    "sansTelephone": " The phone number was refused, it stays in the task note.",
+    "creeeCrm": "Company added to your CRM.",
+    "completeeCrm": "Company updated in your CRM.",
+    "crmCreees": {
+      "un": "{n} company added",
+      "autre": "{n} companies added"
+    },
+    "crmCompletees": {
+      "un": "{n} company updated",
+      "autre": "{n} companies updated"
+    },
+    "crmDeja": {
+      "un": "{n} company already in the CRM",
+      "autre": "{n} companies already in the CRM"
+    },
+    "crmRetirees": {
+      "un": "{n} company no longer contactable, not sent",
+      "autre": "{n} companies no longer contactable, not sent"
+    },
+    "crmRefusees": {
+      "un": "{n} company refused by the CRM",
+      "autre": "{n} companies refused by the CRM"
+    },
+    "mailCrees": {
+      "un": "{n} new contact created",
+      "autre": "{n} new contacts created"
+    },
+    "mailACreer": {
+      "un": "{n} new contact to create",
+      "autre": "{n} new contacts to create"
+    },
+    "mailACreerAuPlus": {
+      "un": "{n} new contact to create at most",
+      "autre": "{n} new contacts to create at most"
+    },
+    "mailExistants": {
+      "un": "{n} contact already in Mail, record left untouched",
+      "autre": "{n} contacts already in Mail, records left untouched"
+    },
+    "mailEcartes": {
+      "un": "{n} contact set aside by Mail",
+      "autre": "{n} contacts set aside by Mail"
+    },
+    "mailMotif": "– {motif}: {n}",
+    "mailRetirees": {
+      "un": "{n} company removed, no longer contactable",
+      "autre": "{n} companies removed, no longer contactable"
+    },
+    "mailExact": "Exact count when adding: the one-contact-per-domain rule also applies from one page of 1,000 to the next.",
+    "motifs": {
+      "doublon_domaine_dans_le_lot": "only one contact per company domain",
+      "domaine_deja_present": "company domain already in Mail (only one contact per domain)",
+      "doublon_siren_dans_le_lot": "duplicate company",
+      "siren_deja_present": "company already in Mail",
+      "doublon_email_dans_le_lot": "duplicate address",
+      "desinscrit": "unsubscribed",
+      "plainte": "complaints",
+      "rebond": "bounced addresses",
+      "email_invalide": "invalid addresses",
+      "contact_invalide": "unreadable contacts",
+      "ecriture_refusee": "rejected on write"
+    }
+  },
+  "lignes": {
+    "regles": {
+      "email_envoyable": "Email deliverable",
+      "telephone_envoyable": "Phone usable",
+      "dirigeant": "Executive identified",
+      "site": "Website known",
+      "signal_90j": "Changed in the last 90 days (executive, head office, branch…)",
+      "chiffre_affaires": "Revenue published"
+    },
+    "demande": "With Veridian (Atlas), suggest simple priority rules for my target (one condition and some points each) for cold outreach, explain them in one sentence, then save them."
+  },
+  "marche": {
+    "axes": {
+      "naf": "NAF code",
+      "departement": "Department",
+      "effectif": "Headcount band",
+      "forme": "Structure type",
+      "forme_juridique": "Legal form",
+      "annee_creation": "Year founded",
+      "diffusion": "SIRENE disclosure"
+    },
+    "statuts": {
+      "actif": "Active",
+      "ferme": "Closed",
+      "tous": "All"
+    },
+    "colonnes": {
+      "entreprises": {
+        "libelle": "Companies",
+        "aide": "All the companies in the cell, contactable or not"
+      },
+      "email_connu": {
+        "libelle": "Email known",
+        "aide": "An email was found, even if it was set aside afterwards"
+      },
+      "email_envoyable": {
+        "libelle": "Email deliverable",
+        "aide": "Email that can be used for sending"
+      },
+      "telephone_connu": {
+        "libelle": "Phone known",
+        "aide": "A phone number was found"
+      },
+      "telephone_envoyable": {
+        "libelle": "Phone usable",
+        "aide": "Phone number that can be used"
+      },
+      "site_connu": {
+        "libelle": "Website known",
+        "aide": "A website was found"
+      },
+      "prospectables": {
+        "libelle": "Contactable",
+        "aide": "Companies Atlas can contact: not excluded from targeting (closed, no contact…)"
+      },
+      "signal_90j": {
+        "libelle": "Changed (90 d)",
+        "aide": "Change of executive, head office, new branch, acquisition… in the last 90 days: a reason to call"
+      }
+    },
+    "partMoinsDe1": "< 1%",
+    "partPourcent": "{p}%",
+    "inconnu": "Unknown",
+    "evoFois": "× {x} in ten years",
+    "evoDiv": "÷ {x} in ten years",
+    "evoStable": "stable over ten years",
+    "classes": {
+      "cNN": "Not provided",
+      "c00": "0 employees",
+      "c01": "1 to 9",
+      "c11": "10 to 49",
+      "c21": "50 to 249",
+      "c32": "250 and more"
+    }
+  },
+  "api": {
+    "reseau": "Network unavailable.",
+    "session": "Session expired: please sign in again.",
+    "aucunEspace": "No Prospection workspace is open for this account.",
+    "nonPermise": "This action is not allowed on your workspace.",
+    "tropDeRequetes": "Too many requests, please wait a few seconds.",
+    "serveur": "Server error, please try again.",
+    "erreurN": "Error {status}",
+    "inconnue": "Unknown error",
+    "exportGratuit": "Export is reserved for paid Veridian plans.",
+    "exportTrop": "Too many exports this hour.",
+    "exportImpossible": "Export failed ({status})."
+  }
+}

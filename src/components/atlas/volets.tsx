@@ -1,5 +1,6 @@
 "use client";
 
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { appeler, ErreurAtlas, estAnnulation, texteErreur } from "./api";
@@ -8,13 +9,14 @@ import { diffFiltres, estAuteurIA, formaterHorodatage, nomAuteur } from "./flux"
 import { EnvoisFiche, LiaisonsEteintes } from "./envois";
 import { Chargement, Icone } from "./icones";
 import { envoisPossibles, type EtatLiaisons } from "./liaisons-logique";
-import { formaterNombre, libellePoints, phraseCondition } from "./logique";
+import { libellePoints, phraseCondition } from "./logique";
 import type { ChampInfo, Epingle, Fiche, Filtre, Historique } from "./types";
 
 // ---------------------------------------------------------------- cadre commun
 
 /** Volet à droite avec voile : Échap ferme, le focus reste dans le volet et revient d'où il vient. */
 export function Volet({ titre, sous, large, onFermer, children }: { titre: ReactNode; sous?: ReactNode; large?: boolean; onFermer: () => void; children: ReactNode }) {
+  const t = useTranslations("atlasVues");
   const ref = useRef<HTMLElement>(null);
   const fermer = useRef<HTMLButtonElement>(null);
   const id = useId();
@@ -59,7 +61,7 @@ export function Volet({ titre, sous, large, onFermer, children }: { titre: React
             <h2 id={id}>{titre}</h2>
             {sous && <p>{sous}</p>}
           </div>
-          <button ref={fermer} type="button" className="x" aria-label="Fermer" onClick={onFermer}>
+          <button ref={fermer} type="button" className="x" aria-label={t("volet.fermer")} onClick={onFermer}>
             <Icone nom="x" />
           </button>
         </div>
@@ -90,6 +92,8 @@ export function VoletFiche({
   onRetirer: (siren: string) => Promise<void>;
   onFermer: () => void;
 }) {
+  const t = useTranslations("atlasVues");
+  const locale = useLocale();
   const [fiche, setFiche] = useState<Fiche | null>(null);
   const [reserve, setReserve] = useState<string | null>(null);
   const [client, setClient] = useState(false);
@@ -112,7 +116,7 @@ export function VoletFiche({
   }, [siren]);
 
   const possibles = fiche ? envoisPossibles(fiche, liaisons) : null;
-  const tete = fiche ? enteteFiche(fiche, nom) : { titre: nom, sous: "" };
+  const tete = fiche ? enteteFiche(fiche, nom, locale) : { titre: nom, sous: "" };
   const basculer = async () => {
     setEnvoi(true);
     try {
@@ -124,12 +128,12 @@ export function VoletFiche({
   };
 
   return (
-    <Volet titre={tete.titre} sous={<>{tete.sous || `SIREN ${siren}`}{client && <span className="badge-client">Client</span>}</>} onFermer={onFermer}>
+    <Volet titre={tete.titre} sous={<>{tete.sous || t("fiche.siren", { siren })}{client && <span className="badge-client">{t("badgeClient")}</span>}</>} onFermer={onFermer}>
       {peutEcrire && (
         <div className="sact">
           <button type="button" className={epingle ? "btn" : "btn pri"} onClick={basculer} disabled={envoi} aria-pressed={epingle}>
             <Icone nom="dossier" />
-            {envoi ? "…" : epingle ? "Dans le dossier · retirer" : "Ajouter au dossier"}
+            {envoi ? "…" : epingle ? t("fiche.retirerDuDossier") : t("fiche.ajouterAuDossier")}
           </button>
           {possibles && (possibles.crm || possibles.notifuse) && <EnvoisFiche siren={siren} nom={tete.titre} etat={{ ...liaisons, ...possibles }} />}
           {fiche && envoisPossibles(fiche, { ...liaisons, crm: true, notifuse: true }).crm && <LiaisonsEteintes etat={liaisons} />}
@@ -145,13 +149,13 @@ export function VoletFiche({
         <p className="banner">
           {reserve}{" "}
           <a className="lnk" href={`${process.env.NEXT_PUBLIC_HUB_URL || "https://app.veridian.site"}/dashboard/billing`} target="_blank" rel="noopener noreferrer">
-            Voir les plans
+            {t("fiche.voirPlans")}
           </a>
         </p>
       )}
-      {!fiche && !erreur && <Chargement texte="Lecture de la fiche…" />}
+      {!fiche && !erreur && <Chargement texte={t("fiche.lecture")} />}
       {fiche &&
-        themesFiche(fiche).map((t) => (
+        themesFiche(fiche, locale).map((t) => (
           <div className="block" key={t.id}>
             <h3>{t.titre}</h3>
             <dl>
@@ -172,7 +176,7 @@ export function VoletFiche({
             </dl>
           </div>
         ))}
-      {fiche && <p className="hint">Données ODH, affichées telles qu&apos;elles sont ; les champs vides sont masqués.</p>}
+      {fiche && <p className="hint">{t("fiche.donneesOdh")}</p>}
     </Volet>
   );
 }
@@ -183,14 +187,17 @@ type TourneeVue = { arrets: { siren: string; nom: string }[]; vol_oiseau_km: num
 
 /** Tournée Google Maps du dossier : des liens à ouvrir, rien n'est envoyé à Google avant le clic. */
 function Tournee() {
-  const [t, setT] = useState<TourneeVue | null>(null);
+  const t = useTranslations("atlasVues");
+  const format = useFormatter();
+  const nf = (n: number) => format.number(n);
+  const [tr, setTr] = useState<TourneeVue | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const preparer = async () => {
     setBusy(true);
     setErreur(null);
     try {
-      setT(await appeler<TourneeVue>("tournee_maps"));
+      setTr(await appeler<TourneeVue>("tournee_maps"));
     } catch (e) {
       setErreur(texteErreur(e));
     } finally {
@@ -201,7 +208,7 @@ function Tournee() {
     <div className="sact" style={{ flexDirection: "column", alignItems: "flex-start" }}>
       <button type="button" className="btn" disabled={busy} onClick={() => void preparer()}>
         <Icone nom="itineraire" />
-        {busy ? "Préparation…" : "Préparer une tournée Google Maps"}
+        {busy ? t("tournee.preparation") : t("tournee.preparer")}
       </button>
       {erreur && (
         <p className="err" role="alert">
@@ -209,16 +216,16 @@ function Tournee() {
           {erreur}
         </p>
       )}
-      {t && t.liens.length === 0 && <p className="hint">Aucune de ces entreprises n&apos;a de position connue.</p>}
-      {t && t.liens.length > 0 && (
+      {tr && tr.liens.length === 0 && <p className="hint">{t("tournee.aucunePosition")}</p>}
+      {tr && tr.liens.length > 0 && (
         <p className="callout" role="status">
-          {formaterNombre(t.arrets.length)} arrêt{t.arrets.length > 1 ? "s" : ""}, environ {formaterNombre(t.vol_oiseau_km)} km à vol d&apos;oiseau.{" "}
-          {t.liens.map((l, i) => (
+          {t("tournee.resume", { n: tr.arrets.length, nf: nf(tr.arrets.length), km: nf(tr.vol_oiseau_km) })}{" "}
+          {tr.liens.map((l, i) => (
             <a key={l.url} className="lnk" href={l.url} target="_blank" rel="noopener noreferrer" title={l.arrets.join(", ")}>
-              {t.liens.length > 1 ? `Ouvrir la partie ${i + 1} (${l.arrets.length}) ` : "Ouvrir dans Google Maps"}
+              {tr.liens.length > 1 ? t("tournee.partie", { i: i + 1, n: l.arrets.length }) : t("tournee.ouvrir")}
             </a>
           ))}
-          {t.sans_position.length > 0 && ` ${formaterNombre(t.sans_position.length)} sans position connue, laissée${t.sans_position.length > 1 ? "s" : ""} de côté.`}
+          {tr.sans_position.length > 0 && ` ${t("tournee.sansPosition", { n: tr.sans_position.length, nf: nf(tr.sans_position.length) })}`}
         </p>
       )}
     </div>
@@ -240,10 +247,14 @@ export function VoletDossier({
   onRetirer: (siren: string) => Promise<void>;
   onFermer: () => void;
 }) {
+  const t = useTranslations("atlasVues");
+  const locale = useLocale();
+  const format = useFormatter();
+  const nf = (n: number) => format.number(n);
   const n = epingles?.length ?? 0;
   return (
-    <Volet titre="Dossier de travail" sous={`${formaterNombre(n)} entreprise${n > 1 ? "s" : ""} · partagé avec vos IA`} onFermer={onFermer}>
-      <div className="callout">Claude et ChatGPT lisent ce dossier par le connecteur Prospection. Ils peuvent y épingler des fiches et interroger les mêmes données que vous.</div>
+    <Volet titre={t("dossier.titre")} sous={t("dossier.sous", { n, nf: nf(n) })} onFermer={onFermer}>
+      <div className="callout">{t("dossier.intro")}</div>
       {erreur && (
         <p className="err" role="alert">
           <Icone nom="alerte" />
@@ -252,7 +263,7 @@ export function VoletDossier({
       )}
       {!epingles && !erreur && <Chargement />}
       {n > 0 && <Tournee />}
-      {epingles && epingles.length === 0 && <p className="empty">Dossier vide. Ouvrez une fiche et « Ajouter au dossier ».</p>}
+      {epingles && epingles.length === 0 && <p className="empty">{t("dossier.vide")}</p>}
       {epingles && epingles.length > 0 && (
         <div>
           {epingles.map((e) => (
@@ -264,13 +275,13 @@ export function VoletDossier({
                 <span>
                   <b>{e.nom}</b>
                   <small>
-                    Ajoutée par {estAuteurIA(e.auteur) ? nomAuteur(e.auteur) : (e.auteur_nom ?? "l'interface")} · {formaterHorodatage(e.date)}
+                    {t("dossier.ajoutePar", { auteur: estAuteurIA(e.auteur) ? nomAuteur(e.auteur, locale) : (e.auteur_nom ?? t("dossier.interface")), date: formaterHorodatage(e.date, locale) })}
                   </small>
                   {e.note && <small style={{ color: "var(--fg2)" }}>{e.note}</small>}
                 </span>
               </button>
               {peutEcrire && (
-                <button type="button" className="x" aria-label={`Retirer ${e.nom} du dossier`} onClick={() => void onRetirer(e.siren)}>
+                <button type="button" className="x" aria-label={t("dossier.retirer", { nom: e.nom })} onClick={() => void onRetirer(e.siren)}>
                   <Icone nom="x" />
                 </button>
               )}
@@ -311,6 +322,8 @@ export function VoletHistorique({
   onEcritureRefusee: () => void;
   onFermer: () => void;
 }) {
+  const t = useTranslations("atlasVues");
+  const locale = useLocale();
   const [h, setH] = useState<Historique | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
@@ -341,17 +354,17 @@ export function VoletHistorique({
   };
 
   return (
-    <Volet titre="Historique" sous={nom} onFermer={onFermer}>
+    <Volet titre={t("historique.titre")} sous={nom} onFermer={onFermer}>
       {apercu && (
         <div className="callout" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span>Aperçu de la v{apercu.version}</span>
+          <span>{t("historique.apercu", { version: apercu.version })}</span>
           <span style={{ display: "flex", gap: 6 }}>
             <button type="button" className="btn" onClick={() => onApercu(null)}>
-              Fermer l&apos;aperçu
+              {t("historique.fermerApercu")}
             </button>
             {peutEcrire && (
               <button type="button" className="btn pri" onClick={restaurer} disabled={envoi}>
-                {envoi ? "…" : "Restaurer cette version"}
+                {envoi ? "…" : t("historique.restaurer")}
               </button>
             )}
           </span>
@@ -367,7 +380,7 @@ export function VoletHistorique({
       {h && (
         <div>
           <div className="block">
-            <h3>Filtres</h3>
+            <h3>{t("historique.filtres")}</h3>
           </div>
           {h.filtre.map((v, i) => {
             const precedente = h.filtre[i + 1];
@@ -382,12 +395,12 @@ export function VoletHistorique({
               >
                 <span className="b" />
                 <span>
-                  <b>v{v.version}</b> <span className={ia ? "tag claude" : "tag"}>{v.auteur_nom ?? nomAuteur(v.auteur)}</span>
+                  <b>v{v.version}</b> <span className={ia ? "tag claude" : "tag"}>{v.auteur_nom ?? nomAuteur(v.auteur, locale)}</span>
                   <small>
-                    {v.via === "mcp" ? "Connecteur" : "Interface"} · {formaterHorodatage(v.date)}
+                    {v.via === "mcp" ? t("historique.connecteur") : t("historique.interface")} · {formaterHorodatage(v.date, locale)}
                   </small>
                   <ul>
-                    {diffFiltres(precedente?.filtre ?? null, v.filtre, index).map((l) => (
+                    {diffFiltres(precedente?.filtre ?? null, v.filtre, index, locale).map((l) => (
                       <li key={l}>{l}</li>
                     ))}
                     {v.note && <li style={{ fontFamily: "var(--f-sans)", color: "var(--muted)" }}>{v.note}</li>}
@@ -401,7 +414,7 @@ export function VoletHistorique({
       {h && h.scoring.length > 0 && (
         <div>
           <div className="block">
-            <h3>Priorité</h3>
+            <h3>{t("priorite.titre")}</h3>
           </div>
           {h.scoring.map((v, i) => {
             const compare = versionComparee === v.version || (versionComparee === null && i === 0);
@@ -409,15 +422,15 @@ export function VoletHistorique({
               <button key={v.version} type="button" className={compare ? "v cur" : "v"} aria-pressed={compare} onClick={() => onComparer(i === 0 ? null : v.version)}>
                 <span className="b" />
                 <span>
-                  <b>v{v.version}</b> <span className={estAuteurIA(v.auteur) ? "tag claude" : "tag"}>{v.auteur_nom ?? nomAuteur(v.auteur)}</span>
+                  <b>v{v.version}</b> <span className={estAuteurIA(v.auteur) ? "tag claude" : "tag"}>{v.auteur_nom ?? nomAuteur(v.auteur, locale)}</span>
                   <small>
-                    {v.via === "mcp" ? "Connecteur" : "Interface"} · {formaterHorodatage(v.date)}
-                    {i > 0 ? " · cliquer pour classer selon cette version" : " · en vigueur"}
+                    {v.via === "mcp" ? t("historique.connecteur") : t("historique.interface")} · {formaterHorodatage(v.date, locale)}
+                    {i > 0 ? ` · ${t("historique.cliquerClasser")}` : ` · ${t("historique.enVigueur")}`}
                   </small>
                   <ul>
                     {v.criteres.map((c, j) => (
                       <li key={j}>
-                        {phraseCondition(c, index)} · +{libellePoints(c.poids)}
+                        {phraseCondition(c, index, locale)} · +{libellePoints(c.poids, locale)}
                       </li>
                     ))}
                   </ul>

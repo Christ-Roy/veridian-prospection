@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DEPARTMENT_PATHS, DEPARTMENT_NAMES } from "./france-map-data";
@@ -32,6 +33,7 @@ function getHeatColor(count: number, maxCount: number): string {
 }
 
 export function FranceMap({ selected, onSelect, counts }: FranceMapProps) {
+  const t = useTranslations("atlasApp.franceMap");
   const svgRef = useRef<SVGSVGElement>(null);
   const [tooltip, setTooltip] = useState<Tooltip | null>(null);
 
@@ -142,8 +144,7 @@ export function FranceMap({ selected, onSelect, counts }: FranceMapProps) {
               transform: "translate(-50%, -100%)",
             }}
           >
-            {tooltip.name} ({tooltip.code}) —{" "}
-            {tooltip.count.toLocaleString("fr-FR")} prospects
+            {t("tooltip", { name: tooltip.name, code: tooltip.code, count: tooltip.count })}
           </div>
         )}
       </div>
@@ -165,16 +166,15 @@ export function FranceMap({ selected, onSelect, counts }: FranceMapProps) {
           </Button>
         ))}
         <Button variant="outline" size="sm" onClick={selectAll}>
-          National
+          {t("national")}
         </Button>
         <Button variant="outline" size="sm" onClick={reset}>
-          Reset
+          {t("reset")}
         </Button>
 
         {selected.length > 0 && (
           <span className="ml-auto text-sm text-muted-foreground">
-            {totalSelected.toLocaleString("fr-FR")} prospects dans{" "}
-            {selected.length} dept.
+            {t("total", { total: totalSelected, n: selected.length })}
           </span>
         )}
       </div>

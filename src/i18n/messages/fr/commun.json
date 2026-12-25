@@ -1,0 +1,22 @@
+{
+  "ui": {
+    "dialogue": {
+      "fermer": "Fermer"
+    },
+    "volet": {
+      "fermer": "Fermer"
+    },
+    "pagination": {
+      "nom": "pagination",
+      "precedent": "Précédent",
+      "suivant": "Suivant",
+      "allerPrecedente": "Aller à la page précédente",
+      "allerSuivante": "Aller à la page suivante",
+      "autresPages": "Autres pages"
+    },
+    "commande": {
+      "titre": "Palette de commandes",
+      "description": "Chercher une commande à lancer..."
+    }
+  }
+}

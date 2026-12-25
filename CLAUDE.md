@@ -48,6 +48,7 @@ Contrat : `veridian-hub/docs/CONTRAT-HUB.md`.
 - **Admin de plateforme** (§5.23) : `/api/hub/workspace-admins`, `admin` jamais `owner` ; rétrogradé = retiré (409 `admin_withdrawn`) sauf `reinstate`.
 - **Suspendu = fermé** (parente 26/11) : `OUVERT` (`auth/espaces.ts`) l'exclut, MCP `tenant_suspended`, cache vidé à
   l'acquittement, 403 `no_workspace` dit ; données gardées. **Membre gelé** (§5.21) : `ctx.lectureSeule`, 402, ni extraction, export, envoi.
+- **Langue fr/en** (Hub, 25/12) : claim OIDC `locale` et champ `locale` de `/api/hub/users/sync`, colonne `users.locale`. Ordre : Hub > Accept-Language > fr, aucun sélecteur local. next-intl sans préfixe d'URL, messages `src/i18n/messages/<langue>/<espace>.json` (`messages.test.ts` refuse une clé manquante). Sorties MCP, API, export, PDF et libellés NAF restent en français.
 - **Aucune porte locale** : ni mot de passe, ni Google, ni Microsoft (fournisseur Credentials retiré). Réouvrir : décision de Robert.
 - **Sans tenant, pas d'accès** : 403 `no_workspace`. `/api/atlas/*` par session : même site et JSON, sinon 403.
 - **CSP à nonce imposée** (VER-265) : `src/lib/csp.ts`.

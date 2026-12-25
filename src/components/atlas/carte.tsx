@@ -1,5 +1,6 @@
 "use client";
 
+import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 
 import { DEPARTMENT_NAMES, DEPARTMENT_PATHS } from "@/components/dashboard/france-map-data";
@@ -27,7 +28,6 @@ import {
 } from "./carte-logique";
 import { avecCondition } from "./flux";
 import { Chargement, Icone } from "./icones";
-import { formaterNombre } from "./logique";
 import type { AnalyseMarche, Boite, ChampInfo, CommuneGeo, CommunesMarche, EpciGeo, Filtre, PointCarte, RepartitionMarche, ZoneLocale } from "./types";
 
 const CODES = Object.keys(DEPARTMENT_PATHS);
@@ -53,16 +53,16 @@ type Props = {
 };
 
 /** Mesures de la base marché : sur toutes les entreprises, la part qu'on peut contacter. */
-const MESURES_MARCHE: { id: Mesure; libelle: string; champ: string }[] = [
-  { id: "nombre", libelle: "Entreprises", champ: "" },
-  { id: "contactable", libelle: "Contactables", champ: "" },
-  { id: "email_envoyable", libelle: "Email envoyable", champ: "" },
+const MESURES_MARCHE: { id: Mesure; champ: string }[] = [
+  { id: "nombre", champ: "" },
+  { id: "contactable", champ: "" },
+  { id: "email_envoyable", champ: "" },
 ];
 
-const MESURES: { id: Mesure; libelle: string; champ: string }[] = [
-  { id: "nombre", libelle: "Entreprises", champ: "" },
-  { id: "sans_site", libelle: "Sans site", champ: "site" },
-  { id: "avec_email", libelle: "Avec email", champ: "email" },
+const MESURES: { id: Mesure; champ: string }[] = [
+  { id: "nombre", champ: "" },
+  { id: "sans_site", champ: "site" },
+  { id: "avec_email", champ: "email" },
 ];
 
 function partieDe(m: Mesure, f: Filtre): Filtre | null {
@@ -74,6 +74,11 @@ function partieDe(m: Mesure, f: Filtre): Filtre | null {
 const boiteDe = (g: { x: number; y: number; w: number; h: number }): Boite => ({ x: g.x, y: g.y, width: g.w, height: g.h });
 
 export function Carte({ base: source = "prospection", filtre, index, descente, onDescente, epci, onEpci, commune, onCommune, onFiche }: Props) {
+  const t = useTranslations("atlasApp.carte");
+  const format = useFormatter();
+  const formaterNombre = (n: number) => format.number(n);
+  const libelleMesure = (m: Mesure) =>
+    m === "nombre" ? t("measureCompanies") : m === "sans_site" ? t("measureNoSite") : m === "contactable" ? t("measureReachable") : m === "email_envoyable" ? t("measureEmailSendable") : t("measureWithEmail");
   const svgRef = useRef<SVGSVGElement>(null);
   const cadre = useRef<number[]>([...VUE_FRANCE]);
   const anim = useRef(0);
@@ -320,9 +325,9 @@ export function Carte({ base: source = "prospection", filtre, index, descente, o
   const effectifs = useMemo(() => (base ? valeursCarte(base, null) : new Map<string, number>()), [base]);
   const b = bornes(valeurs.values());
   const enPct = mesure !== "nombre";
-  const fv = (v: number) => (enPct ? `${v.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %` : formaterNombre(Math.round(v)));
+  const fv = (v: number) => (enPct ? t("percent", { value: format.number(v, { maximumFractionDigits: 1 }) }) : formaterNombre(Math.round(v)));
   const unite =
-    mesure === "nombre" ? "entreprises" : mesure === "sans_site" ? "sans site web" : mesure === "contactable" ? "contactables" : mesure === "email_envoyable" ? "email envoyable" : "avec email";
+    mesure === "nombre" ? t("unitCompanies") : mesure === "sans_site" ? t("unitNoSite") : mesure === "contactable" ? t("unitReachable") : mesure === "email_envoyable" ? t("unitEmailSendable") : t("unitWithEmail");
   const nom = (c: string) => DEPARTMENT_NAMES[c] ?? c;
   // Échelle logarithmique pour les nombres : la préfecture écraserait tout.
   const echelle = (v: number) => (enPct ? v : Math.log1p(v));
@@ -396,25 +401,25 @@ export function Carte({ base: source = "prospection", filtre, index, descente, o
     const dot = el.closest<SVGCircleElement>("circle[data-s]");
     if (dot) {
       const g = groupes.find((x) => x.cle === dot.dataset.s);
-      if (g) return setBulle({ ...pos, texte: g.points.length > 1 ? `${formaterNombre(g.points.length)} entreprises · ${g.points[0].nom}, ${g.points[1].nom}${g.points.length > 2 ? "…" : ""}` : `${g.points[0].nom} · ${g.points[0].commune}` });
+      if (g) return setBulle({ ...pos, texte: g.points.length > 1 ? t("groupTip", { n: g.points.length, a: g.points[0].nom, b: g.points[1].nom, more: g.points.length > 2 ? "…" : "" }) : `${g.points[0].nom} · ${g.points[0].commune}` });
     }
     const ep = el.closest<SVGPathElement>("path[data-e]");
     if (ep) {
       const g = geoEpci.get(ep.dataset.e ?? "");
       const v = valeursEpcis.get(ep.dataset.e ?? "");
-      if (g) return setBulle({ ...pos, texte: `${g.nom} · ${v === undefined ? "aucune entreprise" : `${fv(v)} ${unite}`}` });
+      if (g) return setBulle({ ...pos, texte: `${g.nom} · ${v === undefined ? t("noCompany") : `${fv(v)} ${unite}`}` });
     }
     const com = el.closest<SVGPathElement>("path[data-m]");
     if (com) {
       const g = geoCommune.get(com.dataset.m ?? "");
       const v = valeursCommunes.get(com.dataset.m ?? "");
-      if (g) return setBulle({ ...pos, texte: `${g.nom} · ${v === undefined ? "aucune entreprise" : `${fv(v)} ${unite}`}` });
+      if (g) return setBulle({ ...pos, texte: `${g.nom} · ${v === undefined ? t("noCompany") : `${fv(v)} ${unite}`}` });
     }
     const chemin = el.closest<SVGPathElement>("path[data-c]");
     if (chemin && chemin.dataset.c !== descente) {
       const c = chemin.dataset.c ?? "";
       const v = valeurs.get(c);
-      return setBulle({ ...pos, texte: `${nom(c)} · ${v === undefined ? "hors zone" : `${fv(v)} ${unite}`}` });
+      return setBulle({ ...pos, texte: `${nom(c)} · ${v === undefined ? t("outOfZone") : `${fv(v)} ${unite}`}` });
     }
     setBulle(null);
   };
@@ -451,12 +456,12 @@ export function Carte({ base: source = "prospection", filtre, index, descente, o
       <span className="num">{fv(v ?? 0)}</span>
     </button>
   );
-  const liste = <T extends { code: string; nom: string }>(l: readonly T[], v: ReadonlyMap<string, number>, ouvrir: (code: string) => void, quoi: string) => (
+  const liste = <T extends { code: string; nom: string }>(l: readonly T[], v: ReadonlyMap<string, number>, ouvrir: (code: string) => void, quoi: "communes" | "epci") => (
     <>
       <div className={toutes ? "rows liste-longue" : "rows"}>{(toutes ? l : l.slice(0, LIGNES_VISIBLES)).map((z) => ligne(z, v.get(z.code), ouvrir, z.code === commune?.code))}</div>
       {l.length > LIGNES_VISIBLES && (
-        <button type="button" className="lnk" onClick={() => setToutes((t) => !t)}>
-          {toutes ? "Réduire" : `Voir les ${formaterNombre(l.length)} ${quoi}`}
+        <button type="button" className="lnk" onClick={() => setToutes((o) => !o)}>
+          {toutes ? t("collapse") : quoi === "epci" ? t("seeAllEpci", { n: l.length }) : t("seeAllCommunes", { n: l.length })}
         </button>
       )}
     </>
@@ -464,24 +469,24 @@ export function Carte({ base: source = "prospection", filtre, index, descente, o
   const chiffres = (z: ZoneLocale) => (
     <div className="rows">
       <div>
-        <span>{source === "marche" ? "Entreprises du marché" : "Entreprises de la cible"}</span>
+        <span>{source === "marche" ? t("factMarketCompanies") : t("factTargetCompanies")}</span>
         <span className="num">{formaterNombre(z.mesures.entreprises ?? 0)}</span>
       </div>
       {source === "marche" && z.mesures.contactables !== undefined && (
         <div>
-          <span>Contactables</span>
+          <span>{t("factReachable")}</span>
           <span className="num">{formaterNombre(z.mesures.contactables)}</span>
         </div>
       )}
       {z.mesures.email_envoyable !== undefined && (
         <div>
-          <span>Email envoyable</span>
+          <span>{t("factEmailSendable")}</span>
           <span className="num">{formaterNombre(z.mesures.email_envoyable)}</span>
         </div>
       )}
       {z.mesures.telephone_envoyable !== undefined && (
         <div>
-          <span>Téléphone utilisable</span>
+          <span>{t("factPhoneUsable")}</span>
           <span className="num">{formaterNombre(z.mesures.telephone_envoyable)}</span>
         </div>
       )}
@@ -489,8 +494,8 @@ export function Carte({ base: source = "prospection", filtre, index, descente, o
   );
   const legendePoints = (
     <>
-      <span style={{ color: "var(--blue)" }}>●</span> avec email, <span style={{ color: "#64748b" }}>●</span> sans. Molette ou boutons pour zoomer, glisser pour se déplacer.
-      {horsZone > 0 ? ` ${formaterNombre(horsZone)} adresse${horsZone > 1 ? "s" : ""} hors du département non dessinée${horsZone > 1 ? "s" : ""}.` : ""}
+      <span style={{ color: "var(--blue)" }}>●</span> {t("legendWith")}, <span style={{ color: "#64748b" }}>●</span> {t("legendWithout")}. {t("legendHelp")}
+      {horsZone > 0 ? ` ${t("outsideDept", { n: horsZone })}` : ""}
     </>
   );
   const mieuxNotees = (titre: string) => (
@@ -499,13 +504,13 @@ export function Carte({ base: source = "prospection", filtre, index, descente, o
       {points === null ? (
         <Chargement />
       ) : points.length === 0 ? (
-        <p className="hint">Aucune fiche contactable géolocalisée ici.</p>
+        <p className="hint">{t("noneGeolocated")}</p>
       ) : (
         <div className="rows liste-longue">
           {points.slice(0, niveau === "commune" ? 200 : 8).map((p) => (
             <button key={p.siren} type="button" onClick={() => onFiche(p.siren, p.nom)}>
               <span>{p.nom}</span>
-              <span>{niveau === "commune" ? (p.email ? "email" : "") : p.commune}</span>
+              <span>{niveau === "commune" ? (p.email ? t("email") : "") : p.commune}</span>
             </button>
           ))}
         </div>
@@ -522,12 +527,12 @@ export function Carte({ base: source = "prospection", filtre, index, descente, o
           role="img"
           aria-label={
             commune
-              ? `Carte de la commune ${commune.nom} et de ses entreprises`
+              ? t("ariaCommune", { nom: commune.nom })
               : epci
-                ? `Carte de ${epci.nom}, communes colorées selon la mesure choisie`
+                ? t("ariaEpci", { nom: epci.nom })
                 : descente
-                  ? `Carte du département ${nom(descente)}, colorée selon la mesure choisie`
-                  : "Carte des départements, colorée selon la mesure choisie"
+                  ? t("ariaDept", { nom: nom(descente) })
+                  : t("ariaFrance")
           }
           onMouseMove={survol}
           onMouseLeave={() => setBulle(null)}
@@ -632,22 +637,22 @@ export function Carte({ base: source = "prospection", filtre, index, descente, o
             ))}
           </g>
         </svg>
-        <div className="zoom" role="group" aria-label="Zoom de la carte">
-          <button type="button" onClick={() => zoomer(1.6)} aria-label="Zoomer" title="Zoomer">
+        <div className="zoom" role="group" aria-label={t("zoomGroup")}>
+          <button type="button" onClick={() => zoomer(1.6)} aria-label={t("zoomIn")} title={t("zoomIn")}>
             +
           </button>
-          <button type="button" onClick={() => zoomer(1 / 1.6)} aria-label="Dézoomer" title="Dézoomer">
+          <button type="button" onClick={() => zoomer(1 / 1.6)} aria-label={t("zoomOut")} title={t("zoomOut")}>
             −
           </button>
-          <button type="button" onClick={() => allerA(cadreNiveau(), 400)} aria-label="Recadrer" title="Recadrer sur la zone">
+          <button type="button" onClick={() => allerA(cadreNiveau(), 400)} aria-label={t("reframe")} title={t("reframeTitle")}>
             ⤢
           </button>
         </div>
         {pile && (
-          <div className="pile" role="dialog" aria-label="Entreprises à cette adresse">
+          <div className="pile" role="dialog" aria-label={t("pileLabel")}>
             <div className="ptete">
-              <b>{formaterNombre(pile.length)} entreprises à cette adresse</b>
-              <button type="button" className="x" aria-label="Fermer la liste" onClick={() => setPile(null)}>
+              <b>{t("pileTitle", { n: pile.length })}</b>
+              <button type="button" className="x" aria-label={t("closeList")} onClick={() => setPile(null)}>
                 <Icone nom="x" />
               </button>
             </div>
@@ -655,7 +660,7 @@ export function Carte({ base: source = "prospection", filtre, index, descente, o
               {pile.map((p) => (
                 <button key={p.siren} type="button" onClick={() => onFiche(p.siren, p.nom)}>
                   <span>{p.nom}</span>
-                  <span>{p.email ? "email" : ""}</span>
+                  <span>{p.email ? t("email") : ""}</span>
                 </button>
               ))}
             </div>
@@ -672,11 +677,11 @@ export function Carte({ base: source = "prospection", filtre, index, descente, o
         {erreur && <p className="err" role="alert">{erreur}</p>}
         {mesures.length > 1 && (
           <div>
-            <h4>Mesure</h4>
-            <div className="seg3" role="group" aria-label="Mesure de la carte">
+            <h4>{t("measure")}</h4>
+            <div className="seg3" role="group" aria-label={t("measureLabel")}>
               {mesures.map((m) => (
                 <button key={m.id} type="button" className={mesure === m.id ? "on" : undefined} aria-pressed={mesure === m.id} onClick={() => setMesure(m.id)}>
-                  {m.libelle}
+                  {libelleMesure(m.id)}
                 </button>
               ))}
             </div>
@@ -688,10 +693,10 @@ export function Carte({ base: source = "prospection", filtre, index, descente, o
               <h4>{commune.nom}</h4>
               {chiffres(commune)}
             </div>
-            {mieuxNotees("Entreprises contactables")}
+            {mieuxNotees(t("reachableCompanies"))}
             <p className="hint">
               <button type="button" className="lnk" onClick={() => onCommune(null)}>
-                Revenir à {epci?.nom ?? nom(descente ?? "")}
+                {t("backTo", { nom: epci?.nom ?? nom(descente ?? "") })}
               </button>{" "}
               · {legendePoints}
             </p>
@@ -703,27 +708,27 @@ export function Carte({ base: source = "prospection", filtre, index, descente, o
               {chiffres(epci)}
             </div>
             <div>
-              <h4>Communes</h4>
-              {comptes === null ? <Chargement /> : communesZone.length === 0 ? <p className="hint">Aucune entreprise ici.</p> : liste(communesZone, valeursCommunes, ouvrirCommune, "communes")}
+              <h4>{t("communes")}</h4>
+              {comptes === null ? <Chargement /> : communesZone.length === 0 ? <p className="hint">{t("noneHere")}</p> : liste(communesZone, valeursCommunes, ouvrirCommune, "communes")}
             </div>
-            {mieuxNotees("Les mieux notées")}
+            {mieuxNotees(t("bestRated"))}
             <p className="hint">
               <button type="button" className="lnk" onClick={() => onEpci(null)}>
-                Revenir à {nom(descente ?? "")}
+                {t("backTo", { nom: nom(descente ?? "") })}
               </button>{" "}
-              · Cliquez une commune pour y descendre. {legendePoints}
+              · {t("clickCommune")} {legendePoints}
             </p>
           </>
         ) : niveau === "dep" ? (
           <>
             {(geo?.epcis.length ?? 0) > 1 && (
               <div>
-                <h4>Découpage</h4>
-                <div className="seg3" role="group" aria-label="Découpage du département">
+                <h4>{t("split")}</h4>
+                <div className="seg3" role="group" aria-label={t("splitLabel")}>
                   {(
                     [
-                      ["epci", "Intercommunalités"],
-                      ["commune", "Communes"],
+                      ["epci", t("intercommunalites")],
+                      ["commune", t("communes")],
                     ] as const
                   ).map(([id, libelle]) => (
                     <button key={id} type="button" className={decoupage === id ? "on" : undefined} aria-pressed={decoupage === id} onClick={() => (setDecoupage(id), setToutes(false))}>
@@ -734,23 +739,20 @@ export function Carte({ base: source = "prospection", filtre, index, descente, o
               </div>
             )}
             <div>
-              <h4>{voirEpcis ? "Intercommunalités" : "Communes"}</h4>
+              <h4>{voirEpcis ? t("intercommunalites") : t("communes")}</h4>
               {comptes === null || geo === null ? (
                 <Chargement />
               ) : voirEpcis ? (
-                epcisClasses.length === 0 ? <p className="hint">Aucune entreprise dans ce département.</p> : liste(epcisClasses, valeursEpcis, ouvrirEpci, "intercommunalités")
+                epcisClasses.length === 0 ? <p className="hint">{t("noneInDept")}</p> : liste(epcisClasses, valeursEpcis, ouvrirEpci, "epci")
               ) : communesZone.length === 0 ? (
-                <p className="hint">Aucune entreprise dans ce département.</p>
+                <p className="hint">{t("noneInDept")}</p>
               ) : (
                 liste(communesZone, valeursCommunes, ouvrirCommune, "communes")
               )}
             </div>
-            {mieuxNotees("Les mieux notées")}
+            {mieuxNotees(t("bestRated"))}
             <p className="hint">
-              {voirEpcis ? "Métropoles, communautés d'agglomération et de communes : cliquez-en une pour y descendre. " : "Cliquez une commune pour y descendre. "}
-              {comptes?.repli ? "Marché trop large pour la base complète : les zones comptent les fiches contactables. " : ""}
-              {nonRapprochees > 0 ? `${formaterNombre(nonRapprochees)} entreprises sans commune reconnue. ` : ""}
-              Points : les fiches contactables. {legendePoints}
+              {[voirEpcis ? t("hintEpci") : t("clickCommune"), comptes?.repli ? t("hintTooWide") : "", nonRapprochees > 0 ? t("unmatched", { n: nonRapprochees }) : "", t("pointsHint")].filter(Boolean).join(" ")} {legendePoints}
             </p>
           </>
         ) : (
@@ -763,11 +765,11 @@ export function Carte({ base: source = "prospection", filtre, index, descente, o
               </div>
             </div>
             <div>
-              <h4>{enPct ? "Départements où la part est la plus forte" : "Départements en tête"}</h4>
+              <h4>{enPct ? t("deptPct") : t("deptTop")}</h4>
               {!base && chargement ? (
                 <Chargement />
               ) : top.length === 0 ? (
-                <p className="hint">Aucune entreprise pour ces filtres.</p>
+                <p className="hint">{t("noneForFilters")}</p>
               ) : (
                 <div className="rows">
                   {top.map(([c, v]) => (
@@ -779,7 +781,7 @@ export function Carte({ base: source = "prospection", filtre, index, descente, o
                 </div>
               )}
             </div>
-            <p className="hint">Cliquez un département pour y descendre. Molette ou boutons pour zoomer.</p>
+            <p className="hint">{t("clickDept")}</p>
           </>
         )}
       </div>

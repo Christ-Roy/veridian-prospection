@@ -1,7 +1,8 @@
 /**
  * POST /api/hub/users/sync — le Hub pousse une modification (CONTRAT-HUB §3.8).
  *
- * Auth : HMAC §6.1. Corps : { hub_user_id, name?, email?, deleted?, revoke_sessions? }.
+ * Auth : HMAC §6.1. Corps : { hub_user_id, name?, email?, locale?, deleted?, revoke_sessions? }.
+ * `locale` : langue du Hub, réduite à « fr » ou « en » (autre ou null : effacée, l'app retombe sur le navigateur puis fr).
  * Le compte se retrouve par `hub_user_id` UNIQUEMENT, jamais par email : une
  * adresse ne doit pas pouvoir désigner le compte d'un autre. Seuls les champs
  * présents s'appliquent. `deleted: true` coupe les sessions et l'accès.
@@ -19,6 +20,7 @@ import { invalidateActiveUser } from "@/lib/auth/active-user";
 import { invalidateUserContext } from "@/lib/auth/user-context";
 import { revoquerClesDe } from "@/atlas/acces";
 import { requireHubHmac } from "@/lib/hub/auth";
+import { langueDe } from "@/i18n/locale";
 import { prisma } from "@/lib/prisma";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -31,6 +33,7 @@ type SyncBody = {
   email?: unknown;
   deleted?: unknown;
   revoke_sessions?: unknown;
+  locale?: unknown;
 };
 
 function invalid() {
@@ -40,7 +43,7 @@ function invalid() {
 export async function POST(request: NextRequest) {
   const auth = await requireHubHmac<SyncBody>(request);
   if (!auth.ok) return auth.response;
-  const { hub_user_id: hubUserId, name, email, deleted, revoke_sessions: revoke } = auth.body;
+  const { hub_user_id: hubUserId, name, email, deleted, revoke_sessions: revoke, locale } = auth.body;
 
   if (typeof hubUserId !== "string" || !hubUserId) return invalid();
   if (name !== undefined && name !== null && (typeof name !== "string" || name.length > NAME_MAX)) {
@@ -54,13 +57,15 @@ export async function POST(request: NextRequest) {
   }
   if (deleted !== undefined && typeof deleted !== "boolean") return invalid();
   if (revoke !== undefined && typeof revoke !== "boolean") return invalid();
+  // Langue BCP 47 (« fr », « en-GB »…) : on garde « fr » ou « en ». Une langue non servie n'est pas une erreur : fr (null) la remplace.
+  if (locale !== undefined && locale !== null && (typeof locale !== "string" || locale.length > 35)) return invalid();
 
   // La colonne est un UUID : un autre format ferait lever Prisma (P2023) et ne
   // peut désigner aucun compte.
   const user = UUID_RE.test(hubUserId)
     ? await prisma.user.findUnique({
         where: { hubUserId },
-        select: { id: true, email: true, name: true, deletedAt: true },
+        select: { id: true, email: true, name: true, locale: true, deletedAt: true },
       })
     : null;
   if (!user) {
@@ -72,7 +77,12 @@ export async function POST(request: NextRequest) {
     email?: string;
     deletedAt?: Date;
     sessionsValidAfter?: Date;
+    locale?: string | null;
   } = {};
+  if (locale !== undefined) {
+    const l = langueDe(locale);
+    if (l !== user.locale) data.locale = l;
+  }
   if (name !== undefined && name !== user.name) data.name = name as string | null;
   if (email !== undefined) {
     const normalized = (email as string).trim().toLowerCase();

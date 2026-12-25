@@ -36,7 +36,7 @@ describe("fichier", () => {
     expect(lireFichierClients("")).toMatchObject({ ventes: null, numeros: [], colonne: null, ecartes: 0 });
   });
   test("cellules entre guillemets", () => expect(cellules('a;"b;c";"d ""e"""', ";")).toEqual(["a", "b;c", 'd "e"']));
-  test("un petit taux ne s'arrondit jamais à zéro", () => expect([0, 0.0423, 4.2, 12.345, null].map(pourcent)).toEqual(["0 %", "0,042 %", "4,2 %", "12,3 %", "–"]));
+  test("un petit taux ne s'arrondit jamais à zéro", () => expect([0, 0.0423, 4.2, 12.345, null].map((p) => pourcent(p))).toEqual(["0 %", "0,042 %", "4,2 %", "12,3 %", "–"]));
 });
 
 describe("tournée", () => {

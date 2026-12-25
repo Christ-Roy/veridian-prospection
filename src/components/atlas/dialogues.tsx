@@ -1,5 +1,6 @@
 "use client";
 
+import { useFormatter, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
 import { appeler, ErreurAtlas, texteErreur } from "./api";
@@ -18,15 +19,7 @@ export type PropositionPhrase = {
   marche_entier?: { entreprises_actives: number };
 };
 
-const nombre = (n: number) => n.toLocaleString("fr-FR");
-
 export type Creation = { type: "dossier" } | { type: "marche"; filtre: Filtre | null; colonnes: string[] } | { type: "cible"; marche: SegmentArbre; colonnes: string[] };
-
-const TEXTES = {
-  dossier: { titre: "Nouveau dossier", aide: "Pour ranger des marchés (ex. « Agriculture »)." },
-  marche: { titre: "Nouveau marché", aide: "Un marché est un segment large que l'on analyse (ex. « Éleveurs de France »). Ses cibles en héritent." },
-  cible: { titre: "Nouvelle cible", aide: "Une cible restreint le marché pour une approche ; elle hérite de ses conditions et reçoit sa priorité." },
-};
 
 /** Dialogue de la maquette (`.dlg`) : créer un dossier, un marché ou une cible. Renvoie l'id créé. */
 export function DialogueCreation({
@@ -51,7 +44,8 @@ export function DialogueCreation({
   const [proposition, setProposition] = useState<PropositionPhrase | null>(null);
   const [lecture, setLecture] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
-  const t = TEXTES[creation.type];
+  const t = useTranslations("atlasEnvois.creation");
+  const f = useFormatter();
 
   useEffect(() => {
     ref.current?.focus();
@@ -126,17 +120,17 @@ export function DialogueCreation({
           if (nom.trim()) void envoyer();
         }}
       >
-        <h2 id="atlas-dlg-titre">{t.titre}</h2>
-        <p>{creation.type === "cible" ? `Cible du marché « ${creation.marche.nom} ». ${t.aide}` : t.aide}</p>
+        <h2 id="atlas-dlg-titre">{t(`${creation.type}.titre`)}</h2>
+        <p>{creation.type === "cible" ? t("cibleDuMarche", { nom: creation.marche.nom, aide: t("cible.aide") }) : t(`${creation.type}.aide`)}</p>
         {creation.type !== "dossier" && (
           <div className="phrase">
             <label>
-              Décrire en une phrase (facultatif)
+              {t("phrase")}
               <textarea
                 value={phrase}
                 maxLength={300}
                 rows={2}
-                placeholder={creation.type === "cible" ? "ex. de 10 à 49 salariés, joignables par email" : "ex. plombiers de 10 à 49 salariés en Isère, joignables par email"}
+                placeholder={creation.type === "cible" ? t("exempleCible") : t("exempleMarche")}
                 onChange={(e) => {
                   setPhrase(e.target.value);
                   setProposition(null);
@@ -150,7 +144,7 @@ export function DialogueCreation({
               />
             </label>
             <button type="button" className="btn" disabled={lecture || phrase.trim().length < 3} onClick={() => void proposer()}>
-              {lecture ? "Lecture…" : "Proposer la vue"}
+              {lecture ? t("lecture") : t("proposer")}
             </button>
             {proposition && (
               <div className="compris" aria-live="polite">
@@ -158,31 +152,35 @@ export function DialogueCreation({
                   <ul>
                     {proposition.compris.map((c) => (
                       <li key={c.texte + c.libelle}>
-                        <span className={c.paquet === "cible" ? "pq cible" : "pq"}>{c.paquet === "cible" ? "Cible" : "Marché"}</span> {c.libelle}
+                        <span className={c.paquet === "cible" ? "pq cible" : "pq"}>{c.paquet === "cible" ? t("pqCible") : t("pqMarche")}</span> {c.libelle}
                       </li>
                     ))}
                   </ul>
                 ) : (
-                  <p>Rien de reconnu : précisez un métier, une zone, une taille ou un moyen de contact.</p>
+                  <p>{t("rienReconnu")}</p>
                 )}
-                {proposition.non_compris.length > 0 && <p>Non compris : {proposition.non_compris.join(", ")}. Vous pourrez l&apos;ajouter à la main.</p>}
+                {proposition.non_compris.length > 0 && <p>{t("nonCompris", { liste: proposition.non_compris.join(", ") })}</p>}
                 <p>
-                  <b>{nombre(proposition.total)}</b> entreprise{proposition.total > 1 ? "s" : ""} contactable{proposition.total > 1 ? "s" : ""}
-                  {proposition.marche_entier ? ` sur ${nombre(proposition.marche_entier.entreprises_actives)} au marché entier` : ""}. Modifiable à la main après création ; votre IA reliée peut aussi l&apos;affiner.
+                  {t.rich("resume", {
+                    nombre: f.number(proposition.total),
+                    n: proposition.total,
+                    suite: proposition.marche_entier ? t("surMarcheEntier", { n: f.number(proposition.marche_entier.entreprises_actives) }) : "",
+                    b: (c) => <b>{c}</b>,
+                  })}
                 </p>
               </div>
             )}
           </div>
         )}
         <label>
-          Nom
+          {t("nom")}
           <input ref={ref} type="text" value={nom} maxLength={120} required onChange={(e) => setNom(e.target.value)} />
         </label>
         {creation.type !== "cible" && arbre.dossiers.length > 0 && (
           <label>
-            {creation.type === "dossier" ? "Dans le dossier (facultatif)" : "Dossier (facultatif)"}
+            {creation.type === "dossier" ? t("dansDossier") : t("dossierFacultatif")}
             <select value={dossier} onChange={(e) => setDossier(e.target.value)}>
-              <option value="">Aucun</option>
+              <option value="">{t("aucun")}</option>
               {arbre.dossiers.map((d) => (
                 <option key={d.id} value={d.id}>
                   {cheminDossier(arbre, d.id).join(" › ")}
@@ -194,7 +192,7 @@ export function DialogueCreation({
         {creation.type === "marche" && nbFiltres > 0 && !proposition && (
           <label className="ck">
             <input type="checkbox" checked={garder} onChange={(e) => setGarder(e.target.checked)} />
-            Partir des filtres en cours ({nbFiltres})
+            {t("garder", { n: nbFiltres })}
           </label>
         )}
         {erreur && (
@@ -204,10 +202,10 @@ export function DialogueCreation({
         )}
         <div className="row">
           <button type="button" className="btn" onClick={onFermer}>
-            Annuler
+            {t("annuler")}
           </button>
           <button type="submit" className="btn pri" disabled={envoi || !nom.trim()}>
-            {envoi ? "Création…" : "Créer"}
+            {envoi ? t("creation") : t("creer")}
           </button>
         </div>
       </form>

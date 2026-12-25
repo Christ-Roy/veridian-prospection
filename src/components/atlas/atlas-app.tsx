@@ -2,6 +2,7 @@
 
 import "./atlas.css";
 
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { DEPARTMENT_NAMES } from "@/components/dashboard/france-map-data";
@@ -36,11 +37,11 @@ import {
   segmentsChanges,
   ciblesDe,
   fusionnerIAs,
-  KPIS_MARCHE,
+  kpisMarche,
   type ConnexionIA,
 } from "./flux";
 import { Chargement, Icone, type NomIcone } from "./icones";
-import { cheminDossier, combiner, conditionsHeritees, formaterNombre, indexerChamps, phraseCondition, phraseFiltre } from "./logique";
+import { cheminDossier, combiner, conditionsHeritees, indexerChamps, phraseCondition, phraseFiltre } from "./logique";
 import { part } from "./marche";
 import { PopoverFiltres } from "./popover-filtres";
 import { VueMarche } from "./vue-marche";
@@ -59,16 +60,14 @@ const SONDE_MS = 15_000;
 type Volet = { type: "fiche"; siren: string; nom: string } | { type: "dossier" } | { type: "historique" } | { type: "verifier" } | { type: "clients" } | { type: "acces" } | null;
 type Apercu = { version: number; filtre: Filtre } | null;
 
-const VUES: { id: Vue; libelle: string; icone: NomIcone }[] = [
-  { id: "carte", libelle: "Carte", icone: "carte" },
-  { id: "marche", libelle: "Taille du marché", icone: "marche" },
-  { id: "barres", libelle: "Répartition", icone: "barres" },
-  { id: "entonnoir", libelle: "Entonnoir", icone: "entonnoir" },
-  { id: "tableau", libelle: "Entreprises", icone: "tableau" },
-  { id: "priorite", libelle: "Priorité", icone: "priorite" },
+const VUES: { id: Vue; icone: NomIcone }[] = [
+  { id: "carte", icone: "carte" },
+  { id: "marche", icone: "marche" },
+  { id: "barres", icone: "barres" },
+  { id: "entonnoir", icone: "entonnoir" },
+  { id: "tableau", icone: "tableau" },
+  { id: "priorite", icone: "priorite" },
 ];
-
-const heure = () => new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 
 /** Relance une animation CSS (la classe `flash` de la maquette) sur un élément. */
 function flasher(el: Element | null) {
@@ -79,6 +78,12 @@ function flasher(el: Element | null) {
 }
 
 export function AtlasApp() {
+  const t = useTranslations("atlasApp.atlasApp");
+  const locale = useLocale();
+  const format = useFormatter();
+  const formaterNombre = (n: number) => format.number(n);
+  const libelleVue = (id: Vue) =>
+    id === "carte" ? t("viewMap") : id === "marche" ? t("viewMarket") : id === "barres" ? t("viewBars") : id === "entonnoir" ? t("viewFunnel") : id === "tableau" ? t("viewTable") : t("viewPriority");
   // ---- socle : catalogue, arbre, droits
   const [champs, setChamps] = useState<ChampInfo[] | null>(null);
   const [arbre, setArbre] = useState<Arbre | null>(null);
@@ -229,7 +234,7 @@ export function AtlasApp() {
         setErreurInit(null);
         if (!premiereSelection.current) {
           premiereSelection.current = true;
-          const premier = sectionsRail(a)[0]?.marches[0];
+          const premier = sectionsRail(a, locale)[0]?.marches[0];
           if (premier) setSelection(premier.id);
         }
       })
@@ -330,7 +335,7 @@ export function AtlasApp() {
   const colonnes = detail?.colonnes.length ? detail.colonnes : colonnesLibres;
   // Étape marché (rien de choisi, ou un marché) : toutes les entreprises, d'après le cube. Étape cible : les
   // fiches prospectables, avec tous les filtres.
-  const listeKpis = useMemo(() => (baseMarche ? KPIS_MARCHE : kpisDisponibles(index)), [baseMarche, index]);
+  const listeKpis = useMemo(() => (baseMarche ? kpisMarche(locale) : kpisDisponibles(index, locale)), [baseMarche, index, locale]);
   const champsVisibles = useMemo(() => (baseMarche ? (champs ?? []).filter((c) => c.marche) : (champs ?? [])), [baseMarche, champs]);
   const [ignoreesMarche, setIgnoreesMarche] = useState<Condition[]>([]);
 
@@ -397,8 +402,8 @@ export function AtlasApp() {
   // ---------------------------------------------------------------- écriture
   const ecritureRefusee = useCallback(() => {
     setPeutEcrire(false);
-    notifier("Écriture refusée : votre rôle sur cet espace est en lecture seule.", true);
-  }, [notifier]);
+    notifier(t("writeRefused"), true);
+  }, [notifier, t]);
 
   // Un clic sur une ligne (barre, marché) ajoute sa valeur au filtre du même champ, sans doublon.
   const ajouterFiltre = (champ: string, valeur: string) => {
@@ -424,7 +429,7 @@ export function AtlasApp() {
     if (!selection || !peutEcrire) return;
     try {
       const r = await appeler<{ version: number }>("modifier_segment", { segment_id: selection, filtre: f });
-      notifier(`v${r.version} enregistrée`);
+      notifier(t("savedVersion", { version: r.version }));
       setRechargeDetail((n) => n + 1);
       setRafraichir((n) => n + 1);
       await rechargerArbre();
@@ -454,13 +459,13 @@ export function AtlasApp() {
         const l = await chargerEpingles();
         if (l) referenceEpingles.current = new Set(l.map((e) => e.siren));
         flasher(dossierRef.current);
-        notifier("Ajoutée au dossier de travail");
+        notifier(t("addedToFolder"));
       } catch (e) {
         notifier(texteErreur(e), true);
         if (e instanceof ErreurAtlas && e.status === 404) ecritureRefusee();
       }
     },
-    [chargerEpingles, ecritureRefusee, notifier],
+    [chargerEpingles, ecritureRefusee, notifier, t],
   );
   const retirer = useCallback(
     async (siren: string) => {
@@ -479,8 +484,8 @@ export function AtlasApp() {
   // ---------------------------------------------------------------- présence de l'IA (sonde 15 s)
   const signalerIA = useCallback((ia: string, texte: string) => {
     setActivite({ ia, texte });
-    setIas((l) => [{ nom: ia, heure: heure(), etat: "active" as const }, ...l.filter((x) => x.nom !== ia)]);
-  }, []);
+    setIas((l) => [{ nom: ia, heure: format.dateTime(new Date(), { hour: "2-digit", minute: "2-digit" }), etat: "active" as const }, ...l.filter((x) => x.nom !== ia)]);
+  }, [format]);
   useEffect(() => {
     if (!activite) return;
     const t = setTimeout(() => setActivite(null), 6000);
@@ -505,7 +510,7 @@ export function AtlasApp() {
           const h = await appeler<Historique>("historique_segment", { segment_id: c.id });
           const derniere = c.scoring ? h.scoring[0] : h.filtre[0];
           if (!vivant || !derniere || !estAuteurIA(derniere.auteur)) continue;
-          signalerIA(nomAuteur(derniere.auteur), phraseActivite(nomAuteur(derniere.auteur), c));
+          signalerIA(nomAuteur(derniere.auteur, locale), phraseActivite(nomAuteur(derniere.auteur, locale), c, locale));
           setClignote(c.id);
           if (c.id === selectionRef.current) {
             setRechargeDetail((n) => n + 1);
@@ -522,20 +527,20 @@ export function AtlasApp() {
         setEpingles(l.epingles);
         const parIA = nouvelles.filter((e) => estAuteurIA(e.auteur));
         if (parIA.length) {
-          const ia = nomAuteur(parIA[0].auteur);
-          signalerIA(ia, parIA.length > 1 ? `${ia} a ajouté ${parIA.length} entreprises au dossier` : `${ia} a ajouté « ${parIA[0].nom} » au dossier`);
+          const ia = nomAuteur(parIA[0].auteur, locale);
+          signalerIA(ia, parIA.length > 1 ? t("aiAddedMany", { ia, n: parIA.length }) : t("aiAddedOne", { ia, nom: parIA[0].nom }));
           flasher(dossierRef.current);
         }
       } catch {
         // Sonde silencieuse : la prochaine passe réessaie ; les écrans affichent leurs propres erreurs.
       }
     };
-    const t = setInterval(() => void sonder(), SONDE_MS);
+    const minuterie = setInterval(() => void sonder(), SONDE_MS);
     return () => {
       vivant = false;
-      clearInterval(t);
+      clearInterval(minuterie);
     };
-  }, [champs, signalerIA]);
+  }, [champs, signalerIA, t]);
 
   useEffect(() => {
     if (!clignote) return;
@@ -584,9 +589,9 @@ export function AtlasApp() {
   useEffect(() => {
     const siren = new URLSearchParams(window.location.search).get("siren");
     if (!siren || !/^\d{9}$/.test(siren)) return;
-    setVolet({ type: "fiche", siren, nom: `SIREN ${siren}` });
+    setVolet({ type: "fiche", siren, nom: t("sirenName", { siren }) });
     window.history.replaceState(null, "", "/");
-  }, []);
+  }, [t]);
   // Retour d'un rebond par le Hub : on rouvre ce que l'utilisateur faisait, il confirme lui-même l'envoi.
   const repris = useRef(false);
   useEffect(() => {
@@ -613,11 +618,11 @@ export function AtlasApp() {
             <p>{erreurInit.message}</p>
             {erreurInit.status === 401 ? (
               <a className="btn pri" href="/login">
-                Se reconnecter
+                {t("reconnect")}
               </a>
             ) : (
               <button type="button" className="btn" onClick={() => setEssaiInit((n) => n + 1)}>
-                Réessayer
+                {t("retry")}
               </button>
             )}
           </div>
@@ -634,7 +639,7 @@ export function AtlasApp() {
               <i />
               <span>Atlas</span>
             </div>
-            <Chargement texte="Ouverture d'Atlas…" />
+            <Chargement texte={t("opening")} />
           </div>
         </div>
       </div>
@@ -642,7 +647,7 @@ export function AtlasApp() {
   }
 
   const chemin = segment ? cheminDossier(arbre, segment.dossier_id) : [];
-  const zone = titreZone(departementsFiltre(filtreVue), DEPARTMENT_NAMES);
+  const zone = titreZone(departementsFiltre(filtreVue), DEPARTMENT_NAMES, locale);
   const nbFiltres = propres.conditions.length + (propres.inclure_bloques ? 1 : 0);
   const etape = etapeCourante(arbre, selection, vue === "priorite");
   const vuesPermises = VUES.filter((v) => v.id !== "priorite" || estCible);
@@ -656,13 +661,13 @@ export function AtlasApp() {
   const etapes: { id: string; libelle: string; etat: "on" | "done" | ""; action?: () => void; aide?: string }[] = [
     {
       id: "marche",
-      libelle: marche ? `Marché · ${marche.nom}` : "Marché",
+      libelle: marche ? t("stepMarketNamed", { nom: marche.nom }) : t("stepMarket"),
       etat: etape === "marche" ? "on" : "done",
       action: marche && selection !== marche.id ? () => choisir(marche.id) : undefined,
     },
     {
       id: "cible",
-      libelle: estCible && segment ? `Cible · ${segment.nom}` : nbCibles ? `Cibles (${nbCibles})` : "Cible",
+      libelle: estCible && segment ? t("stepTargetNamed", { nom: segment.nom }) : nbCibles ? t("stepTargets", { n: nbCibles }) : t("stepTarget"),
       etat: etape === "cible" ? "on" : etape === "priorite" ? "done" : "",
       action:
         etape === "priorite"
@@ -674,10 +679,10 @@ export function AtlasApp() {
                 ? () => setCreation({ type: "cible", marche, colonnes })
                 : undefined
             : undefined,
-      aide: marche && !estCible && !nbCibles ? "Créer une première cible" : undefined,
+      aide: marche && !estCible && !nbCibles ? t("stepCreateTarget") : undefined,
     },
-    { id: "priorite", libelle: detail?.scoring ? `Priorité v${detail.scoring.version}` : "Priorité", etat: etape === "priorite" ? "on" : "", action: estCible ? () => setVue("priorite") : undefined },
-    ...(liaisons.notifuse ? [{ id: "envoi", libelle: "Envoi", etat: "" as const, action: segment ? () => setEnvoiSegment({ cible: "notifuse" as const, id: segment.id, nom: segment.nom }) : undefined, aide: "Envoyer vers Mail" }] : []),
+    { id: "priorite", libelle: detail?.scoring ? t("stepPriorityV", { version: detail.scoring.version }) : t("stepPriority"), etat: etape === "priorite" ? "on" : "", action: estCible ? () => setVue("priorite") : undefined },
+    ...(liaisons.notifuse ? [{ id: "envoi", libelle: t("stepSend"), etat: "" as const, action: segment ? () => setEnvoiSegment({ cible: "notifuse" as const, id: segment.id, nom: segment.nom }) : undefined, aide: t("sendToMail") }] : []),
   ];
 
   return (
@@ -703,13 +708,13 @@ export function AtlasApp() {
 
       <div className="main">
         <header className="top">
-          <button type="button" className="x menu" aria-label="Menu des marchés" aria-expanded={railOuvert} aria-controls="atlas-rail" data-atlas-menu onClick={() => setRailOuvert((o) => !o)}>
+          <button type="button" className="x menu" aria-label={t("menuLabel")} aria-expanded={railOuvert} aria-controls="atlas-rail" data-atlas-menu onClick={() => setRailOuvert((o) => !o)}>
             <Icone nom="menu" />
           </button>
           <div className="vname">
             {segment ? (
               <>
-                <span className="k">{estCible ? "Cible" : "Marché"}</span>
+                <span className="k">{estCible ? t("kindTarget") : t("kindMarket")}</span>
                 {estCible && marche ? (
                   <>
                     <span className="hide-s">{marche.nom}</span>
@@ -729,23 +734,23 @@ export function AtlasApp() {
               <>
                 <span>Atlas</span>
                 <span>/</span>
-                <b>Tout le marché</b>
+                <b>{t("wholeMarket")}</b>
               </>
             )}
           </div>
           {segment && versionAffichee !== null && (
-            <button type="button" className={apercu ? "pill preview" : "pill"} title="Historique des versions" aria-label={`Version ${versionAffichee}${apercu ? ", aperçu" : ""} : ouvrir l'historique`} onClick={() => setVolet({ type: "historique" })}>
-              {apercu ? `v${apercu.version} · aperçu` : `v${versionAffichee}`}
+            <button type="button" className={apercu ? "pill preview" : "pill"} title={t("history")} aria-label={apercu ? t("versionAriaPreview", { version: versionAffichee }) : t("versionAria", { version: versionAffichee })} onClick={() => setVolet({ type: "historique" })}>
+              {apercu ? t("versionPreview", { version: apercu.version }) : `v${versionAffichee}`}
             </button>
           )}
           <span className="sp" />
           {presenceLive || derniere ? (
             <div className={presenceLive ? "presence live" : "presence"} role="status" aria-live="polite">
               <span className="av" aria-hidden>
-                {initialeAuteur(activite?.ia ?? derniere?.nom ?? "IA")}
+                {initialeAuteur(activite?.ia ?? derniere?.nom ?? t("aiName"))}
               </span>
               <span>
-                {activite ? activite.texte : derniere.etat === "active" ? `${derniere.nom} · actif à ${derniere.heure}` : `${derniere.nom} · branchée, dernier échange ${derniere.heure}`}
+                {activite ? activite.texte : derniere.etat === "active" ? t("activeAt", { nom: derniere.nom, heure: derniere.heure }) : t("connectedLast", { nom: derniere.nom, heure: derniere.heure })}
               </span>
             </div>
           ) : null}
@@ -755,18 +760,16 @@ export function AtlasApp() {
             <button
               type="button"
               className="btn ghost hide-s"
-              title={`Supprimer « ${segment.nom} »`}
+              title={t("deleteTitle", { nom: segment.nom })}
               onClick={() => {
                 const cibles = arbre ? arbre.segments.filter((s) => s.parent_id === segment.id).length : 0;
-                const texte = cibles
-                  ? `Supprimer « ${segment.nom} » et ses ${cibles} cible${cibles > 1 ? "s" : ""} ?`
-                  : `Supprimer « ${segment.nom} » ?`;
+                const texte = cibles ? t("confirmDeleteWithTargets", { nom: segment.nom, cibles }) : t("confirmDelete", { nom: segment.nom });
                 if (!window.confirm(texte)) return;
                 appeler<{ cibles_supprimees: number }>("supprimer_segment", { segment_id: segment.id, avec_cibles: cibles > 0 })
                   .then(async () => {
                     choisir(null);
                     await rechargerArbre();
-                    notifier("Supprimé");
+                    notifier(t("deleted"));
                   })
                   .catch((e) => {
                     notifier(texteErreur(e), true);
@@ -774,35 +777,35 @@ export function AtlasApp() {
                   });
               }}
             >
-              Supprimer
+              {t("delete")}
             </button>
           )}
           {segment && !estCible && peutEcrire && marche && (
             <button type="button" className="btn ghost hide-s" onClick={() => setCreation({ type: "cible", marche, colonnes })}>
               <Icone nom="cible" />
-              Nouvelle cible
+              {t("newTarget")}
             </button>
           )}
           {!segment && peutEcrire && nbFiltres > 0 && (
             <button type="button" className="btn ghost hide-s" onClick={() => setCreation({ type: "marche", filtre: travail, colonnes })}>
               <Icone nom="plus" />
-              Enregistrer comme marché
+              {t("saveAsMarket")}
             </button>
           )}
           {segment && liaisons.notifuse && (
-            <button type="button" className="btn pri" aria-label="Envoyer vers Mail" title="Ajouter ce segment à une liste de Mail" onClick={() => setEnvoiSegment({ cible: "notifuse", id: segment.id, nom: segment.nom })}>
+            <button type="button" className="btn pri" aria-label={t("sendToMail")} title={t("sendToMailTitle")} onClick={() => setEnvoiSegment({ cible: "notifuse", id: segment.id, nom: segment.nom })}>
               <Icone nom="envoi" />
-              <span className="hide-s">Envoyer vers Mail</span>
+              <span className="hide-s">{t("sendToMail")}</span>
             </button>
           )}
           <MenuCompte />
         </header>
 
         <main className="page">
-          {simulee && <p className="banner">Données simulées : ces chiffres sont inventés, la base ODH n&apos;est pas branchée sur cet environnement.</p>}
-          {selection && !peutEcrire && <p className="banner">Lecture seule : vos changements de filtres ne s&apos;enregistrent pas sur cet espace.</p>}
+          {simulee && <p className="banner">{t("simulated")}</p>}
+          {selection && !peutEcrire && <p className="banner">{t("readOnly")}</p>}
 
-          <ol className="flux" aria-label="Étapes du marché">
+          <ol className="flux" aria-label={t("stepsLabel")}>
             {etapes.map((e, i) => (
               <li key={e.id}>
                 {i > 0 && (
@@ -830,13 +833,13 @@ export function AtlasApp() {
               <h1 className="geo">
                 {descente ? (
                   <>
-                    <button type="button" onClick={() => setDescente(null)} aria-label={`Remonter à ${zone}`}>
+                    <button type="button" onClick={() => setDescente(null)} aria-label={t("goUpTo", { zone })}>
                       <Icone nom="retour" />
                       {zone}
                     </button>
                     <span className="sep">/</span>
                     {zoneLocale ? (
-                      <button type="button" onClick={() => setEpci(null)} aria-label={`Remonter à ${DEPARTMENT_NAMES[descente] ?? descente}`}>
+                      <button type="button" onClick={() => setEpci(null)} aria-label={t("goUpTo", { zone: DEPARTMENT_NAMES[descente] ?? descente })}>
                         {DEPARTMENT_NAMES[descente] ?? descente}
                       </button>
                     ) : (
@@ -846,7 +849,7 @@ export function AtlasApp() {
                       <>
                         <span className="sep">/</span>
                         {commune ? (
-                          <button type="button" onClick={() => setCommune(null)} aria-label={`Remonter à ${epci.nom}`}>
+                          <button type="button" onClick={() => setCommune(null)} aria-label={t("goUpTo", { zone: epci.nom })}>
                             {epci.nom}
                           </button>
                         ) : (
@@ -868,13 +871,13 @@ export function AtlasApp() {
               <div className="summary">
                 <button type="button" className="fbtn" aria-expanded={pop} aria-haspopup="dialog" data-atlas-filtres onClick={() => setPop((o) => !o)} disabled={!!apercu}>
                   <Icone nom="filtre" />
-                  Filtres <i>{nbFiltres}</i>
+                  {t("filters")} <i>{nbFiltres}</i>
                 </button>
-                <span>{attente ? "…" : phraseFiltre(propres, index)}</span>
-                {heritees.length > 0 && <span className="inh">· hérité de « {marche?.nom ?? "parent"} » : {phraseFiltre({ conditions: heritees }, index)}</span>}
+                <span>{attente ? "…" : phraseFiltre(propres, index, locale)}</span>
+                {heritees.length > 0 && <span className="inh">{t("inherited", { nom: marche?.nom ?? t("parent"), phrase: phraseFiltre({ conditions: heritees }, index, locale) })}</span>}
                 {apercu && (
                   <button type="button" className="lnk" onClick={() => setApercu(null)}>
-                    revenir à la version courante
+                    {t("backToCurrent")}
                   </button>
                 )}
                 {pop && (
@@ -891,9 +894,9 @@ export function AtlasApp() {
                 )}
               </div>
             </div>
-            <div className="switch" role="tablist" aria-label="Affichage">
+            <div className="switch" role="tablist" aria-label={t("displayLabel")}>
               {vuesPermises.map((v) => (
-                <button key={v.id} type="button" role="tab" aria-selected={vue === v.id} className={vue === v.id ? "on" : undefined} title={v.libelle} aria-label={v.libelle} onClick={() => setVue(v.id)}>
+                <button key={v.id} type="button" role="tab" aria-selected={vue === v.id} className={vue === v.id ? "on" : undefined} title={libelleVue(v.id)} aria-label={libelleVue(v.id)} onClick={() => setVue(v.id)}>
                   <Icone nom={v.icone} />
                 </button>
               ))}
@@ -907,35 +910,34 @@ export function AtlasApp() {
                 <b className="num">{kpis && kpis[k.id] !== undefined ? formaterNombre(kpis[k.id]) : "–"}</b>
                 <span>
                   {k.libelle}
-                  {k.part && kpis && kpis[k.id] !== undefined ? ` · ${part(kpis[k.id], kpis.entreprises ?? 0)}` : ""}
+                  {k.part && kpis && kpis[k.id] !== undefined ? ` · ${part(kpis[k.id], kpis.entreprises ?? 0, locale)}` : ""}
                 </span>
               </div>
             ))}
             {baseMarche && !communeKpis && part_ && part_.cle === cleChiffres && (
-              <button type="button" className="kpi kpi-lien" title="Vos clients importés dans ce marché" onClick={() => setVolet({ type: "clients" })}>
-                <b className="num">{pourcent(part_.taux)}</b>
+              <button type="button" className="kpi kpi-lien" title={t("penetrationTitle")} onClick={() => setVolet({ type: "clients" })}>
+                <b className="num">{pourcent(part_.taux, locale)}</b>
                 <span>
-                  de pénétration · {formaterNombre(part_.clients)} client{part_.clients > 1 ? "s" : ""}
+                  {t("penetration", { n: part_.clients })}
                 </span>
               </button>
             )}
             {!baseMarche && kpis && kpis.marche !== undefined && kpis.total !== undefined && (
               <div className="kpi">
-                <b className="num">{part(kpis.total, kpis.marche)}</b>
-                <span>des {formaterNombre(kpis.marche)} entreprises du marché</span>
+                <b className="num">{part(kpis.total, kpis.marche, locale)}</b>
+                <span>{t("shareOfMarket", { n: kpis.marche })}</span>
               </div>
             )}
             {joursEnvoiVisibles(selection, !!droits?.payant) && kpis && (kpis.envoyable ?? kpis.email_envoyable ?? kpis.email) !== undefined && (
               <div className="kpi">
-                <b className="num">{formaterNombre(joursEnvoi(kpis.envoyable ?? kpis.email_envoyable ?? kpis.email))} j</b>
-                <span>d&apos;envoi à 400 par jour</span>
+                <b className="num">{t("days", { n: joursEnvoi(kpis.envoyable ?? kpis.email_envoyable ?? kpis.email) })}</b>
+                <span>{t("sendingDays")}</span>
               </div>
             )}
           </div>
           {baseMarche && ignoreesMarche.length > 0 && (
             <p className="hint" hidden={vue === "marche"}>
-              Le marché se compte sur toutes les entreprises, par activité, lieu, forme, effectif et création. Non pris en compte ici, à poser sur une
-              cible : {ignoreesMarche.map((c) => phraseCondition(c, index)).join(" ; ")}.
+              {t("ignored", { conditions: ignoreesMarche.map((c) => phraseCondition(c, index, locale)).join(" ; ") })}
             </p>
           )}
 
@@ -944,7 +946,7 @@ export function AtlasApp() {
               <Icone nom="alerte" />
               <span>{erreur}</span>
               <button type="button" onClick={() => (selection ? setRechargeDetail((n) => n + 1) : setRafraichir((n) => n + 1))}>
-                Réessayer
+                {t("retry")}
               </button>
             </p>
           )}
@@ -967,7 +969,7 @@ export function AtlasApp() {
             ) : vue === "barres" ? (
               <VueBarres filtre={filtreChiffres} champs={champs} index={index} onFiltrer={ajouterFiltre} onEffacerFiltres={effacerFiltres} />
             ) : vue === "entonnoir" ? (
-              <VueEntonnoir etapes={etapesEntonnoir(propres.conditions, descente ? [...heritees, { champ: "departement", op: "dans", valeur: [descente] }] : heritees, !!propres.inclure_bloques, index)} />
+              <VueEntonnoir etapes={etapesEntonnoir(propres.conditions, descente ? [...heritees, { champ: "departement", op: "dans", valeur: [descente] }] : heritees, !!propres.inclure_bloques, index, 8, locale)} />
             ) : vue === "tableau" ? (
               <VueTableau base={baseMarche ? "maitre" : "prospection"} filtre={filtreChiffres} colonnes={colonnes} champs={champs} index={index} onColonnes={(c) => void changerColonnes(c)} onFiche={ouvrirFiche} onEffacerFiltres={effacerFiltres} />
             ) : vue === "priorite" && detail && estCible ? (
@@ -980,7 +982,7 @@ export function AtlasApp() {
                 versionComparee={versionComparee}
                 rafraichir={rafraichir}
                 onEnregistre={(v) => {
-                  notifier(`Priorité v${v} enregistrée`);
+                  notifier(t("prioritySaved", { version: v }));
                   setVersionComparee(null);
                   setRechargeDetail((n) => n + 1);
                   void rechargerArbre();
@@ -995,9 +997,9 @@ export function AtlasApp() {
         </main>
       </div>
 
-      <button type="button" className="dossier" ref={dossierRef} onClick={() => setVolet({ type: "dossier" })} aria-label={`Dossier de travail, ${epingles?.length ?? 0} entreprises`}>
+      <button type="button" className="dossier" ref={dossierRef} onClick={() => setVolet({ type: "dossier" })} aria-label={t("folderLabel", { n: epingles?.length ?? 0 })}>
         <Icone nom="dossier" />
-        Dossier de travail <b>{epingles?.length ?? 0}</b>
+        {t("folder")} <b>{epingles?.length ?? 0}</b>
       </button>
 
       {volet?.type === "fiche" && (
@@ -1023,7 +1025,7 @@ export function AtlasApp() {
           }}
           onRestaurer={(ancienne, nouvelle) => {
             setApercu(null);
-            notifier(`v${ancienne} restaurée en v${nouvelle}`);
+            notifier(t("restored", { ancienne, nouvelle }));
             setRechargeDetail((n) => n + 1);
             setRafraichir((n) => n + 1);
             void rechargerArbre();
@@ -1063,7 +1065,7 @@ export function AtlasApp() {
             void rechargerArbre().then(() => {
               if (type !== "dossier") choisir(id);
             });
-            notifier(type === "dossier" ? "Dossier créé" : type === "marche" ? "Marché créé" : "Cible créée");
+            notifier(type === "dossier" ? t("folderCreated") : type === "marche" ? t("marketCreated") : t("targetCreated"));
           }}
         />
       )}
