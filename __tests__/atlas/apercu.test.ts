@@ -8,12 +8,10 @@ const db = vi.hoisted(() => ({ segments: [] as { id: string; tenantId: string; n
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     atlasSegment: {
-      count: async ({ where }: { where: { tenantId: string } }) => db.segments.filter((s) => s.tenantId === where.tenantId && !s.deletedAt).length,
-      findMany: async ({ where, take }: { where: { tenantId: string }; take: number }) =>
+      findMany: async ({ where }: { where: { tenantId: string; deletedAt: null } }) =>
         db.segments
           .filter((s) => s.tenantId === where.tenantId && !s.deletedAt)
           .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
-          .slice(0, take)
           .map((s) => ({ id: s.id, nom: s.nom })),
     },
   },

@@ -30,10 +30,10 @@ export async function apercuEspace(tenantId: string, maintenant = Date.now()): P
   const deja = cache.get(tenantId);
   if (deja && deja.expire > maintenant) return deja.valeur;
 
-  const [nombre, recents] = await Promise.all([
-    prisma.atlasSegment.count({ where: { tenantId, deletedAt: null } }),
-    prisma.atlasSegment.findMany({ where: { tenantId, deletedAt: null }, orderBy: { updatedAt: "desc" }, take: ELEMENTS_MAX, select: { id: true, nom: true } }),
-  ]);
+  // Une seule lecture : un espace a peu de segments (quelques dizaines), le nombre et les 5 plus récents en sortent.
+  const tous = await prisma.atlasSegment.findMany({ where: { tenantId, deletedAt: null }, orderBy: { updatedAt: "desc" }, select: { id: true, nom: true } });
+  const nombre = tous.length;
+  const recents = tous.slice(0, ELEMENTS_MAX);
   let valeur: Apercu;
   if (!nombre) {
     valeur = { indicateurs: [{ libelle: "Segments", valeur: 0 }], elements: [], vide: "Aucun segment pour l'instant : créez votre première cible." };
