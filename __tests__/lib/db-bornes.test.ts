@@ -154,18 +154,13 @@ describe("bornes de connexion PostgreSQL", () => {
     expect(fautifs).toEqual(["lib/prisma.ts"]);
   });
 
-  test("le pool du job reste à 8 connexions au plus (pg-saas : 100 pour cinq apps)", () => {
-    const hcl = readFileSync(path.resolve(__dirname, "../../deploy/prospection.nomad.hcl"), "utf8");
-    const limite = /DATABASE_URL=[^\n]*connection_limit=(\d+)/.exec(hcl)?.[1];
+  test("le pool de l'app sur k3s reste à 8 connexions au plus (pg-saas : 100 pour cinq apps)", () => {
+    const v = readFileSync(path.resolve(__dirname, "../../deploy/k8s/valeurs.yaml"), "utf8");
+    const app = v.slice(v.indexOf("  prospection:"), v.indexOf("avantDeploiement"));
+    const limite = /DATABASE_URL:[^\n]*connection_limit=(\d+)/.exec(app)?.[1];
     expect(Number(limite)).toBeGreaterThan(0);
     expect(Number(limite)).toBeLessThanOrEqual(8);
     expect(new URL(avecBornes("postgresql://a@b/c")).searchParams.get("connection_limit")).toBe("8");
-  });
-
-  test("le job redémarre l'allocation quand /api/health échoue (check_restart)", () => {
-    const hcl = readFileSync(path.resolve(__dirname, "../../deploy/prospection.nomad.hcl"), "utf8");
-    const tache = hcl.slice(hcl.indexOf('task "prospection"'));
-    expect(tache).toMatch(/path\s*=\s*"\/api\/health"[\s\S]*?check_restart\s*\{[\s\S]*?limit\s*=\s*\d+/);
   });
 
   test("entrée muette (TCP accepté, aucune réponse) : les bornes par défaut échouent vite", async () => {

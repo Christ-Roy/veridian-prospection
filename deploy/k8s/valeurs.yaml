@@ -1,6 +1,6 @@
 # Prospection (Atlas) sur k3s : ce qui est commun à tous les environnements. Contrat : ~/veridian-cluster/docs/CONTRAT-APP.md.
-# PRÉPARÉ, PAS BASCULÉ (23/12/2026) : la prod reste deploy/prospection.nomad.hcl, la CI Nomad ne change pas.
-# Traduction champ par champ de ce HCL ; tout écart est dit en commentaire.
+# EN PRODUCTION depuis le 23/12/2026 : c'est ce que la prod sert. Nomad est arrêté, son jobspec retiré le 25/12
+# (tag archive/nomad-20261225). Les commentaires « Nomad : … » disent d'où vient chaque valeur traduite.
 app: prospection
 domaine: saas
 image: { depot: ghcr.io/christ-roy/prospection }

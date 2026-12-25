@@ -15,7 +15,7 @@
 #   6. docker-migrations : image prospection-migrations (target: migrations), même tag
 #   7. deploy-prod : commite le tag dans deploy/k8s/valeurs-prod.yaml ; Argo CD (k3s) déploie, le job lit le commit servi.
 #
-# Prod sur k3s depuis le 23/12/2026 (job Nomad arrêté, HCL gardé pour le retour arrière).
+# Prod sur k3s depuis le 23/12/2026. Nomad arrêté définitivement : jobspec retiré le 25/12 (tag archive/nomad-20261225).
 
 name: Prospection CI/CD
 
@@ -75,9 +75,6 @@ jobs:
 
       - name: vitest unit tests (src/**/*.test.ts)
         run: npx vitest run src/
-
-      - name: contrat image_tag (aucun défaut figé dans le jobspec prod)
-        run: python3 scripts/ci/check-image-tag-sans-defaut.py deploy/prospection.nomad.hcl
 
       - name: aucun mot de passe littéral dans l'arbre (VER-237, dépôt public)
         run: python3 scripts/ci/check-mots-de-passe.py
@@ -201,7 +198,7 @@ jobs:
             CACHE_BUST=${{ github.run_id }}
 
   # ── Image des migrations (k3s, composant avantDeploiement) : même action, `cible: migrations`, même tag ──
-  # Job À PART : la prod (Nomad) n'en dépend pas, un échec ici ne bloque aucun déploiement.
+  # Job À PART, attendu par deploy-prod : le Job k3s `migrations` (PreSync) tire cette image au même tag.
   docker-migrations:
     name: Build + push GHCR (image des migrations)
     needs: [build, integration]

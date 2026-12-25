@@ -97,8 +97,8 @@ et revert seul sur écart ; Argo CD joue le Job `migrations` (PreSync) puis remp
 - `kubectl` : `~/.local/opt/k8s/kubectl`, `KUBECONFIG=~/.kube/veridian.yaml`, namespace `prospection`. Base : `prospection-pg.bases.svc`.
 - Vie : `/api/vivant` (503 seulement si une requête Prisma dure plus de 90 s, `src/lib/pool-vivant.ts`), jamais `/api/health`.
 - Tag entre guillemets (`"0e07098"` sans guillemets = le nombre 0). Écarts restants : `deploy/k8s/SECRETS.md`.
-- Nomad : job `prospection` ARRÊTÉ, HCL gardé. Retour d'urgence : `scripts/router.sh nomad <hôte>` (veridian-cluster) puis relancer
-  le job par le verbe CI (`image_tag` sans défaut, `scripts/ci/check-image-tag-sans-defaut.py`).
+- Nomad : arrêté définitivement. Jobspec et contrôles Nomad retirés le 25/12 (tag `archive/nomad-20261225`). Aucun contrôle ni test ne
+  lit Nomad : ils lisent `deploy/k8s` (contrôle quotidien loi7-fusible).
 
 Tiers : 🟢 doc, test → publier · 🟡 route non-auth, UI → tests verts, publier · 🔴 auth, migration, lib partagée, déploiement →
 parcours réel en prod, `auto_revert` en filet · 💀 DROP COLUMN, rotation de secret, refonte session → go de Robert.
