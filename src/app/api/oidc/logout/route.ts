@@ -5,7 +5,7 @@ import { getToken } from "next-auth/jwt";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { cookieDeconnexion } from "@/lib/auth/auto-bounce";
-import { indiceDeconnexion, nomCookieSession, revoquerSession } from "@/lib/auth/session-hub";
+import { effacerCookiesSession, indiceDeconnexion, nomCookieSession, revoquerSession } from "@/lib/auth/session-hub";
 import { oublierSession } from "@/lib/liaisons/poignee";
 import { urlDeconnexionHub } from "@/lib/oidc/client";
 import { oidcActif, urlApp } from "@/lib/oidc/config";
@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
     }
   }
   const r = NextResponse.redirect(destination, 303);
-  for (const n of [nom, `${nom}.0`, `${nom}.1`]) r.cookies.set({ name: n, value: "", path: "/", maxAge: 0 });
+  effacerCookiesSession(r);
   r.headers.append("Set-Cookie", cookieDeconnexion());
   r.headers.set("Cache-Control", "no-store");
   return r;

@@ -9,8 +9,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-config";
 import { safeReturnPath } from "@/lib/auth/auto-bounce";
+import { effacerCookiesSession } from "@/lib/auth/session-hub";
 
-const SESSION_COOKIES = ["__Secure-authjs.session-token", "authjs.session-token"];
 
 export async function GET(request: NextRequest) {
   const origin = process.env.NEXT_PUBLIC_SITE_URL || request.nextUrl.origin;
@@ -20,18 +20,6 @@ export async function GET(request: NextRequest) {
   const session = await auth();
   if (session?.user?.id) return response;
 
-  // Pas `cookies.delete` : sans l'attribut Secure, le navigateur ignore la suppression
-  // d'un cookie `__Secure-`, et la session survit.
-  for (const name of SESSION_COOKIES) {
-    response.cookies.set({
-      name,
-      value: "",
-      path: "/",
-      maxAge: 0,
-      httpOnly: true,
-      sameSite: "lax",
-      secure: name.startsWith("__Secure-"),
-    });
-  }
+  effacerCookiesSession(response);
   return response;
 }

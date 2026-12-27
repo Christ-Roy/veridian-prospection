@@ -21,6 +21,20 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const nomCookieSession = (prod = process.env.NODE_ENV === "production") =>
   prod ? "__Secure-authjs.session-token" : "authjs.session-token";
 
+/**
+ * Efface le cookie de session, morceaux compris, sous ses deux noms. Seule façon d'effacer ce cookie
+ * (__tests__/contrat/effacement-cookie-session.test.ts) : un `Set-Cookie` sur un nom `__Secure-` sans l'attribut
+ * Secure est ignoré par le navigateur, la session survit à « Se déconnecter » (27/12, cas 66-B du Hub rouge 2 fois
+ * sur 7 : le cookie restait, et le cache de révocation de 3 s de l'autre copie le laissait passer).
+ */
+export function effacerCookiesSession(r: { cookies: { set: (c: { name: string; value: string; path: string; maxAge: number; httpOnly: boolean; sameSite: "lax"; secure: boolean }) => unknown } }) {
+  for (const base of ["__Secure-authjs.session-token", "authjs.session-token"]) {
+    for (const name of [base, ...[0, 1, 2, 3].map((i) => `${base}.${i}`)]) {
+      r.cookies.set({ name, value: "", path: "/", maxAge: 0, httpOnly: true, sameSite: "lax", secure: name.startsWith("__Secure-") });
+    }
+  }
+}
+
 export type Compte =
   | { ok: true; userId: string }
   | { ok: false; motif: "sub_invalide" | "inconnu" | "conflit" | "sans_espace" };
