@@ -37,11 +37,15 @@ export function entete(ids: readonly string[]): string[] {
   return ids.map((id) => (id === "score" ? "Score de priorité" : id === "email_envoyable" ? "E-mail utilisable" : (CHAMP.get(id)?.libelle ?? id)));
 }
 
-/** Vide l'adresse d'une ligne dont l'email n'est pas envoyable ; la colonne « E-mail utilisable » dit oui ou non. */
+/**
+ * Vide l'adresse d'une ligne dont l'email n'est pas envoyable. « E-mail utilisable » : Oui, Non (adresse connue mais non
+ * envoyable, vidée) ou « Pas d'adresse » (aucune adresse connue), pour que le client ne lise pas « Non » sur une fiche vide.
+ */
 export function emailsUtilisables(lignes: readonly Ligne[]): Ligne[] {
   return lignes.map((l) => {
-    const utilisable = l.email_envoyable === true && typeof l.email === "string" && l.email !== "";
-    return { ...l, email: utilisable ? l.email : null, email_envoyable: utilisable };
+    const adresse = typeof l.email === "string" && l.email !== "";
+    const utilisable = adresse && l.email_envoyable === true;
+    return { ...l, email: utilisable ? l.email : null, email_envoyable: utilisable ? "Oui" : adresse ? "Non" : "Pas d'adresse" };
   });
 }
 
