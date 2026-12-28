@@ -83,7 +83,8 @@ describe("règles d'export", () => {
   });
   test("colonnes : coordonnées d'abord, sans doublon ni champ inconnu, 24 au plus", () => {
     const c = colonnesExport(["nom", "taille", "secret", "chiffre_affaires"]);
-    expect(c.slice(0, 7)).toEqual(["nom", "email", "telephone", "site", "commune", "departement", "naf"]);
+    expect(c.slice(0, 8)).toEqual(["nom", "email", "email_envoyable", "telephone", "site", "commune", "departement", "naf"]);
+    expect(entete(["email_envoyable"])).toEqual(["E-mail utilisable"]);
     expect(c).toContain("taille");
     expect(c).not.toContain("secret");
     expect(new Set(c).size).toBe(c.length);

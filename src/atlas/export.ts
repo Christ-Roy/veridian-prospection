@@ -23,14 +23,26 @@ export function peutExporter(plan: string | null | undefined): boolean {
 }
 export type FormatExport = "csv" | "xlsx";
 
-/** Coordonnées toujours exportées, puis les colonnes du segment (25 au plus, comme l'écran). */
-const ESSENTIELLES = ["nom", "email", "telephone", "site", "commune", "departement", "naf"];
+/**
+ * Coordonnées toujours exportées, puis les colonnes du segment (25 au plus, comme l'écran). `email_envoyable` suit
+ * `email` : l'export ne garde que les adresses utilisables (infra, 28/12 : une fiche livrable pouvait sortir avec une adresse
+ * non envoyable). La ligne reste (téléphone, site et le reste sont payés et utiles), l'adresse non envoyable est vidée.
+ */
+const ESSENTIELLES = ["nom", "email", "email_envoyable", "telephone", "site", "commune", "departement", "naf"];
 export function colonnesExport(colonnesSegment: readonly string[]): string[] {
   return [...new Set([...ESSENTIELLES, ...colonnesSegment])].filter((id) => CHAMP.has(id)).slice(0, 24);
 }
 
 export function entete(ids: readonly string[]): string[] {
-  return ids.map((id) => (id === "score" ? "Score de priorité" : (CHAMP.get(id)?.libelle ?? id)));
+  return ids.map((id) => (id === "score" ? "Score de priorité" : id === "email_envoyable" ? "E-mail utilisable" : (CHAMP.get(id)?.libelle ?? id)));
+}
+
+/** Vide l'adresse d'une ligne dont l'email n'est pas envoyable ; la colonne « E-mail utilisable » dit oui ou non. */
+export function emailsUtilisables(lignes: readonly Ligne[]): Ligne[] {
+  return lignes.map((l) => {
+    const utilisable = l.email_envoyable === true && typeof l.email === "string" && l.email !== "";
+    return { ...l, email: utilisable ? l.email : null, email_envoyable: utilisable };
+  });
 }
 
 /** Même rendu que l'écran : Oui/Non, dates JJ/MM/AAAA, codes d'ODH en libellés. */

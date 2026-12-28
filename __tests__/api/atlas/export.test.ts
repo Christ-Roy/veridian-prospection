@@ -64,7 +64,7 @@ describe("GET /api/atlas/export", () => {
     expect(lire).toHaveBeenCalledWith("t-1", ID);
     const [, o] = apercu.mock.calls[0];
     expect(o).toMatchObject({ parPage: 5000, plafond: 5000, scoring: { criteres: expect.any(Array) } });
-    expect(o.colonnes.slice(0, 2)).toEqual(["nom", "email"]);
+    expect(o.colonnes.slice(0, 3)).toEqual(["nom", "email", "email_envoyable"]);
     const corps = Buffer.from(await r.arrayBuffer());
     expect(corps.subarray(0, 2).toString()).toBe("PK");
     expect(reserver).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t-1", userId: "u-1", format: "xlsx", segmentId: ID }), 5000);
@@ -111,5 +111,24 @@ describe("GET /api/atlas/export", () => {
     expect([...Buffer.from(await c.arrayBuffer()).subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]); // BOM : Excel lit l'UTF-8
     lire.mockRejectedValueOnce(new Introuvable("segment introuvable"));
     expect((await GET(req(`segment_id=${ID}`))).status).toBe(404);
+  });
+
+  test("une adresse non envoyable est vidée, la ligne reste, « E-mail utilisable » dit oui ou non (infra, 28/12)", async () => {
+    apercu.mockResolvedValueOnce({
+      colonnes: ["nom", "email", "email_envoyable", "telephone"],
+      lignes: [
+        { nom: "Bonne", email: "contact@bonne.fr", email_envoyable: true, telephone: "0400000001" },
+        { nom: "Rebond", email: "mort@rebond.fr", email_envoyable: false, telephone: "0400000002" },
+      ],
+    });
+    const r = await GET(new NextRequest(`http://x/api/atlas/export?segment_id=${ID}&format=csv`));
+    expect(r.status).toBe(200);
+    const csv = Buffer.from(await r.arrayBuffer()).toString("utf8");
+    const [tete, bonne, rebond] = csv.replace(/^\uFEFF/, "").trim().split("\r\n");
+    expect(tete).toBe("Nom;Email;E-mail utilisable;Téléphone");
+    expect(bonne).toBe("Bonne;contact@bonne.fr;Oui;0400000001");
+    // La ligne et son téléphone restent ; l'adresse non envoyable n'est pas livrée.
+    expect(rebond).toBe("Rebond;;Non;0400000002");
+    expect(csv).not.toContain("mort@rebond.fr");
   });
 });

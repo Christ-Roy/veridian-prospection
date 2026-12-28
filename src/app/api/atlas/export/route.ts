@@ -12,7 +12,7 @@ import { getUserContext, refusSansContexte } from "@/lib/auth/user-context";
 import { prisma } from "@/lib/prisma";
 import { isRateLimited } from "@/lib/rate-limit";
 import { avecClients } from "@/atlas/clients";
-import { colonnesExport, LIGNES_MAX_EXPORT, nomFichier, peutExporter, versCsv, versXlsx, type FormatExport } from "@/atlas/export";
+import { colonnesExport, emailsUtilisables, LIGNES_MAX_EXPORT, nomFichier, peutExporter, versCsv, versXlsx, type FormatExport } from "@/atlas/export";
 import { RefusExtraction, reserverExport } from "@/atlas/extraction";
 import { FiltreInvalide } from "@/atlas/filtres";
 import * as seg from "@/atlas/segments";
@@ -55,7 +55,8 @@ export async function GET(request: NextRequest) {
       await res.annuler().catch(() => undefined);
       throw e;
     }
-    const corps = format === "csv" ? versCsv(r.colonnes, r.lignes) : versXlsx(r.colonnes, r.lignes, s.nom);
+    const lignes = emailsUtilisables(r.lignes);
+    const corps = format === "csv" ? versCsv(r.colonnes, lignes) : versXlsx(r.colonnes, lignes, s.nom);
     const coupe = res.taille < LIGNES_MAX_EXPORT && r.lignes.length === res.taille;
     console.info(`[atlas] export user=${ctx.userId} tenant=${ctx.tenantId} segment=${s.id} format=${format} lignes=${r.lignes.length}`);
     return new NextResponse(new Uint8Array(corps), {
