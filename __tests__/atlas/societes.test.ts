@@ -165,6 +165,20 @@ describe("profil_societe : domaine de l'adresse prouvée", () => {
     expect(bis.pages_statut).toBe("ok");
   });
 
+  test("site donné par la personne : lu à la place du site déclaré, sans ouvrir de coordonnée ; 5 domaines par jour ; illisible, refusé", async () => {
+    const l = avecSiteEtMail();
+    const avec = (site: string, email = "moi@le-mien.fr") => direct("profil_societe", { siren: String(l.siren), site }, ctx(email, "tenant-site")) as Promise<Record<string, unknown>>;
+    pages.sites.length = 0;
+    const r = await avec("https://www.le-mien.fr/accueil");
+    expect(pages.sites).toEqual(["le-mien.fr"]);
+    expect(r).toMatchObject({ pages_source: "site_donne", coordonnees: null, coordonnees_statut: "domaine_non_concordant" });
+    await avec("le-mien.fr");
+    for (const n of [2, 3, 4, 5]) await avec(`site${n}.fr`);
+    expect(await refus(() => avec("site6.fr"))).toMatchObject({ status: 429 });
+    expect(pages.sites).not.toContain("site6.fr");
+    await expect(avec("pas un site")).rejects.toThrow(/adresse de site/);
+  });
+
   test("2 SIREN distincts par jour et par espace, le même SIREN relu ne recompte pas, un autre espace n'est pas touché", async () => {
     const [a, b, c] = lignes().filter((x) => x.site && x.email);
     await profil(a.siren, "moi@exemple.fr");

@@ -5,7 +5,7 @@
 import { describe, expect, test, vi } from "vitest";
 
 import { ErreurFetch, type Reponse, type Requeteur } from "@/lib/fetch-sur";
-import { extrairePage, lienDuSitemap, lienUtiles, lirePagesSite, robotsAutorise, USER_AGENT, type Lecteur } from "@/atlas/pages-societe";
+import { extrairePage, lienDuSitemap, lienUtiles, lirePagesSite, robotsAutorise, texteDe, USER_AGENT, type Lecteur } from "@/atlas/pages-societe";
 
 const rep = (url: string, corps: string, type = "text/html", status = 200): Reponse => ({ url, status, headers: { "content-type": type }, corps: Buffer.from(corps) });
 const page = (titre: string, texte: string, liens = "") => `<html><head><title>${titre}</title><meta name="description" content="Desc ${titre}"><style>.x{}</style><script>alert(1)</script></head><body><nav>Menu</nav><main><h1>${titre}</h1><p>${texte}</p>${liens}</main><footer>pied</footer></body></html>`;
@@ -44,6 +44,26 @@ describe("extraction", () => {
     expect(extrairePage("<body>Avant<script>var x=1</script> milieu <nav>fin sans fermeture</body>", "u").texte).toBe("Avant milieu fin sans fermeture");
     expect(extrairePage("<body><!-- a --><main>Un</main><main>Deux</main></body>", "u").texte).toBe("Un");
     expect(extrairePage("<body><article>Seul<main>Dedans</main></body>", "u").texte).toBe("Dedans");
+  });
+
+  test("accents : en-tête, sinon la page, sinon UTF-8, et windows-1252 quand les octets démentent l'annonce", () => {
+    const r = (corps: Buffer, type = "text/html") => texteDe({ headers: { "content-type": type }, corps });
+    const latin = (t: string) => Buffer.from(t, "latin1");
+    expect(r(latin("séminaire"), "text/html; charset=ISO-8859-1")).toBe("séminaire");
+    expect(r(latin('<meta charset="iso-8859-15">séminaire'))).toContain("séminaire");
+    expect(r(latin('<meta http-equiv="Content-Type" content="text/html; charset=windows-1252">séminaire'))).toContain("séminaire");
+    expect(r(latin("séminaire"))).toBe("séminaire");
+    expect(r(latin("séminaire"), "text/html; charset=utf-8")).toBe("séminaire"); // annonce fausse
+    expect(r(latin("séminaire"), "text/html; charset=inconnu-9")).toBe("séminaire");
+    expect(r(Buffer.from("séminaire œuvre €"))).toBe("séminaire œuvre €");
+    expect(r(Buffer.from([0x93, 0xe9, 0x94]))).toBe("“é”");
+    // Coupée à 1 Mo au milieu d'une lettre : toujours de l'UTF-8.
+    expect(r(Buffer.from("séminaire é").subarray(0, -1))).toBe("séminaire ");
+  });
+  test("entités : casse respectée, œ, ©, et les codes 128 à 159 des vieux sites", () => {
+    expect(extrairePage("<body>&copy; &oelig;uvre &Eacute;cole &eacute;t&eacute; l&#146;atelier &amp; &inconnu;</body>", "u").texte).toBe("© œuvre École été l’atelier & &inconnu;");
+    expect(extrairePage("<body>&valueOf; &toString;</body>", "u").texte).toBe("&valueOf; &toString;");
+    expect(extrairePage("<body>Écrire contact&commat;exemple&period;fr ou &#99;ontact&#64;exemple&#46;fr</body>", "u").texte).toBe("Écrire ou");
   });
 
   // Temps de CALCUL, pas d'horloge : une machine chargée ne fait pas échouer ce test, une relecture de la page par balise si (plus de 30 s).

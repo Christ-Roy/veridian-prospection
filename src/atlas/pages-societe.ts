@@ -31,15 +31,49 @@ const CACHE = new Map<string, { jusqua: number; lecture: Lecture }>();
 
 // ---------------------------------------------------------------- extraction
 
-const ENTITES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", eacute: "é", egrave: "è", ecirc: "ê", agrave: "à", acirc: "â", ccedil: "ç", ocirc: "ô", ugrave: "ù", ucirc: "û", icirc: "î", euro: "€", rsquo: "'", lsquo: "'", laquo: "«", raquo: "»", hellip: "…", ndash: "-", mdash: "-" };
+/** Entités de Latin-1, dans l'ordre des codes 160 à 255 (HTML 4), puis celles que les sites français emploient encore. La casse compte : Eacute, eacute. */
+const LATIN1 = "nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml";
+const ENTITES: Record<string, string> = {
+  ...Object.fromEntries(LATIN1.split(" ").map((n, i) => [n, String.fromCharCode(160 + i)])),
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", shy: "", euro: "€", rsquo: "'", lsquo: "'", sbquo: "'", ldquo: '"', rdquo: '"', bdquo: '"', hellip: "…", ndash: "-", mdash: "-",
+  // Écrites ainsi, une adresse ou un numéro échapperaient au retrait des coordonnées.
+  commat: "@", period: ".", lowbar: "_", hyphen: "-", dash: "-", plus: "+",
+  oelig: "œ", OElig: "Œ", trade: "™", bull: "•", Yuml: "Ÿ", scaron: "š", Scaron: "Š", ensp: " ", emsp: " ", thinsp: " ", zwnj: "", zwj: "", rarr: "→", larr: "←", check: "✓",
+};
+/** &#146; est une apostrophe : les navigateurs lisent 128 à 159 en windows-1252. */
+const W1252 = new TextDecoder("windows-1252");
 const decoder = (s: string) =>
   s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (m, e: string) => {
     if (e[0] === "#") {
       const n = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      if (n >= 128 && n < 160) return W1252.decode(new Uint8Array([n]));
       return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : " ";
     }
-    return ENTITES[e.toLowerCase()] ?? m;
+    return [e, e.toLowerCase()].filter((n) => Object.hasOwn(ENTITES, n)).map((n) => ENTITES[n])[0] ?? m;
   });
+
+/** Le texte dans ce jeu de caractères ; null si le nom est inconnu ou si les octets n'en sont pas. Une page coupée à 1 Mo peut finir au milieu d'une lettre. */
+function lireEn(corps: Buffer, jeu: string): string | null {
+  try {
+    return new TextDecoder(jeu, { fatal: true }).decode(corps, { stream: true });
+  } catch {
+    return null;
+  }
+}
+/**
+ * Le jeu de caractères : l'en-tête, sinon la page (`<meta charset>`, `http-equiv`), sinon UTF-8 ; et quand les octets démentent l'annonce,
+ * windows-1252, qui lit tout (01/01/2027 : 8 sites sur 28 perdaient leurs accents).
+ */
+export function texteDe(r: Pick<Reponse, "headers" | "corps">): string {
+  const annonce = /charset\s*=\s*["']?\s*([\w:.-]{2,40})/i;
+  const dansPage = () => [...r.corps.subarray(0, 4096).toString("latin1").matchAll(/<meta\s[^<>]{0,500}>/gi)].map((m) => annonce.exec(m[0])?.[1]).find(Boolean);
+  for (const jeu of [annonce.exec(r.headers["content-type"] ?? "")?.[1], dansPage(), "utf-8"]) {
+    const t = jeu ? lireEn(r.corps, jeu) : null;
+    if (t !== null) return t;
+  }
+  return W1252.decode(r.corps);
+}
+
 // Une page publique porte souvent un mail et un téléphone : ils ne sortent JAMAIS par les pages (les coordonnées ne sortent que par
 // `coordonnees`, sous contrôle du domaine). Longueurs bornées : un texte énorme ne bloque pas le processeur.
 const EMAIL = /[\p{L}\d._%+'-]{1,64}@[\p{L}\d-]{1,63}(?:\.[\p{L}\d-]{1,63})+/gu;
@@ -331,10 +365,11 @@ async function lireDomaine(domaine: string, fin: number, d: Deps): Promise<Lectu
     if (accueil.status === 401 || accueil.status === 403) throw new Fin("refuse");
     if (accueil.status < 200 || accueil.status >= 300) throw new Fin("site_injoignable");
     const racine = new URL(accueil.url);
-    const pages: Page[] = [extrairePage(accueil.corps.toString("utf8"), accueil.url)];
+    const html = texteDe(accueil);
+    const pages: Page[] = [extrairePage(html, accueil.url)];
 
     try {
-      let chemins = lienUtiles(accueil.corps.toString("utf8"), racine, dansDomaine);
+      let chemins = lienUtiles(html, racine, dansDomaine);
       if (chemins.length < PAGES_MAX - 1) {
         try {
           const sm = await obtenir("/sitemap.xml", ["text/xml", "application/xml", "text/plain"]);
@@ -346,7 +381,7 @@ async function lireDomaine(domaine: string, fin: number, d: Deps): Promise<Lectu
       for (const chemin of chemins.filter((c) => robotsAutorise(robots, c)).slice(0, PAGES_MAX - 1)) {
         try {
           const r = await obtenir(chemin, ["text/html"]);
-          if (r.status >= 200 && r.status < 300) pages.push(extrairePage(r.corps.toString("utf8"), r.url));
+          if (r.status >= 200 && r.status < 300) pages.push(extrairePage(texteDe(r), r.url));
         } catch (e) {
           if (e instanceof Fin) break; // le délai total est épuisé : on garde ce qu'on a lu
         }

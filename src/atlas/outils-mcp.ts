@@ -291,9 +291,12 @@ const OUTILS_BRUTS: Outil[] = [
     description:
       "Fiche de l'entreprise de CELUI QUI S'INSCRIT (par SIREN) : identité, NAF, adresse, effectif, dirigeant public. Les coordonnées (email générique, téléphone, site) ne sont rendues que si le domaine de l'adresse prouvée de l'utilisateur concorde ; 2 SIREN par jour au plus.\n" +
       "coordonnees = null avec coordonnees_statut « domaine_non_concordant » sinon (un webmail ne concorde jamais). pages : jusqu'à 5 pages du site (titre, description, texte), sinon [] et pages_statut (site_injoignable, refuse, refuse_robots, aucun_site, delai_depasse). domaine_lu : le domaine réellement lu ; différent du site déclaré, vérifiez qu'il parle bien de la société.",
-    input: z.object({ siren: z.string().regex(/^\d{9}$/, "SIREN à 9 chiffres") }),
+    input: z.object({
+      siren: z.string().regex(/^\d{9}$/, "SIREN à 9 chiffres"),
+      site: z.string().trim().min(3).max(300).optional().describe("Adresse du site donnée par la personne, lue à la place de celle d'ODH quand celle-ci est fausse ou absente ; 5 par jour. N'ouvre aucune coordonnée"),
+    }),
     annotations: LECTURE,
-    run: lisible(async (a, c) => avecSource(await profilSociete(c, a.siren as string))),
+    run: lisible(async (a, c) => avecSource(await profilSociete(c, a.siren as string, a.site as string | undefined))),
   },
   {
     name: "connexions_ia",

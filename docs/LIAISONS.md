@@ -103,4 +103,5 @@ Contrat : `veridian-hub/docs/ONBOARDING-IA.md`. Le Hub appelle ces deux outils p
     robots.txt (`VeridianAtlas`, sinon `*`) ; User-Agent `VeridianAtlas/1.0 (+https://prospection.app.veridian.site)` ; cache 24 h par domaine en mémoire
     (10 min pour un échec). Échec : `pages: []` et `pages_statut` (`site_injoignable`, `refuse` : 401 ou 403, `refuse_robots`, `aucun_site`, `delai_depasse`), jamais une erreur.
     L'adresse nue muette (réseau, certificat, nom), `www.` est essayé. Un accueil qui redirige vers un autre domaine est suivi UNE fois, avec le robots.txt
-    du nouveau ; `domaine_lu` dit le domaine réellement lu, et n'ouvre aucune coordonnée (01/01/2027, 2 sites sur 20 étaient perdus).
+    du nouveau ; `domaine_lu` dit le domaine réellement lu, et n'ouvre aucune coordonnée. `site` facultatif : l'adresse donnée par la personne est lue à la place (mêmes contrôles, 5 domaines par jour et par espace,
+    `pages_source: site_donne`), sans rien ouvrir non plus. Accents : en-tête, sinon `<meta>`, sinon UTF-8 strict, sinon windows-1252 (01/01/2027, 2 sites sur 20 étaient perdus).

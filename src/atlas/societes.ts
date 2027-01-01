@@ -10,7 +10,7 @@ import { lireCompteur, consommer, minuitParis, rendre, tropDeRequetes } from "@/
 import { ErreurOutil, ErreurOutilStatut } from "@/lib/mcp/erreur";
 import type { ContexteOutil } from "@/lib/mcp/outils";
 
-import { chercherEntreprises, RefusAction } from "./actions";
+import { chercherEntreprises, RefusAction, domaineDe } from "./actions";
 import { NAF_LIBELLES } from "./naf";
 import { lirePagesSite, type Lecture } from "./pages-societe";
 import { libelleTranche } from "./phrase";
@@ -88,15 +88,29 @@ async function reserverProfil(tenantId: string, siren: string): Promise<void> {
   if (!(await consommer(vu, jour, 1, 1)).accepte) await rendre(places, jour, 1); // une requête simultanée l'a accordée avant nous
 }
 
+/** Une adresse donnée par la personne se lit comme le site déclaré, 5 domaines par jour et par espace : sans cela l'outil lirait n'importe quel site pour n'importe qui. */
+export const SITES_DONNES_PAR_JOUR = 5;
+async function reserverSite(tenantId: string, domaine: string): Promise<void> {
+  const jour = await minuitParis();
+  const vu = `profil-site:${tenantId}:${domaine}`;
+  const places = `profils-sites:${tenantId}`;
+  if ((await lireCompteur(vu, jour)) >= 1) return;
+  if (!(await consommer(places, jour, 1, SITES_DONNES_PAR_JOUR)).accepte) throw new ErreurOutilStatut(`${SITES_DONNES_PAR_JOUR} adresses de site différentes au plus par jour et par espace. Reprenez après minuit (heure de Paris).`, 429);
+  if (!(await consommer(vu, jour, 1, 1)).accepte) await rendre(places, jour, 1);
+}
+
 const v = (x: unknown) => (x === "" || x === null || x === undefined ? null : x);
 const bloc = (f: unknown, k: string): Record<string, unknown> => ((f as Record<string, Record<string, unknown> | undefined> | null)?.[k] ?? {}) as Record<string, unknown>;
 
-export async function profilSociete(c: ContexteOutil, siren: string) {
+export async function profilSociete(c: ContexteOutil, siren: string, siteDonne?: string) {
+  const donne = siteDonne === undefined ? null : domaineDe(siteDonne);
+  if (siteDonne !== undefined && !donne) throw new ErreurOutil("site : une adresse de site est attendue, par exemple exemple.fr.");
   const s = sourceMarche();
   const [trouvee, fiche] = await Promise.all([s.chercher({ siren, codePostal: null, limite: 1 }), s.fiche(siren)]);
   const t = trouvee[0];
   if (!t && !fiche) throw new ErreurOutilStatut("Aucune entreprise à ce SIREN.", 404);
   await reserverProfil(c.ctx.tenantId, siren);
+  if (donne) await reserverSite(c.ctx.tenantId, donne);
 
   const web = bloc(fiche, "web");
   const contact = bloc(fiche, "contact");
@@ -117,8 +131,9 @@ export async function profilSociete(c: ContexteOutil, siren: string) {
     effectif_tranche: t?.effectif ? libelleTranche(t.effectif) : null,
   };
   const concorde = domaineConcorde(c.ctx.email, domaines);
+  // `concorde` ne regarde que les domaines d'ODH : une adresse donnée par la personne se lit, elle n'atteste de rien et n'ouvre aucune coordonnée.
   // Les pages du site public (jusqu'à 5), lues maintenant ; tout échec rend pages: [] et un statut, jamais une erreur.
-  const lecture = await lirePagesSite(site).catch((): Lecture => ({ pages: [], statut: "site_injoignable" }));
+  const lecture = await lirePagesSite(donne ?? site).catch((): Lecture => ({ pages: [], statut: "site_injoignable" }));
   const aDesCoordonnees = !!(email || telephone || site);
   return {
     identite,
@@ -133,5 +148,6 @@ export async function profilSociete(c: ContexteOutil, siren: string) {
     pages_statut: lecture.statut,
     // Parfois un autre domaine que le site déclaré (la société a déménagé). Il n'ouvre aucune coordonnée : elles suivent le domaine d'ODH.
     domaine_lu: lecture.domaine_lu ?? null,
+    pages_source: donne ? "site_donne" : "site_declare",
   };
 }
