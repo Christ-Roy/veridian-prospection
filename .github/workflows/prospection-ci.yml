@@ -147,7 +147,7 @@ jobs:
       - name: Run integration tests (isolation entre espaces, extraction et quota, liaisons CRM et Mail)
         env:
           DATABASE_URL: postgresql://postgres:testpass@localhost:5432/prospection_test
-        run: npx vitest run e2e/integration/atlas-isolation.test.ts e2e/integration/atlas-extraction.test.ts e2e/integration/compteurs.test.ts e2e/integration/workspace-admins.test.ts e2e/integration/pool-vivant.test.ts e2e/integration/liaisons.test.ts
+        run: npx vitest run e2e/integration/atlas-isolation.test.ts e2e/integration/atlas-extraction.test.ts e2e/integration/compteurs.test.ts e2e/integration/workspace-admins.test.ts e2e/integration/pool-vivant.test.ts e2e/integration/liaisons.test.ts e2e/integration/espaces.test.ts e2e/integration/provision.test.ts
 
   # ── Image de prod : construction, Trivy bloquant AVANT publication, essai, publication (action commune) ──
   # Le lancement manuel sans image construit et déploie : c'est ainsi que la fusion automatique des PR Dependabot

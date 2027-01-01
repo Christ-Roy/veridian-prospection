@@ -36,6 +36,7 @@ export async function provisionEphemeralTenant(
     name: `e2e-cross-app-${Date.now()}`,
     plan: options.plan ?? "freemium",
     user_id: hubUserId,
+    hub_tenant_id: randomUUID(),
   });
   if (!res.ok()) {
     throw new Error(

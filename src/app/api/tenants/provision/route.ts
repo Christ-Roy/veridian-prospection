@@ -1,11 +1,12 @@
 /**
  * POST /api/tenants/provision — le Hub ouvre l'espace d'un client (CONTRAT-HUB §5.1, VER-263 ; src/lib/hub/ouvrir-espace.ts).
  *
- * Auth : HMAC §6.1 `{ts}.{body}`. Corps : { email, user_id, hub_tenant_id?, plan?, name?, email_proven? } (`metadata.hub_user_id` et
+ * Auth : HMAC §6.1 `{ts}.{body}`. Corps : { email, user_id, hub_tenant_id, plan?, name?, email_proven? } (`metadata.hub_user_id` et
  * `metadata.hub_tenant_id` lus aussi).
+ * `hub_tenant_id` obligatoire (01/01/2027) : un espace sans son organisation ne se retrouve ni au Hub ni par le MCP, et restait ouvert à sa suppression.
  * `plan` absent : aucun plan posé (`plan: null` rendu), ni gratuit ni autre.
  * 200 : tout est là, RELU. `created` et `cree` disent ce que cet appel a créé. Rejouer ne change rien, ni le plan ni le rôle.
- * Refus, rien d'écrit : 400 email_required | hub_user_id_required | invalid_plan | invalid_payload, 401, 409 email_not_linkable | user_deleted |
+ * Refus, rien d'écrit : 400 email_required | hub_user_id_required | hub_tenant_id_required | invalid_plan | invalid_payload, 401, 409 email_not_linkable | user_deleted |
  * tenant_owned_by_other | tenant_soft_deleted | tenant_suspended | tenant_link_conflict, 429, 503 provision_failed.
  */
 import { randomBytes } from "node:crypto";
@@ -42,13 +43,14 @@ export async function POST(request: NextRequest) {
   if (!email || email.length > 254 || !EMAIL_RE.test(email)) return refus(400, "email_required");
   // Sans identité Hub, rien ne peut être ouvert pour personne : le dire, au lieu de rendre une fausse clé.
   if (!hubUserId || !UUID_RE.test(hubUserId)) return refus(400, "hub_user_id_required");
-  if (lien && !UUID_RE.test(lien)) return refus(400, "invalid_payload", { field: "hub_tenant_id" });
+  if (!lien) return refus(400, "hub_tenant_id_required");
+  if (!UUID_RE.test(lien)) return refus(400, "invalid_payload", { field: "hub_tenant_id" });
   if (isRateLimited(`provision:${hubUserId}`, 10, 60_000)) return refus(429, "Too many requests");
 
   try {
-    const o = await ouvrirEspace({ hubUserId, email, emailProven: c.email_proven === true, hubTenantId: lien?.toLowerCase() ?? null, plan: typeof c.plan === "string" ? c.plan : c.plan === undefined || c.plan === null ? undefined : "illisible", nom: texte(c.name) });
+    const o = await ouvrirEspace({ hubUserId, email, emailProven: c.email_proven === true, hubTenantId: lien.toLowerCase(), plan: typeof c.plan === "string" ? c.plan : c.plan === undefined || c.plan === null ? undefined : "illisible", nom: texte(c.name) });
     const { apiKey, cree, ...reste } = o;
-    console.log(`[provision] ouvert user=${o.user_id} tenant=${o.tenant_id} hub_tenant=${o.hub_tenant_id ?? "aucun"} plan=${o.plan} cree=${Object.entries(cree).filter(([, x]) => x).map(([k]) => k).join("+") || "rien"}`);
+    console.log(`[provision] ouvert user=${o.user_id} tenant=${o.tenant_id} hub_tenant=${o.hub_tenant_id} plan=${o.plan} cree=${Object.entries(cree).filter(([, x]) => x).map(([k]) => k).join("+") || "rien"}`);
     const app = process.env.APP_URL || process.env.NEXT_PUBLIC_SITE_URL || "";
     return NextResponse.json({
       ...reste,

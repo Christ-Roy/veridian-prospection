@@ -87,6 +87,17 @@ test("une panne au milieu : échec dit, rien à moitié, et le rejeu aboutit", a
   expect(await etat()).toEqual({ users: 0, tenants: 0 });
   expect(await ouvrir()).toMatchObject({ s: 200, j: { created: true } });
 });
+test("le lien ne se pose pas : échec dit, et ni compte ni espace sans organisation ne restent", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  // La base elle-même refuse d'écrire ce lien.
+  await prisma.$executeRawUnsafe(`ALTER TABLE tenants ADD CONSTRAINT essai_lien CHECK (hub_tenant_id IS DISTINCT FROM '${org}'::uuid) NOT VALID`);
+  try {
+    expect(await ouvrir()).toMatchObject({ s: 503, j: { error: "provision_failed", created: false } });
+    expect(await etat()).toEqual({ users: 0, tenants: 0 });
+  } finally {
+    await prisma.$executeRawUnsafe("ALTER TABLE tenants DROP CONSTRAINT essai_lien");
+  }
+});
 test("ancien client dont l'espace est supprimé : même organisation = à restaurer, dit ; nouvelle = espace neuf, l'ancien intact", async () => {
   const a = await ouvrir();
   await prisma.tenant.update({ where: { id: a.j.tenant_id as string }, data: { deletedAt: new Date() } });
@@ -114,7 +125,7 @@ test("refus nommés, rien d'écrit", async () => {
   expect(await ouvrir()).toMatchObject({ s: 409, j: { error: "tenant_owned_by_other" } });
   expect(await etat()).toEqual({ users: 0, tenants: 0 });
   expect(await ouvrir({ email: voisin, hub_tenant_id: randomUUID() })).toMatchObject({ s: 409, j: { error: "email_not_linkable" } });
-  for (const [o, code] of [[{ user_id: undefined }, "hub_user_id_required"], [{ user_id: "x" }, "hub_user_id_required"], [{ email: "pas une adresse" }, "email_required"], [{ plan: "platine" }, "invalid_plan"], [{ hub_tenant_id: "mon-espace" }, "invalid_payload"]] as const)
+  for (const [o, code] of [[{ user_id: undefined }, "hub_user_id_required"], [{ user_id: "x" }, "hub_user_id_required"], [{ email: "pas une adresse" }, "email_required"], [{ plan: "platine" }, "invalid_plan"], [{ hub_tenant_id: undefined }, "hub_tenant_id_required"], [{ hub_tenant_id: "mon-espace" }, "invalid_payload"]] as const)
     expect([code, await ouvrir({ ...o })]).toEqual([code, expect.objectContaining({ s: 400, j: expect.objectContaining({ error: code, created: false }) })]);
   expect(await etat()).toEqual({ users: 0, tenants: 0 });
 });

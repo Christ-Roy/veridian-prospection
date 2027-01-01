@@ -284,8 +284,6 @@ def _corps(a):
 
 
 ESPACE = [
-    ("espace:provisionner", "Crée l'espace d'un compte à adresse prouvée (ce que fait le Hub à l'ouverture de l'app).",
-     "POST", "/api/tenants/provision", "{tenant_id, owner_hub_user_id, owner_email, email_proven, hub_tenant_id, plan}"),
     ("espace:lier", "Pose le lien d'un espace existant avec son organisation au Hub, sans rien d'autre.",
      "POST", "/api/tenants/link-hub", "{hub_user_id, hub_tenant_id}"),
     ("espace:attacher-proprio", "Rattache le propriétaire d'un espace à son identité Hub.",
@@ -624,6 +622,7 @@ EXEMPTIONS: dict[tuple[str, str], str] = {
     ("GET", "/api/mcp"): "machine : 405, le MCP sans état ne sert que POST (pas de flux serveur).",
     ("DELETE", "/api/mcp"): "machine : 405, aucune session MCP à fermer.",
     ("GET", "/api/me"): "écran : compte et espace de la session du navigateur ; en CLI : `veridian whoami`.",
+    ("POST", "/api/tenants/provision"): "machine : seul le Hub ouvre un espace, avec son organisation (01/01/2027).",
     ("POST", "/api/oidc/backchannel-logout"): "machine : déconnexion OIDC poussée par le Hub (jeton de déconnexion signé).",
     ("GET", "/api/oidc/login"): "écran : départ vers le Hub (code + PKCE) ; en CLI : `veridian login`.",
     ("POST", "/api/oidc/logout"): "écran : bouton « Se déconnecter » ; en CLI : `veridian logout`.",

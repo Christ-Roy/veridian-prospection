@@ -45,6 +45,7 @@ test.describe("Flow cross-app — Provision Hub → Prospection", () => {
       name: "Provision Flow Tester",
       plan: "freemium",
       user_id: hubUserId,
+      hub_tenant_id: randomUUID(),
       metadata: { hub_user_id: hubUserId },
     });
     expect(res.status(), `provision should 200: ${await res.text()}`).toBe(200);

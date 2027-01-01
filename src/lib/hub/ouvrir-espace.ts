@@ -46,7 +46,7 @@ export function planLocal(plan: string | null | undefined): string | null | unde
 
 const slugDe = (email: string) => email.split("@")[0].toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "espace";
 
-export async function ouvrirEspace(e: { hubUserId: string; email: string; emailProven: boolean; hubTenantId: string | null; plan?: string; nom?: string | null }): Promise<Ouverture> {
+export async function ouvrirEspace(e: { hubUserId: string; email: string; emailProven: boolean; hubTenantId: string; plan?: string; nom?: string | null }): Promise<Ouverture> {
   const email = e.email.trim().toLowerCase();
   const plan = planLocal(e.plan);
   if (plan === undefined) throw new RefusOuverture("invalid_plan", 400, { plan: e.plan });
@@ -54,7 +54,7 @@ export async function ouvrirEspace(e: { hubUserId: string; email: string; emailP
   const r = await prisma.$transaction(
     async (tx) => {
       // Un seul à la fois par personne, et par organisation : deux ouvertures simultanées n'en font qu'une.
-      for (const cle of [`ouvrir:${e.hubUserId}`, ...(e.hubTenantId ? [`ouvrir:${e.hubTenantId}`] : [])].sort()) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${cle}, 0))`;
+      for (const cle of [`ouvrir:${e.hubUserId}`, `ouvrir:${e.hubTenantId}`].sort()) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${cle}, 0))`;
       const u = await resolveOrCreateUserFromHub({ hubUserId: e.hubUserId, email, emailProven: e.emailProven }, tx).catch((x) => {
         throw x instanceof ConflitIdentite ? new RefusOuverture("email_not_linkable", 409) : x;
       });
@@ -88,26 +88,26 @@ export async function ouvrirEspace(e: { hubUserId: string; email: string; emailP
     prisma.tenant.findFirst({ where: { id: r.tenantId, userId: r.userId, deletedAt: null }, select: { id: true, hubTenantId: true, plan: true, status: true, name: true } }),
     prisma.workspaceMember.findFirst({ where: { userId: r.userId, workspaceId: r.workspaceId, deletedAt: null, workspace: { tenantId: r.tenantId, deletedAt: null } }, select: { role: true } }),
   ]);
-  if (!t || !m || (e.hubTenantId && t.hubTenantId !== e.hubTenantId)) throw new RefusOuverture("not_verified", 500);
+  if (!t || !m || t.hubTenantId !== e.hubTenantId) throw new RefusOuverture("not_verified", 500);
   return { user_id: r.userId, tenant_id: t.id, hub_tenant_id: t.hubTenantId, workspace_id: r.workspaceId, role: m.role, plan: t.plan, status: t.status, name: t.name, cree: r.cree, apiKey: r.apiKey };
 }
 
-async function espaceDe(tx: Prisma.TransactionClient, userId: string, e: { hubTenantId: string | null; nom?: string | null }, plan: string | null, email: string) {
+async function espaceDe(tx: Prisma.TransactionClient, userId: string, e: { hubTenantId: string; nom?: string | null }, plan: string | null, email: string) {
   const champs = { id: true, userId: true, hubTenantId: true, status: true, deletedAt: true } as const;
-  const parLien = e.hubTenantId ? await tx.tenant.findUnique({ where: { hubTenantId: e.hubTenantId }, select: champs }) : null;
+  const parLien = await tx.tenant.findUnique({ where: { hubTenantId: e.hubTenantId }, select: champs });
   if (parLien && parLien.userId !== userId) throw new RefusOuverture("tenant_owned_by_other", 409, { tenant_id: parLien.id });
   // Supprimé mais gardé : il se restaure par sa route, jamais par une ouverture.
   if (parLien?.deletedAt) throw new RefusOuverture("tenant_soft_deleted", 409, { tenant_id: parLien.id });
   const vivant = parLien ?? (await tx.tenant.findFirst({ where: { userId, deletedAt: null }, select: champs, orderBy: { createdAt: "asc" } }));
   if (vivant) {
     if (vivant.status === "suspended") throw new RefusOuverture("tenant_suspended", 409, { tenant_id: vivant.id });
-    const lien = !!e.hubTenantId && !vivant.hubTenantId;
+    const lien = !vivant.hubTenantId;
     // Un propriétaire, un espace : une seconde organisation ne vole pas l'espace de la première, et ne passe pas pour ouverte.
-    if (e.hubTenantId && vivant.hubTenantId && vivant.hubTenantId !== e.hubTenantId) throw new RefusOuverture("tenant_link_conflict", 409, { tenant_id: vivant.id, hub_tenant_id: vivant.hubTenantId });
+    if (vivant.hubTenantId && vivant.hubTenantId !== e.hubTenantId) throw new RefusOuverture("tenant_link_conflict", 409, { tenant_id: vivant.id, hub_tenant_id: vivant.hubTenantId });
     if (lien || vivant.status !== "active") await tx.tenant.update({ where: { id: vivant.id }, data: { ...(lien ? { hubTenantId: e.hubTenantId } : {}), status: "active" } });
     return { tenant: vivant, espace: false, lien };
   }
   const nom = e.nom?.trim().slice(0, 120) || email.split("@")[0];
   const tenant = await tx.tenant.create({ data: { userId, name: nom, slug: `${slugDe(email)}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, status: "active", plan, ...(plan === null ? { planSource: null } : {}), hubTenantId: e.hubTenantId }, select: champs });
-  return { tenant, espace: true, lien: !!e.hubTenantId };
+  return { tenant, espace: true, lien: true };
 }

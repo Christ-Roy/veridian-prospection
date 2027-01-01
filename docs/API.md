@@ -35,7 +35,6 @@ Format : `docs/ORGANISATION-AS-CODE.md`, exemple : `exemples/organisation.exempl
 | `espace:attacher-proprio` | Rattache le propriétaire d'un espace à son identité Hub. | `POST /api/tenants/attach-owner` |
 | `espace:lier` | Pose le lien d'un espace existant avec son organisation au Hub, sans rien d'autre. | `POST /api/tenants/link-hub` |
 | `espace:plan` | Change le plan d'un espace (le Hub reste maître des plans). | `POST /api/tenants/update-plan` |
-| `espace:provisionner` | Crée l'espace d'un compte à adresse prouvée (ce que fait le Hub à l'ouverture de l'app). | `POST /api/tenants/provision` |
 | `espace:purger` | Purge définitive d'un espace supprimé (irréversible). | `POST /api/tenants/[id]/purge` |
 | `espace:reprendre` | Rouvre un espace suspendu. | `POST /api/tenants/resume` |
 | `espace:restaurer` | Restaure un espace supprimé en douceur. | `POST /api/tenants/[id]/restore` |
@@ -124,7 +123,7 @@ Format : `docs/ORGANISATION-AS-CODE.md`, exemple : `exemples/organisation.exempl
 | POST | `/api/tenants/[id]/unfreeze-members` | `src/app/api/tenants/[id]/unfreeze-members/route.ts` | `prospection-admin membres:degeler` |
 | POST | `/api/tenants/attach-owner` | `src/app/api/tenants/attach-owner/route.ts` | `prospection-admin espace:attacher-proprio` |
 | POST | `/api/tenants/link-hub` | `src/app/api/tenants/link-hub/route.ts` | `prospection-admin espace:lier` |
-| POST | `/api/tenants/provision` | `src/app/api/tenants/provision/route.ts` | `prospection-admin espace:provisionner` |
+| POST | `/api/tenants/provision` | `src/app/api/tenants/provision/route.ts` | écran ou machine : machine : seul le Hub ouvre un espace, avec son organisation (01/01/2027). |
 | POST | `/api/tenants/resume` | `src/app/api/tenants/resume/route.ts` | `prospection-admin espace:reprendre` |
 | POST | `/api/tenants/suspend` | `src/app/api/tenants/suspend/route.ts` | `prospection-admin espace:suspendre` |
 | POST | `/api/tenants/update-plan` | `src/app/api/tenants/update-plan/route.ts` | `prospection-admin espace:plan` |
