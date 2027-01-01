@@ -12,10 +12,21 @@ export const PORTEES: Record<Cible, string> = { crm: "crm:societe.ecrire crm:tac
 /** Retirer d'une liste : une portée et un lien à part au Hub (accord du 01/01/2027), donc un jeton à part. */
 export const PORTEE_RETRAIT = "notifuse:listes.retirer";
 
-/** `jti` : à rendre au Hub avec le sort de l'action (resultat.ts) ; absent tant que le Hub ne le donne pas. */
+/** `jti` : à rendre au Hub avec le sort de l'action (resultat.ts). Le Hub le met dans le jeton, pas à côté (préproduction, 01/01/2027 : aucun résultat ne partait). */
 export type JetonAction = { jeton: string; url: string; jti?: string };
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const avecJti = (r: Record<string, unknown>) => (typeof r.jti === "string" && UUID.test(r.jti) ? { jti: r.jti } : {});
+/** Lu sans vérifier la signature : ce n'est qu'un numéro rendu à celui qui l'a émis. */
+function jtiDuJeton(jeton: unknown): unknown {
+  try {
+    return (JSON.parse(Buffer.from(String(jeton).split(".")[1], "base64url").toString("utf8")) as { jti?: unknown } | null)?.jti;
+  } catch {
+    return undefined;
+  }
+}
+const avecJti = (r: Record<string, unknown>) => {
+  const jti = [r.jti, jtiDuJeton(r.access_token)].find((x): x is string => typeof x === "string" && UUID.test(x));
+  return jti ? { jti } : {};
+};
 export type Opts = { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; maintenant?: () => number };
 
 const DELAI_MS = 8000;

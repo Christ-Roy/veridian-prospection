@@ -100,5 +100,10 @@ describe("sans jamais gêner l'action", () => {
     const echange = (jti?: unknown) => demanderJeton(d, { fetchImpl: (async () => json(200, { access_token: a.jeton, tenant_id: "t", url: a.url, jti })) as unknown as typeof fetch });
     expect(await echange(JTI)).toEqual(a);
     for (const x of [undefined, "pas-un-uuid", 3]) expect(await echange(x)).not.toHaveProperty("jti");
+    // Comme le vrai Hub : le numéro est dans le jeton, rien à côté.
+    const jwt = (charge: unknown) => `${Buffer.from('{"alg":"ES256"}').toString("base64url")}.${Buffer.from(JSON.stringify(charge)).toString("base64url")}.signature`;
+    const recu = (access_token: string) => demanderJeton(d, { fetchImpl: (async () => json(200, { access_token, tenant_id: "t", url: a.url })) as unknown as typeof fetch });
+    expect(await recu(jwt({ jti: JTI, sub: "x" }))).toMatchObject({ jti: JTI });
+    for (const x of [jwt({ sub: "x" }), jwt({ jti: "pas-un-uuid" }), jwt(null), `${"x".repeat(20)}.%%%.y`]) expect(await recu(x)).not.toHaveProperty("jti");
   });
 });

@@ -61,7 +61,7 @@ Contrat : `veridian-hub/docs/CONTRAT-HUB.md`.
   `hub_user_id`, jamais créé (inconnu : 401 `hub_user_unknown`). Claim `tenant_id` : absent = espace par défaut ; relié à
   rien = 403 `tenant_not_linked` ; non membre = 403 `tenant_forbidden`, jamais de repli. Lien : `tenants.hub_tenant_id`,
   posé une fois (provision, ou `POST /api/tenants/link-hub` HMAC). Jamais `provision` rejoué sur un vrai client.
-- Outils : `src/atlas/outils-mcp.ts` (46), les mêmes que l'écran appelle par `/api/atlas/[outil]` avec la session.
+- Outils : `src/atlas/outils-mcp.ts` et `outils-liaisons.ts` (envois CRM et Mail), les mêmes que l'écran. Tout geste d'écran a son outil (Robert, 01/01/2027 : `parite-ecran-ia.test.ts`).
   Espace déduit de l'utilisateur, un `viewer` ne voit pas les outils d'écriture, fiche limitée à 60/min.
   Un outil = une entrée dans `OUTILS_ATLAS`, relue seule par le Hub.
 - ClickHouse (`src/atlas/source.ts`) : compte `prospection_ro`, 12 requêtes simultanées pour toute l'app, aucun

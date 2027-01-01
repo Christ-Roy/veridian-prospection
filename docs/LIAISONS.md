@@ -112,3 +112,12 @@ Contrat : `veridian-hub/docs/ONBOARDING-IA.md`. Le Hub appelle ces deux outils p
     L'adresse nue muette (réseau, certificat, nom), `www.` est essayé. Un accueil qui redirige vers un autre domaine est suivi UNE fois, avec le robots.txt
     du nouveau ; `domaine_lu` dit le domaine réellement lu, et n'ouvre aucune coordonnée. `site` facultatif : l'adresse donnée par la personne est lue à la place (mêmes contrôles, 5 domaines par jour et par espace,
     `pages_source: site_donne`), sans rien ouvrir non plus. Accents : en-tête, sinon `<meta>`, sinon UTF-8 strict, sinon windows-1252 (01/01/2027, 2 sites sur 20 étaient perdus).
+
+## Les mêmes gestes par l'IA (Robert, 01/01/2027)
+
+- **Règle** : tout geste possible à l'écran a son outil, avec les mêmes droits. `__tests__/atlas/parite-ecran-ia.test.ts` compare les deux listes et échoue sinon.
+- **Outils** (`src/atlas/outils-liaisons.ts`) : `envoyer_au_crm`, `lister_listes_mail`, `creer_liste_mail`, `envoyer_vers_mail`, `lire_liste_reliee`, `relier_liste_mail`, `delier_liste_mail`, `mettre_a_jour_liste_mail`.
+  Ils appellent les fonctions de l'écran (`src/atlas/actions-liaisons.ts` dit quel geste va à quel outil).
+- **Autorisation** : l'outil la demande par `_meta["veridian/autorisation"]` (`crm` ou `mail`) ; la porte MCP du Hub la joint dans `X-Veridian-Subject-Grant`, acceptée
+  avec le jeton de la porte seulement, jamais gardée ni journalisée. Absente : 403 `autorisation_absente`, avec le chemin pour allumer la liaison.
+- **Résultat rendu au Hub** : le numéro (`jti`) se lit dans le jeton lui-même, pas à côté.

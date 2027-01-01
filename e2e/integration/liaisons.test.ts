@@ -47,6 +47,7 @@ import { poigneeDe } from "@/lib/liaisons/poignee";
 import { prisma } from "@/lib/prisma";
 import * as li from "@/atlas/liaisons";
 import * as lr from "@/atlas/liste-reliee";
+import { OUTILS_LIAISONS } from "@/atlas/outils-liaisons";
 import * as seg from "@/atlas/segments";
 
 const SECRET = process.env.HUB_API_SECRET!;
@@ -893,5 +894,81 @@ describe("liste de Mail reliée à un segment (VER-323)", () => {
     await seg.supprimerSegment(T.paye.t, s);
     expect(await prisma.atlasListeMailMembre.count({ where: { relieeId: l.id } })).toBe(0);
     await lr.relierListe(a, { segmentId: await segment(), listeId: "reserve" });
+  });
+});
+
+describe("les mêmes gestes par l'IA de la personne (01/01/2027) : l'autorisation vient du Hub, jamais d'une session", () => {
+  const ia = (nom = "paye", plus: Record<string, unknown> = {}) => {
+    const poigneeIa = randomBytes(32).toString("base64url");
+    hub.poignees.set(poigneeIa, { user: T[nom].hubUser, tenant: T[nom].hub });
+    return { ctx: T[nom].ctx, workspaceId: null, client: "Claude", poigneeIa, ...plus } as unknown as Parameters<(typeof OUTILS_LIAISONS)[number]["run"]>[1];
+  };
+  const outilIa = async (nom: string, args: Record<string, unknown>, c = ia()) => {
+    const o = OUTILS_LIAISONS.find((x) => x.name === nom)!;
+    return (await o.run(o.input.parse(args), c)) as Record<string, unknown>;
+  };
+
+  test("parcours entier : liste créée, segment relié, rempli, élargi, réduit ; l'historique dit que c'est l'IA", async () => {
+    process.env.ATLAS_LISTE_RETRAIT = "1";
+    const s = await segment();
+    const l = await outilIa("creer_liste_mail", { nom: "Par l'IA" });
+    expect((await outilIa("lister_listes_mail", {})).listes).toContainEqual({ id: l.id, nom: "Par l'IA", sequence: false });
+    await outilIa("relier_liste_mail", { segment_id: s, liste_id: l.id });
+    expect(await outilIa("mettre_a_jour_liste_mail", { segment_id: s })).toMatchObject({ entres: 45, reste: 0 });
+    odh.n = 50;
+    expect((await outilIa("lire_liste_reliee", { segment_id: s })).reliee).toMatchObject({ a_ajouter: 5 });
+    await outilIa("mettre_a_jour_liste_mail", { segment_id: s });
+    odh.n = 48;
+    expect(await outilIa("mettre_a_jour_liste_mail", { segment_id: s })).toMatchObject({ sortis: 2, reste: 0 });
+    expect(mail.contacts.size).toBe(48);
+    const traces = await prisma.atlasExport.findMany({ where: { tenantId: T.paye.t, canal: "liaison" }, select: { client: true } });
+    expect(traces.length).toBeGreaterThan(0);
+    expect(new Set(traces.map((x) => x.client))).toEqual(new Set(["Claude"]));
+    expect(await prisma.sessionDelegation.count({ where: { userId: T.paye.u } })).toBe(0); // l'autorisation n'est jamais gardée
+  });
+
+  test("plus de 1 000 entreprises : un seul appel suffit, rien en double", async () => {
+    odh.n = 2300;
+    const s = await segment();
+    await outilIa("relier_liste_mail", { segment_id: s, liste_id: "reserve" });
+    expect(await outilIa("mettre_a_jour_liste_mail", { segment_id: s })).toMatchObject({ entres: 2300, reste: 0 });
+    expect(mail.contacts.size).toBe(2300);
+  });
+
+  test("segment vers une liste : simuler n'écrit rien, envoyer suit sans second appel ; reprendre le même geste n'ajoute ni ne compte rien", async () => {
+    const s = await segment();
+    expect(await outilIa("envoyer_vers_mail", { segment_id: s, liste_id: "reserve", simuler: true })).toMatchObject({ total: 45 });
+    expect(mail.contacts.size).toBe(0);
+    const r = await outilIa("envoyer_vers_mail", { segment_id: s, liste_id: "reserve" });
+    expect(r).toMatchObject({ crees: 45, curseur_suivant: null });
+    await outilIa("envoyer_vers_mail", { segment_id: s, liste_id: "reserve", geste: r.geste });
+    expect(mail.contacts.size).toBe(45);
+    expect(await lignesTracees()).toBe(45);
+  });
+
+  test("vers le CRM : une fiche, puis un segment page après page avec le même geste", async () => {
+    const s = await segment();
+    let r = await outilIa("envoyer_au_crm", { segment_id: s });
+    const geste = r.geste;
+    while (r.curseur_suivant) r = await outilIa("envoyer_au_crm", { segment_id: s, curseur: r.curseur_suivant, geste });
+    expect(crm.fiches.size).toBe(45);
+    expect(await outilIa("envoyer_au_crm", { siren: [...crm.fiches.keys()][0] })).toMatchObject({ sort: "deja" });
+  });
+
+  test("mêmes refus que l'écran : sans autorisation, autorisation d'un autre espace, rôle lecteur ; rien ne part", async () => {
+    const s = await segment();
+    const essai = (c: ReturnType<typeof ia>, seg_ = s) => outilIa("envoyer_vers_mail", { segment_id: seg_, liste_id: "reserve" }, c).then(() => "parti", (e: { code?: string }) => e.code);
+    expect(await essai(ia("paye", { poigneeIa: null }))).toBe("autorisation_absente");
+    expect(await essai(ia("paye", { poigneeIa: (ia("autre") as unknown as { poigneeIa: string }).poigneeIa }))).not.toBe("parti");
+    const lecteur = { ...T.paye.ctx, isAdmin: false, workspaces: T.paye.ctx.workspaces.map((w) => ({ ...w, role: "viewer" })) };
+    expect(await essai(ia("paye", { ctx: lecteur }))).toBe("lecture_seule");
+    expect(mail.contacts.size).toBe(0);
+    expect(mail.appels).toHaveLength(0);
+  });
+
+  test("aucune réponse à l'IA ne porte d'email ni de téléphone", async () => {
+    const s = await segment();
+    const r = [await outilIa("envoyer_vers_mail", { segment_id: s, liste_id: "reserve" }), await outilIa("envoyer_au_crm", { segment_id: s }), await outilIa("lister_listes_mail", {})];
+    expect(JSON.stringify(r)).not.toMatch(/@|0400000000|GABARROCA/);
   });
 });

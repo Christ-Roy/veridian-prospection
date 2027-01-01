@@ -93,6 +93,7 @@ export async function traiter(m: Message, c: ContexteOutil, journal: Journal = (
           description: descriptionServie(o),
           inputSchema: schema(o.input),
           annotations: { title: o.title, ...o.annotations },
+          ...(o.autorisation ? { _meta: { "veridian/autorisation": o.autorisation } } : {}),
         })),
         ...(debut + PAGE_OUTILS < tous.length ? { nextCursor: String(debut + PAGE_OUTILS) } : {}),
       });

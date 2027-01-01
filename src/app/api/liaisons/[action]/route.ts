@@ -1,41 +1,22 @@
 /**
  * Liaisons depuis l'écran (VER-246) : `GET /api/liaisons/etat`, puis un geste humain par `POST`. Session de navigateur
- * seulement : ni clé API, ni MCP, car la délégation appartient à la personne connectée. L'espace vient de la session.
+ * seulement : la délégation appartient à la personne connectée. Une IA fait les mêmes gestes par ses outils (src/atlas/outils-liaisons.ts),
+ * avec l'autorisation que le Hub joint. L'espace vient de la session.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 
 import { getUserContext } from "@/lib/auth/user-context";
 import { RefusLiaison } from "@/lib/liaisons/erreurs";
 import { sessionId } from "@/lib/liaisons/session";
 import { isRateLimited } from "@/lib/rate-limit";
+import { ACTIONS } from "@/atlas/actions-liaisons";
 import { avecClients } from "@/atlas/clients";
 import { RefusExtraction } from "@/atlas/extraction";
 import { FiltreInvalide } from "@/atlas/filtres";
 import * as li from "@/atlas/liaisons";
-import * as lr from "@/atlas/liste-reliee";
 import { Introuvable } from "@/atlas/segments";
 
 export const dynamic = "force-dynamic";
-
-const ID = z.string().uuid();
-const SIREN = z.string().regex(/^\d{9}$/);
-const LISTE = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
-const CURSEUR = z.string().max(200).nullish();
-
-const ACTIONS: Record<string, { schema: z.ZodType; run: (a: li.Appel, e: never) => Promise<unknown> }> = {
-  "crm-fiche": { schema: z.object({ geste: ID, siren: SIREN }).strict(), run: li.ficheVersCrm },
-  "crm-segment": { schema: z.object({ geste: ID, segmentId: ID, curseur: CURSEUR }).strict(), run: li.segmentVersCrm },
-  "mail-listes": { schema: z.object({}).strict(), run: li.listesMail },
-  "mail-creer-liste": { schema: z.object({ geste: ID, nom: z.string().trim().min(1).max(100) }).strict(), run: li.creerListeMail },
-  "mail-fiche": { schema: z.object({ geste: ID, siren: SIREN, listeId: LISTE, simulation: z.boolean() }).strict(), run: li.ficheVersMail },
-  "mail-segment": { schema: z.object({ geste: ID, segmentId: ID, listeId: LISTE, curseur: CURSEUR, simulation: z.boolean() }).strict(), run: li.segmentVersMail },
-  "mail-liste-etat": { schema: z.object({ segmentId: ID }).strict(), run: lr.etatListe },
-  "mail-liste-relier": { schema: z.object({ segmentId: ID, listeId: LISTE }).strict(), run: lr.relierListe },
-  "mail-liste-delier": { schema: z.object({ segmentId: ID }).strict(), run: lr.delierListe },
-  "mail-liste-maj": { schema: z.object({ geste: ID, page: z.number().int().min(0).max(80), segmentId: ID, vider: z.boolean().optional() }).strict(), run: lr.mettreAJourListe },
-  "mail-liste-nettoyer": { schema: z.object({ geste: ID, segmentId: ID }).strict(), run: lr.nettoyerListe },
-};
 
 const rendre = (corps: unknown, status = 200, entetes: Record<string, string> = {}) => NextResponse.json(corps, { status, headers: { "Cache-Control": "no-store", ...entetes } });
 

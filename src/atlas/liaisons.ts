@@ -30,7 +30,11 @@ export const MAX_CRM_PAR_GESTE = 100;
 /** Le CRM rend le reste « non_traite » au-delà de 90 s, et sa fonction s'arrête à 120 s. */
 export const DELAI_LOT_MS = 120_000;
 
-export type Appel = { ctx: UserContext; sessionId: string | null; hubTenantId: string | null; payant: boolean };
+/**
+ * `poigneeIa` : l'autorisation de la personne que la porte MCP du Hub joint à l'appel de son IA, à la place de celle de la session ; jamais gardée.
+ * `client` : l'IA qui agit, pour l'historique.
+ */
+export type Appel = { ctx: UserContext; sessionId: string | null; hubTenantId: string | null; payant: boolean; poigneeIa?: string | null; client?: string | null };
 
 const CIBLES: readonly Cible[] = ["crm", "notifuse"];
 const peutEcrire = (ctx: UserContext) => ctx.isAdmin || ctx.workspaces.some((w) => w.role !== "viewer");
@@ -66,7 +70,8 @@ export async function preparer(a: Appel, cible: Cible): Promise<Pret> {
   if (!liaisonOuverte(cible, a.hubTenantId)) throw new RefusLiaison("eteinte", "Cet envoi n'est pas disponible sur votre espace.", 404);
   if (!peutEcrire(a.ctx)) throw new RefusLiaison("lecture_seule", "Votre rôle est en lecture seule sur cet espace.", 403);
   if (!a.payant) throw new RefusLiaison("plan", "L'envoi vers une autre application est réservé aux plans payants Veridian, comme l'export.", 402);
-  const poignee = await poigneeDe(a.sessionId, a.ctx.userId, a.hubTenantId!);
+  if (a.client && !a.poigneeIa) throw new RefusLiaison("autorisation_absente", "Le Hub n'a pas joint l'autorisation de la personne : la liaison est peut-être éteinte dans cette organisation. Elle s'allume dans Veridian, page Liaisons.", 403);
+  const poignee = a.poigneeIa ?? (await poigneeDe(a.sessionId, a.ctx.userId, a.hubTenantId!));
   if (!poignee) throw new RefusLiaison("rebond", "Votre connexion Veridian doit être renouvelée avant cet envoi.", 401);
   return { hubTenantId: a.hubTenantId!, poignee, sessionId: a.sessionId };
 }
@@ -208,7 +213,7 @@ export async function ficheVersCrm(a: Appel, e: { geste: string; siren: string }
   const l = await sourceMarche().pourCrm(e.siren);
   if (!l) throw new RefusLiaison("non_prospectable", "Cette entreprise ne se prospecte pas (fermée, en diffusion limitée ou bloquée).", 409);
   return uneFois({ tenantId: a.ctx.tenantId, userId: a.ctx.userId, geste: e.geste, etape: "fiche", cible: "crm", reference: e.siren }, async (id) => {
-    await reserverFiche({ tenantId: a.ctx.tenantId, userId: a.ctx.userId, client: null, canal: "liaison" }, "crm", id);
+    await reserverFiche({ tenantId: a.ctx.tenantId, userId: a.ctx.userId, client: a.client ?? null, canal: "liaison" }, "crm", id);
     return sortCrm(l.siren, await crm(p, "bouton.envoyer_au_crm", envoiCrm(l), `${e.geste}:${e.siren}`));
   });
 }
@@ -219,7 +224,7 @@ export async function segmentVersCrm(a: Appel, e: { geste: string; segmentId: st
   const faites = await prisma.atlasEnvoi.count({ where: { tenantId: a.ctx.tenantId, geste: e.geste, NOT: { etape: `crm:${debut}` } } });
   if (faites * PAGE_CRM >= MAX_CRM_PAR_GESTE) throw new RefusLiaison("lot_plein", `${MAX_CRM_PAR_GESTE} sociétés au plus par envoi : relancez pour la suite.`, 409);
   return uneFois({ tenantId: a.ctx.tenantId, userId: a.ctx.userId, geste: e.geste, etape: `crm:${debut}`, cible: "crm", reference: e.segmentId }, async () => {
-    const page = await extraireSegment({ tenantId: a.ctx.tenantId, userId: a.ctx.userId, client: null, canal: "liaison" }, { segmentId: e.segmentId, curseur: e.curseur, limite: PAGE_CRM });
+    const page = await extraireSegment({ tenantId: a.ctx.tenantId, userId: a.ctx.userId, client: a.client ?? null, canal: "liaison" }, { segmentId: e.segmentId, curseur: e.curseur, limite: PAGE_CRM });
     const sorts = await lotPourCrm(p, page.lignes, `${e.geste}:crm:${debut}`);
     const n = (s: SortCrm["sort"]) => sorts.filter((x) => x.sort === s).length;
     return {
@@ -288,7 +293,7 @@ export async function ficheVersMail(a: Appel, e: { geste: string; siren: string;
     const [l] = await sourceMarche().extraire([e.siren]);
     if (!l) throw new RefusLiaison("sans_email", "Cette entreprise n'a pas d'adresse email utilisable.", 409);
     // La simulation d'une fiche ne sort rien de plus que son import : comptée à l'import seulement.
-    if (!e.simulation) await reserverFiche({ tenantId: a.ctx.tenantId, userId: a.ctx.userId, client: null, canal: "liaison" }, "notifuse", id);
+    if (!e.simulation) await reserverFiche({ tenantId: a.ctx.tenantId, userId: a.ctx.userId, client: a.client ?? null, canal: "liaison" }, "notifuse", id);
     const r = await importer(p, [contactMail(l, "fiche", await nomsAffiches([l]))], e.listeId, e.simulation, "bouton.envoyer_vers_mail", `${e.geste}:${etape}`);
     return { ...r, total: 1, retirees: 0, curseur_suivant: null as string | null };
   });
@@ -306,7 +311,7 @@ export async function segmentVersMail(a: Appel, e: { geste: string; segmentId: s
     if (!vue || vue.curseur_page !== e.curseur) throw new RefusLiaison("simuler", "Simulez d'abord l'envoi vers cette liste.", 409);
   }
   return uneFois({ tenantId: a.ctx.tenantId, userId: a.ctx.userId, geste: e.geste, etape, cible: "notifuse", reference: `${e.segmentId}:${e.listeId}` }, async () => {
-    const page = await extraireSegment({ tenantId: a.ctx.tenantId, userId: a.ctx.userId, client: null, canal: "liaison" }, { segmentId: e.segmentId, curseur: e.curseur, limite: PAGE_MAIL });
+    const page = await extraireSegment({ tenantId: a.ctx.tenantId, userId: a.ctx.userId, client: a.client ?? null, canal: "liaison" }, { segmentId: e.segmentId, curseur: e.curseur, limite: PAGE_MAIL });
     const noms = await nomsAffiches(page.lignes);
     const r = page.lignes.length
       ? await importer(p, page.lignes.map((l) => contactMail(l, s.nom, noms)), e.listeId, e.simulation, "segment.envoyer_vers_mail", `${e.geste}:${etape}`)

@@ -113,7 +113,10 @@ export async function POST(request: NextRequest) {
     noterPresence(user.id, identite.clientId, identite.clientNom).catch((e) => console.error("[mcp] présence IA non notée", e));
   }
 
-  const contexte = { ctx, workspaceId: await resolveInsertWorkspaceId(ctx), client, droits: await droits(ctx.userId, ctx.tenantId), porteeLecture };
+  // L'autorisation de la personne vers le CRM ou Mail : jointe par la porte du Hub, donc avec son jeton seulement (ni JWT d'app, ni compte de service).
+  const entete = request.headers.get("x-veridian-subject-grant")?.trim() ?? "";
+  const poigneeIa = !jetonApp && /^[A-Za-z0-9_-]{20,4096}$/.test(entete) ? entete : null;
+  const contexte = { ctx, poigneeIa, workspaceId: await resolveInsertWorkspaceId(ctx), client, droits: await droits(ctx.userId, ctx.tenantId), porteeLecture };
   const journal = (e: { outil: string; issue: string; ms: number }) =>
     console.info(`[mcp] outil=${e.outil} issue=${e.issue} ms=${e.ms} ${journalSujet} client=${clientId ?? "?"} jeton=${jetonApp ? `app${porteeLecture ? "-lecture" : ""}` : "porte"}`);
 

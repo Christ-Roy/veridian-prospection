@@ -18,7 +18,7 @@ HORS_RESEAU = {"PROSPECTION_URL": "http://127.0.0.1:9", "PROSPECTION_HUB_API_SEC
 
 def copie():
     d = tempfile.mkdtemp(prefix="apiref-")
-    for x in ("src/app", "src/atlas/outils-mcp.ts", "cli", "scripts/ci", "docs/API.md", "exemples"):
+    for x in ("src/app", "src/atlas/outils-mcp.ts", "src/atlas/outils-liaisons.ts", "cli", "scripts/ci", "docs/API.md", "exemples"):
         s, t = os.path.join(RACINE, x), os.path.join(d, x)
         if not os.path.exists(s):
             continue

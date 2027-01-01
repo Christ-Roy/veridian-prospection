@@ -54,15 +54,15 @@ def routes_du_code(racine_app: str) -> dict[tuple[str, str], str]:
 LITTERAL = r'"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`'
 
 
-def outils_mcp(fichier: str) -> list[dict]:
+def outils_mcp(fichier: str, liste: str = "OUTILS_BRUTS") -> list[dict]:
     """Chaque outil de OUTILS_BRUTS : `name`, `description` (une chaîne ou des chaînes concaténées), écriture d'après
     `readOnlyHint`, réservé d'après `acces`."""
     with open(fichier, encoding="utf-8") as h:
         src = h.read()
     try:
-        debut = src.index("OUTILS_BRUTS")
+        debut = src.index(liste)
     except ValueError:
-        non_abouti(f"OUTILS_BRUTS introuvable dans {os.path.relpath(fichier, RACINE)}")
+        non_abouti(f"{liste} introuvable dans {os.path.relpath(fichier, RACINE)}")
     blocs = list(re.finditer(r'^    name: "([a-z_]+)",\n', src[debut:], re.M))
     outils = []
     for i, b in enumerate(blocs):
@@ -139,6 +139,7 @@ def main():
     if len(routes) < PLANCHER_ROUTES:
         non_abouti(f"extraction des routes suspecte ({len(routes)}, plancher {PLANCHER_ROUTES})")
     outils = outils_mcp(os.environ.get("API_REF_OUTILS", os.path.join(RACINE, "src", "atlas", "outils-mcp.ts")))
+    outils += outils_mcp(os.path.join(RACINE, "src", "atlas", "outils-liaisons.ts"), "OUTILS_LIAISONS")
     if len(outils) < PLANCHER_OUTILS:
         non_abouti(f"extraction des outils MCP suspecte ({len(outils)}, plancher {PLANCHER_OUTILS})")
     cli = charger_cli()

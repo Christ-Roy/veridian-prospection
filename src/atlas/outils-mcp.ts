@@ -34,6 +34,7 @@ import { profilSociete, societeChercher } from "./societes";
 import { affichageMonIA, etatMonIA } from "@/lib/hub/ia-etat";
 import { liensIA } from "@/lib/hub/liens-ia-client";
 
+import { OUTILS_LIAISONS } from "./outils-liaisons";
 import { listerPresences } from "./presence-ia";
 import { tournee } from "./parcours";
 import * as seg from "./segments";
@@ -927,7 +928,7 @@ export async function reserverVerification(tenantId: string, n: number, plafond:
   return { reste: plafond - r.total, jour };
 }
 
-export const OUTILS_ATLAS: Outil[] = OUTILS_BRUTS.map((o) => ({
+export const OUTILS_ATLAS: Outil[] = [...OUTILS_BRUTS, ...OUTILS_LIAISONS].map((o) => ({
   ...o,
   visible: (c: ContexteOutil) => atlasActif() && (!o.visible || o.visible(c)),
 }));

@@ -236,7 +236,7 @@ export async function mettreAJourListe(a: Appel, e: { geste: string; page: numbe
         }
       }
       if (entrants.length) {
-        const quota = await reserverExport({ tenantId, userId, client: null, canal: "liaison", format: "notifuse-liste", segmentId: s.id, segmentVersion: s.version }, Math.min(PAGE_MAIL, entrants.length));
+        const quota = await reserverExport({ tenantId, userId, client: a.client ?? null, canal: "liaison", format: "notifuse-liste", segmentId: s.id, segmentVersion: s.version }, Math.min(PAGE_MAIL, entrants.length));
         try {
           const lot = entrants.slice(0, quota.taille);
           demandes = lot.length;

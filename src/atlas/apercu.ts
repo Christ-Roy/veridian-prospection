@@ -34,8 +34,8 @@ export type Apercu = {
 /** `libelle` sans le nombre, 80 caractères au plus ; `chemin` relatif à l'app. */
 export type LigneAFaire = { libelle: string; nombre: number; chemin: string };
 const A_FAIRE_MAX = 3;
-/** L'aperçu entier tient en une seconde : au-delà, il part sans `a_faire`. */
-export const A_FAIRE_MS = 900;
+/** Au-delà, l'aperçu part sans `a_faire`. Le Hub attend 7 s et garde la réponse une minute ; 0,9 s coupait une lecture ordinaire d'ODH chargé (01/01/2027). */
+export const A_FAIRE_MS = 3000;
 
 const fr = (n: number) => n.toLocaleString("fr-FR").replace(/ | /g, " ");
 const borne = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);

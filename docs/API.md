@@ -153,9 +153,13 @@ les droits de l'espace et la portée du jeton (lecture seule sans `apps:ecriture
 | `connexions_ia` | tous | non | IA (Claude, ChatGPT…) reliées au compte, avec leur dernier échange, et les liens pour en brancher une autre. |
 | `creer_cle_api` | accès avancé | oui | Crée une clé pour appeler les outils Atlas depuis un script : POST https://prospection.app.veridian.site/api/atlas/<outil> avec  |
 | `creer_dossier` | tous | oui | Crée un dossier pour ranger des segments (ex. « Analyse marché »), éventuellement dans un dossier parent. |
+| `creer_liste_mail` | tous | oui | Crée une liste de contacts vide dans Mail et rend son id. Aucun mail ne part. |
 | `creer_rapport` | tous | oui | Crée un rapport PDF d'un marché ou d'une cible : ton titre et ton analyse (texte simple), suivis des chiffres et graphiques d'Atlas (taille, départements,  |
 | `creer_segment` | tous | oui | Crée un segment nommé (ex. « Éleveurs canins ») d'après un filtre, et rend son id et son nombre d'entreprises. Comptez d'abord avec explorer_marche. Ensuite : extraire_segment pour en lire les contacts, definir_scoring pour les classer. |
 | `definir_scoring` | tous | oui | Nouvelle version du scoring : critères du catalogue pondérés ; renvoie le classement obtenu (top 10). |
+| `delier_liste_mail` | tous | oui | Oublie le lien entre un segment et sa liste. Dans Mail, la liste et ses contacts ne bougent pas. |
+| `envoyer_au_crm` | tous | oui | Crée ou complète dans le CRM une entreprise (siren) ou celles d'un segment (segment_id). Plans payants ; une société déjà présente n'est jamais doublée.\n |
+| `envoyer_vers_mail` | tous | oui | Verse dans une liste de Mail une entreprise (siren) ou celles d'un segment (segment_id) qui ont un email envoyable. Plans payants. Aucun mail ne part, aucune séquence ne démarre.\n |
 | `epingler` | tous | oui | Ajoute une entreprise au dossier de travail, avec une note facultative. Le nom est retrouvé par le SIREN s'il n'est pas donné. |
 | `explorer_marche` | tous | non | Compter et lister les entreprises CONTACTABLES (prospects, 1,3 M) d'un filtre (métier, département…), sans rien enregistrer ; total, puis page par page.  |
 | `extraire_segment` | tous | oui | Récupérer, extraire, exporter les contacts des prospects d'un segment (emails, entreprise, dirigeant) pour Notifuse, un CRM, un tableur. Sans curseur, puis  |
@@ -163,20 +167,24 @@ les droits de l'espace et la portée du jeton (lecture seule sans `apps:ecriture
 | `historique_segment` | tous | non | Versions du filtre et du scoring : auteur (humain ou IA), date, note. |
 | `importer_clients` | tous | oui | Marque des entreprises comme clientes de l'espace, par SIREN ou SIRET (5 000 par appel, ${CLIENTS_MAX} en tout). Sert au taux de pénétration (penetration_marche) et au filtre client (est true ou false). Rien n'est envoyé aux entreprises. |
 | `importer_ventes` | tous | oui | Enregistre des ventes par SIREN ou SIRET : montant en euros (avoir négatif), date AAAA-MM-JJ et référence facultatives (${VENTES_PAR_APPEL} par appel). La même référence remplace, jamais ne double ; l'entreprise devient cliente. Sert à proposer_priorite. |
+| `lire_liste_reliee` | tous | non | Dit à quelle liste de Mail un segment est relié, et l'écart : a_ajouter, a_sortir, en_envoi. Ne change rien. |
 | `lire_segment` | tous | non | Filtre, colonnes, scoring et nombre d'entreprises d'un segment (avec les conditions héritées de ses parents). |
 | `lister_acces_avances` | admin Atlas | non | Les espaces qui ont l'accès avancé, avec l'adresse de leur propriétaire. |
 | `lister_champs` | tous | non | Catalogue des champs (id, libellé, type, opérateurs) utilisables dans les filtres, colonnes et scorings. |
 | `lister_cles_api` | accès avancé | non | Clés API de l'espace : nom, début de la clé, auteur, dernière utilisation, révocation. La clé elle-même n'est jamais relisible. |
 | `lister_entreprises` | tous | non | Liste TOUTES les entreprises actives de France (30 M), sans coordonnées : identité, lieu, drapeaux a_email, a_telephone, a_site, prospectable.  |
 | `lister_epingles` | tous | non | Entreprises épinglées dans le dossier de travail de l'espace (par l'utilisateur ou une IA). |
+| `lister_listes_mail` | tous | non | Listes de contacts de Mail où verser des entreprises. sequence = true : la liste démarre une séquence d'envoi. |
 | `lister_segments_atlas` | tous | non | Arbre des dossiers et segments de l'espace, avec le numéro de version courant et le droit d'écriture. |
 | `mes_droits` | tous | non | Plan de l'espace, accès avancé (SQL, clés API), administration Atlas, et quota du jour de verifier_entreprises. |
+| `mettre_a_jour_liste_mail` | tous | oui | Ajoute à la liste reliée les entreprises entrées dans le segment, et retire celles qui n'y sont plus ou ne se prospectent plus. Aucun mail ne part.\n |
 | `modifier_segment` | tous | oui | Nouveau filtre (crée une version), nouveau nom ou nouvelles colonnes affichées. |
 | `penetration_marche` | tous | non | Part des entreprises actives d'un marché qui sont déjà clientes (importer_clients), au total et par département ou code NAF. Donner un filtre ou un  |
 | `points_carte` | tous | non | Points géolocalisés (latitude, longitude) des entreprises d'un filtre dans un département, les mieux notées d'abord. |
 | `preparer_export` | tous | non | Donne les liens de téléchargement Excel et CSV d'un segment (5 000 entreprises au plus, classées par sa priorité, dans le quota du jour), à cliquer par  |
 | `profil_societe` | tous | non | Fiche de l'entreprise de CELUI QUI S'INSCRIT (par SIREN) : identité, NAF, adresse, effectif, dirigeant public. Les coordonnées (email générique, téléphone, site) ne sont rendues que si le domaine de l'adresse prouvée de l'utilisateur concorde ; 2 SIREN par jour au plus.\n |
 | `proposer_priorite` | tous | non | Propose des règles de priorité d'après les ventes (importer_ventes) ou les clients (importer_clients) : ce qui pèse nettement plus chez eux que dans le segment,  |
+| `relier_liste_mail` | tous | oui | Relie un segment à une liste de Mail sans séquence, pour la mettre à jour quand le segment change. Ne verse rien : appelez ensuite mettre_a_jour_liste_mail. Un segment n'a qu'une liste, une liste qu'un segment. |
 | `renommer_dossier` | tous | oui | Change le nom d'un dossier de l'espace. |
 | `repartir_communes` | tous | non | Compte le marché par commune et par intercommunalité d'un département. base « marche » : toutes les entreprises ; « prospection » : les  |
 | `repartir_marche` | tous | non | Nombre d'entreprises par valeur d'un champ (département, secteur, taille…) pour un filtre : base des cartes et diagrammes. |

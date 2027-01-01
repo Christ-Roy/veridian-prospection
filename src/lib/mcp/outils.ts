@@ -23,6 +23,8 @@ export type ContexteOutil = {
   client?: string | null;
   droits?: Droits;
   porteeLecture?: boolean;
+  /** En-tête `X-Veridian-Subject-Grant`, accepté avec le jeton de la porte du Hub seulement ; jamais journalisé ni gardé. */
+  poigneeIa?: string | null;
 };
 
 type Annotations = { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint?: boolean; openWorldHint: boolean };
@@ -37,6 +39,8 @@ export type Outil = {
   visible?: (c: ContexteOutil) => boolean;
   /** Réservé à l'accès avancé de l'espace, ou aux administrateurs Atlas. */
   acces?: "avance" | "admin";
+  /** L'outil agit dans une autre app : la porte du Hub joint l'autorisation de la personne pour cette cible (`_meta`, accord du 01/01/2027). */
+  autorisation?: "crm" | "mail";
   run: (args: Record<string, unknown>, c: ContexteOutil) => Promise<unknown>;
 };
 
