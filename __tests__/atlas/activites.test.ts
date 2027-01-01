@@ -68,7 +68,7 @@ describe("source", () => {
     const s = new SourceClickHouse({ url: "http://ch.test/", user: "u", password: "p" }, fetchImpl);
     const r = await s.activites(["chass"], ["0170Z"], 10);
     // Usage mesuré sur la base maître (toutes les entreprises actives), par les mots entiers de la famille.
-    expect(corps[0]).toContain("FROM odh.company_master_current WHERE administrative_status = 'A' AND naf_rev2 = 1 AND hasAnyTokens(name_terms, {m0:Array(String)})");
+    expect(corps[0]).toContain("FROM odh.company_master_current WHERE administrative_status = 'A' AND length(naf_code) = 5 AND hasAnyTokens(name_terms, {m0:Array(String)})");
     expect(corps[0]).not.toContain("chass");
     expect(urls[0].searchParams.get("param_m0")).toContain("'chasseurs'");
     // Le code dont le libellé correspond passe en tête, même avec peu de noms : il n'est jamais coupé par la limite.

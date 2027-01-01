@@ -11,7 +11,7 @@
 import { domaineDe } from "./actions";
 import { entreeDepuisFiltre } from "./cube";
 import type { Condition } from "./filtres";
-import { NAF_LIBELLES } from "./naf";
+import { LIBELLES_NAF } from "./naf";
 import { libelleTranche, nomDepartement, proposerVue, tranchesEntre, type Proposition } from "./phrase";
 import type { SourceMarche, Trouvee } from "./source";
 
@@ -63,7 +63,7 @@ async function chiffrer(s: SourceMarche, libelle: string, p: Proposition): Promi
   return {
     libelle,
     filtre: p.filtre,
-    naf: nafs.map((code) => ({ code, libelle: NAF_LIBELLES[code] ?? code })),
+    naf: nafs.map((code) => ({ code, libelle: LIBELLES_NAF[code] ?? code })),
     departements: codes(p, "departement").map((code) => ({ code, nom: nomDepartement(code) })),
     effectif: codes(p, "effectif").map((code) => ({ code, libelle: libelleTranche(code) })),
     entreprises: m ? m.total.entreprises : null,
@@ -111,7 +111,7 @@ async function identite(s: SourceMarche, par: { domaine: string } | { siren: str
   if (!t) return null;
   // Identité publique seulement, construite champ par champ : ni adresse postale ni dirigeant ni coordonnée.
   return {
-    siren: t.siren, nom: t.nom, enseigne: t.enseigne, naf: t.naf ? { code: t.naf, libelle: NAF_LIBELLES[t.naf] ?? t.naf } : null, activite: t.activite,
+    siren: t.siren, nom: t.nom, enseigne: t.enseigne, naf: t.naf ? { code: t.naf, libelle: LIBELLES_NAF[t.naf] ?? t.naf } : null, activite: t.activite,
     departement: t.departement ? { code: t.departement, nom: nomDepartement(t.departement) } : null, commune: t.commune,
     effectif: t.effectif ? libelleTranche(t.effectif) : null, creee_le: t.date_creation, site: t.site, active: t.active,
   };

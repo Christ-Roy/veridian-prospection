@@ -11,7 +11,7 @@ import { ErreurOutil, ErreurOutilStatut } from "@/lib/mcp/erreur";
 import type { ContexteOutil } from "@/lib/mcp/outils";
 
 import { chercherEntreprises, RefusAction } from "./actions";
-import { NAF_LIBELLES } from "./naf";
+import { LIBELLES_NAF } from "./naf";
 import { lirePagesSite } from "./pages-societe";
 import { libelleTranche } from "./phrase";
 import { sourceMarche } from "./source";
@@ -42,7 +42,7 @@ export async function societeChercher(c: ContexteOutil, q: string, limite: numbe
       ...(t.enseigne ? { enseigne: t.enseigne } : {}),
       ville: t.commune,
       code_postal: t.code_postal,
-      naf_libelle: t.naf ? (NAF_LIBELLES[t.naf] ?? t.naf) : null,
+      naf_libelle: t.naf ? (LIBELLES_NAF[t.naf] ?? t.naf) : null,
       ...(t.site ? { site: t.site } : {}),
       ...(t.effectif ? { effectif_tranche: libelleTranche(t.effectif) } : {}),
     }));
@@ -122,7 +122,7 @@ export async function profilSociete(c: ContexteOutil, siren: string) {
   const aDesCoordonnees = !!(email || telephone || site);
   return {
     identite,
-    activite: { naf: naf ? { code: naf, libelle: NAF_LIBELLES[naf] ?? naf } : null, activite: t?.activite ?? v(bloc(fiche, "activite").activite) },
+    activite: { naf: naf ? { code: naf, libelle: LIBELLES_NAF[naf] ?? naf } : null, activite: t?.activite ?? v(bloc(fiche, "activite").activite) },
     adresse: { commune: t?.commune ?? v(bloc(fiche, "lieu").commune), code_postal: t?.code_postal ?? v(bloc(fiche, "lieu").code_postal), departement: t?.departement ?? v(bloc(fiche, "lieu").departement) },
     // Le dirigeant public du registre : son nom et sa fonction, jamais son adresse.
     dirigeant: dir.nom ? { nom: dir.nom, role: v(dir.role) } : null,

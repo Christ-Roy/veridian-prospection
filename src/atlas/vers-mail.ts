@@ -27,7 +27,7 @@ import { prisma } from "@/lib/prisma";
 import { peutExporter } from "./export";
 import { encoderCurseur, extraireSegment, extractionCourante, QUOTA_EXTRACTION_JOUR, RefusExtraction, resteAujourdhui } from "./extraction";
 import { contactMail, PAGE_MAIL } from "./liaisons";
-import { NAF_LIBELLES } from "./naf";
+import { LIBELLES_NAF } from "./naf";
 import { sansCoordonnees } from "./proposer-segments";
 import * as seg from "./segments";
 import { sourceMarche, type LigneExtraite } from "./source";
@@ -81,7 +81,7 @@ export async function simuler(c: ContexteOutil, segmentId: string) {
     const nombre = e.sirens.length;
     // Ni email ni téléphone : nom, commune, NAF, construits champ par champ (la source en lit d'autres).
     const lues = nombre ? await sourceMarche().extraire(e.sirens.slice(0, 3 * ECHANTILLON)) : [];
-    const echantillon = lues.slice(0, ECHANTILLON).map((l) => ({ nom: l.raison_sociale, commune: l.commune, naf: l.naf ? { code: l.naf, libelle: NAF_LIBELLES[l.naf] ?? l.naf } : null }));
+    const echantillon = lues.slice(0, ECHANTILLON).map((l) => ({ nom: l.raison_sociale, commune: l.commune, naf: l.naf ? { code: l.naf, libelle: LIBELLES_NAF[l.naf] ?? l.naf } : null }));
     return sansCoordonnees({
       liste_figee_id: e.id,
       segment: s.nom,

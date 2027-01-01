@@ -1,3 +1,5 @@
+import { NAF_2025_LIBELLES, REV2_VERS_2025 } from "./naf-2025";
+
 /**
  * Libellés officiels des sous-classes NAF rév. 2 (INSEE, data.gouv.fr « codes-naf-insee », 732 codes).
  * Clés sans point, comme dans ODH (`0149Z`).
@@ -742,3 +744,35 @@ export function normaliserNaf(code: string): string | null {
   const c = code.trim().toUpperCase().replace(".", "");
   return /^\d{4}[A-Z]$/.test(c) ? c : null;
 }
+
+/**
+ * Deux nomenclatures vivent ensemble (INSEE, 01/01/2027) : la NAF rév. 2 et la NAF 2025. Aucun code n'existe dans les deux, donc un code dit
+ * seul d'où il vient, et une recherche par l'un trouve les entreprises rangées sous l'autre, quel que soit celui qu'ODH sert. Une
+ * correspondance multiple (47.91B en a 36) élargit : elle deviendra exacte quand ODH servira les deux codes par entreprise.
+ */
+export const LIBELLES_NAF: Readonly<Record<string, string>> = { ...NAF_LIBELLES, ...NAF_2025_LIBELLES };
+
+const VERS_2025 = new Map(Object.entries(REV2_VERS_2025).map(([a, l]) => [a, l.split(" ")]));
+const VERS_REV2 = new Map<string, string[]>();
+for (const [a, l] of VERS_2025) for (const n of l) VERS_REV2.set(n, [...(VERS_REV2.get(n) ?? []), a]);
+
+/** Les codes de l'autre nomenclature qui recouvrent celui-ci ; aucun pour un code inconnu. */
+export const correspondancesNaf = (code: string): readonly string[] => VERS_2025.get(code) ?? VERS_REV2.get(code) ?? [];
+
+const nets = (codes: readonly string[]) => [...new Set(codes.map((c) => c.replace(/[.\s]/g, "").toUpperCase()))];
+
+/** Pour `naf_code IN (…)` : les codes demandés et leurs correspondances. */
+export function codesNaf(codes: readonly string[]): string[] {
+  const l = nets(codes);
+  return [...new Set([...l, ...l.flatMap(correspondancesNaf)])];
+}
+
+/** Pour `naf_code NOT IN (…)` : une correspondance n'est exclue que si TOUT ce qu'elle recouvre l'est. Exclure un métier n'en retire pas un autre. */
+export function codesNafExclus(codes: readonly string[]): string[] {
+  const l = nets(codes);
+  const exclus = new Set(l);
+  return [...new Set([...l, ...l.flatMap(correspondancesNaf).filter((c) => correspondancesNaf(c).every((x) => exclus.has(x)))])];
+}
+
+/** Code d'une nomenclature en vigueur, rév. 2 ou 2025 (5 caractères), par opposition à la NAF de 1993 (4). Vaut `naf_rev2 = 1` au 01/01/2027. */
+export const SQL_NAF_ACTUEL = "length(naf_code) = 5";

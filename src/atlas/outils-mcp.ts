@@ -69,7 +69,7 @@ const EXEMPLE_FILTRE = '{"conditions":[{"champ":"naf","op":"dans","valeur":["750
 const FILTRE = z
   .object({}, { error: `un filtre est attendu, par exemple ${EXEMPLE_FILTRE} (champs et opérateurs : lister_champs)` })
   .passthrough()
-  .describe(`Conditions cumulées, par exemple ${EXEMPLE_FILTRE}. Champs, opérateurs : lister_champs. Codes NAF d'un métier : chercher_activites.`);
+  .describe(`Conditions cumulées, par exemple ${EXEMPLE_FILTRE}. Champs, opérateurs : lister_champs. Codes NAF d'un métier : chercher_activites ; rév. 2 (4322A) ou 2025 (4322G), chacun trouve les mêmes entreprises.`);
 const AIDE_SEGMENT = "l'identifiant d'un segment est attendu : lister_segments_atlas donne ceux de l'espace, creer_segment en crée un et rend son id";
 /** Segment sur lequel on agit : l'erreur dit où trouver son identifiant. */
 const SEGMENT = z.string({ error: AIDE_SEGMENT }).regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i, AIDE_SEGMENT).describe("Identifiant rendu par lister_segments_atlas ou creer_segment");

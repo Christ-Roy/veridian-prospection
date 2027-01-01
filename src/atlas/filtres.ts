@@ -11,6 +11,7 @@ import { z } from "zod";
 import { CHAMP, OPERATEURS, type Champ } from "./champs";
 import { clientsCourants } from "./clients-portee";
 import { formesFamille, motsCles } from "./activites";
+import { codesNaf, codesNafExclus } from "./naf";
 import { devine } from "./restreint";
 
 const ConditionSchema = z
@@ -108,7 +109,7 @@ function prefiltreMaitre(conditions: readonly Condition[], p: (type: string, v: 
     if (c.op !== "dans" || (c.champ !== "naf" && c.champ !== "departement")) continue;
     const l = Array.isArray(c.valeur) ? c.valeur.map(String) : typeof c.valeur === "string" ? [c.valeur] : [];
     if (!l.length) continue;
-    if (c.champ === "naf") sortie.push(`naf_code IN ${p("Array(String)", l.map((x) => x.replace(/[.\s]/g, "").toUpperCase()))}`);
+    if (c.champ === "naf") sortie.push(`naf_code IN ${p("Array(String)", codesNaf(l))}`);
     else sortie.push(`department IN ${p("Array(String)", [...new Set(l.flatMap((d) => [d, ...(DEPARTEMENT_MAITRE[d] ?? [])]))])}`);
   }
   return sortie;
@@ -173,7 +174,7 @@ function compilerCondition(c: Condition, i: number, p: (type: string, v: unknown
       const l = Array.isArray(v) ? v.map(String) : typeof v === "string" ? [v] : null;
       if (!l?.length) throw err("une ou plusieurs valeurs");
       // « 78.10Z » s'écrit 7810Z dans ODH : sans cela, le segment se créait vide, en silence (24/11).
-      const valeurs = champ.id === "naf" ? l.map((x) => x.replace(/[.\s]/g, "").toUpperCase()) : l;
+      const valeurs = champ.id !== "naf" ? l : c.op === "hors" ? codesNafExclus(l) : codesNaf(l);
       return `${col} ${c.op === "hors" ? "NOT IN" : "IN"} ${p("Array(String)", valeurs)}`;
     }
     case "nombre": {

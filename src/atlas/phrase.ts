@@ -11,7 +11,7 @@
  */
 import { codesParLibelle, motsCles, normaliser } from "./activites";
 import type { Condition } from "./filtres";
-import { NAF_LIBELLES } from "./naf";
+import { LIBELLES_NAF } from "./naf";
 
 export type Compris = { texte: string; libelle: string; condition: Condition; paquet: "marche" | "cible" };
 export type Analyse = { compris: Compris[]; metier: string[]; ignores: string[] };
@@ -330,7 +330,7 @@ export async function proposerVue(phrase: string, chercher?: ChercheActivites, a
   if (a.metier.length) {
     const m = await codesMetier(a.metier, chercher);
     if (m.codes.length) {
-      const libelles = m.codes.slice(0, 3).map((c) => `${NAF_LIBELLES[c] ?? c} (${c})`);
+      const libelles = m.codes.slice(0, 3).map((c) => `${LIBELLES_NAF[c] ?? c} (${c})`);
       compris.unshift({
         texte: a.metier.join(" "),
         libelle: `métier : ${libelles.join(", ")}${m.codes.length > 3 ? ` et ${m.codes.length - 3} autre${m.codes.length > 4 ? "s" : ""}` : ""}${m.source === "usage" ? ", d'après le nom des entreprises" : ""}`,

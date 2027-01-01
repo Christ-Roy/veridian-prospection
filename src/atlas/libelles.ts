@@ -13,7 +13,7 @@
  */
 import { MESSAGES } from "@/i18n/messages";
 import type { Locale } from "@/i18n/locale";
-import { NAF_LIBELLES, normaliserNaf } from "./naf";
+import { LIBELLES_NAF, normaliserNaf } from "./naf";
 
 type Table = Readonly<Record<string, string>>;
 type Libelles = (typeof MESSAGES)["fr"]["libelles"];
@@ -93,7 +93,7 @@ export function libelleValeur(champ: string, cle: string | number, locale: Local
   if (k === "") return c === "departement" ? d.departementInconnu : c === "effectif" ? d.nonRenseigneF : d.nonRenseigne;
   if (c === "naf") {
     const n = normaliserNaf(k);
-    return n && NAF_LIBELLES[n] ? `${n} · ${NAF_LIBELLES[n]}` : k;
+    return n && LIBELLES_NAF[n] ? `${n} · ${LIBELLES_NAF[n]}` : k;
   }
   if (c === "forme_juridique") k = codeForme(k);
   if (c === "departement") {

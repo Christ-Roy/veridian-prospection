@@ -4,7 +4,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 
 import { cheminMarche, lireNaf, marchePublic } from "@/atlas/marches-publics";
-import { NAF_LIBELLES } from "@/atlas/naf";
+import { LIBELLES_NAF } from "@/atlas/naf";
 
 import { CadrePublic, Invitation } from "../cadre";
 
@@ -20,8 +20,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const t = await getTranslations("pages.marche");
   if (!naf) return { title: t("introuvable"), robots: { index: false } };
   return {
-    title: t("titreMeta", { libelle: NAF_LIBELLES[naf] }),
-    description: t("descriptionMeta", { libelle: NAF_LIBELLES[naf], naf }),
+    title: t("titreMeta", { libelle: LIBELLES_NAF[naf] }),
+    description: t("descriptionMeta", { libelle: LIBELLES_NAF[naf], naf }),
     alternates: { canonical: `${SITE}${cheminMarche(naf)}` },
     robots: { index: INDEXER, follow: INDEXER },
   };
@@ -64,7 +64,7 @@ export default async function PageMarche({ params }: Props) {
   if (!m)
     return (
       <CadrePublic>
-        <h1 className="text-2xl font-semibold">{NAF_LIBELLES[naf]}</h1>
+        <h1 className="text-2xl font-semibold">{LIBELLES_NAF[naf]}</h1>
         <p className="mt-3 text-neutral-600">{t("indisponible")}</p>
       </CadrePublic>
     );

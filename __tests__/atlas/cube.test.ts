@@ -18,7 +18,7 @@ describe("compilerCube", () => {
   test("codes NAF en liste paramétrée, NAF rév. 2 seulement, actifs par défaut", () => {
     const c = compilerCube({ naf: ["01.49Z", "0142z"] });
     expect(c.params.naf.valeur).toEqual(["0149Z", "0142Z"]);
-    expect(c.total).toContain("naf_rev2 = 1");
+    expect(c.total).toContain("length(naf_code) = 5");
     expect(c.total).toContain("naf_code IN {naf:Array(String)}");
     expect(c.total).not.toMatch(/BETWEEN|<=|>=/);
     expect(c.params.statut.valeur).toBe("actif");
@@ -127,7 +127,7 @@ describe("source ClickHouse : marche()", () => {
     }) as unknown as typeof fetch;
     const s = new SourceClickHouse({ url: "http://ch.test/", user: "u", password: "p" }, fetchImpl);
     const r = await s.marche({ naf: ["0149Z"], axe: "departement" });
-    expect(corps.every((c) => c.includes("FROM odh.market_cube_current WHERE naf_rev2 = 1"))).toBe(true);
+    expect(corps.every((c) => c.includes("FROM odh.market_cube_current WHERE length(naf_code) = 5"))).toBe(true);
     expect(r.total.entreprises).toBe(77822);
     expect(r.total.email_envoyable).toBe(2367);
     expect(r.total.telephone_connu).toBe(0);
@@ -155,10 +155,10 @@ test("un marché défini par un nom : base maître, mots en paramètres, mêmes 
     expect(q).toContain("hasAnyTokens(name_terms, {nom0:Array(String)})");
     expect(q).toContain("department IN {dep:Array(String)}");
     expect(q).toContain("ifNull(toYear(creation_date), 0) >= {amin:UInt16}");
-    expect(q).not.toMatch(/chass|market_cube|signal_|naf_rev2|annee_creation >=/i);
+    expect(q).not.toMatch(/chass|market_cube|signal_|length\(naf_code|annee_creation >=/i);
   }
   expect((c.params.nom0.valeur as string[])).toContain("chasseurs");
-  expect(compilerCube({ ...entree, naf: ["0170Z"] }).total).toContain("naf_rev2 = 1");
+  expect(compilerCube({ ...entree, naf: ["0170Z"] }).total).toContain("length(naf_code) = 5");
   // Sans nom, rien ne change : le cube. Un nom trop court reste dit, jamais ignoré en silence.
   expect(compilerCube({ departements: ["69"] }).total).toContain("market_cube");
   expect(entreeDepuisFiltre({ conditions: [{ champ: "nom", op: "contient", valeur: "ab" }] }).ignorees).toHaveLength(1);

@@ -12,7 +12,7 @@ import { compteCourant } from "./compte-portee";
 import { COLONNES_MAITRE, TABLE_MAITRE, compilerMaitre, conditionNom } from "./maitre";
 import { compilerCube, libelleCube, mesures, TABLE_CUBE, type ResultatCube } from "./cube";
 import { libelleValeur } from "./libelles";
-import { NAF_LIBELLES } from "./naf";
+import { codesNaf, codesNafExclus, correspondancesNaf, LIBELLES_NAF, SQL_NAF_ACTUEL } from "./naf";
 import { TABLES_SQL } from "./sql";
 import { parmiSirens, FiltreInvalide, FiltreSchema, ScoringSchema, aliasColonne, colonnesSql, compilerFiltre, type Condition, type SqlParam } from "./filtres";
 
@@ -21,7 +21,7 @@ import { parmiSirens, FiltreInvalide, FiltreSchema, ScoringSchema, aliasColonne,
  * (67 025 entreprises), passait la forme et s'affichait « 0000Z 0000Z » (regard client, 27/11).
  */
 export function codesActivite(codes: readonly string[]): string[] {
-  return [...new Set(codes)].filter((c) => /^\d{4}[A-Z]$/.test(c) && !!NAF_LIBELLES[c]);
+  return [...new Set(codes)].filter((c) => /^\d{4}[A-Z]$/.test(c) && !!LIBELLES_NAF[c]);
 }
 
 export type Ligne = Record<string, string | number | boolean | null>;
@@ -364,7 +364,7 @@ export class SourceClickHouse implements SourceMarche {
     const params: Record<string, SqlParam> = {};
     const conds = radicaux.map((m, i) => conditionNom(m, `m${i}`, params));
     const usage = await this.requete<{ naf: string; n: string }>(
-      `SELECT naf_code AS naf, count() AS n FROM ${TABLE_MAITRE} WHERE administrative_status = 'A' AND naf_rev2 = 1 AND ${conds.join(" AND ")} GROUP BY naf ORDER BY n DESC, naf LIMIT ${Math.min(40, Math.max(1, limite))}`,
+      `SELECT naf_code AS naf, count() AS n FROM ${TABLE_MAITRE} WHERE administrative_status = 'A' AND ${SQL_NAF_ACTUEL} AND ${conds.join(" AND ")} GROUP BY naf ORDER BY n DESC, naf LIMIT ${Math.min(40, Math.max(1, limite))}`,
       params,
     );
     const parNom = new Map(usage.map((u) => [u.naf, Number(u.n)]));
@@ -372,15 +372,18 @@ export class SourceClickHouse implements SourceMarche {
     if (!codes.length) return [];
     const cube = await this.requete<Record<string, unknown>>(
       `SELECT naf_code AS naf, sum(nb_entreprises) AS entreprises, sum(nb_prospectables) AS contactables, sum(nb_email_livrable) AS email
-       FROM ${TABLE_CUBE} WHERE naf_rev2 = 1 AND statut = 'actif' AND naf_code IN {codes:Array(String)} GROUP BY naf`,
+       FROM ${TABLE_CUBE} WHERE ${SQL_NAF_ACTUEL} AND statut = 'actif' AND naf_code IN {codes:Array(String)} GROUP BY naf`,
       { codes: { type: "Array(String)", valeur: codes } },
     );
     const parCode = new Map(cube.map((l) => [String(l.naf), l]));
     const libelles = new Set(codesLibelle);
+    // Un métier a deux codes, le même libellé : on ne propose que celui que des entreprises portent vraiment.
+    const porte = (c: string) => Number(parCode.get(c)?.entreprises ?? 0) > 0 || parNom.has(c);
     return classerActivites(codes
+      .filter((c) => porte(c) || !correspondancesNaf(c).some(porte))
       .map((c) => ({
         naf: c,
-        libelle: NAF_LIBELLES[c] ?? c,
+        libelle: LIBELLES_NAF[c] ?? c,
         signaux: [...(libelles.has(c) ? (["libelle"] as const) : []), ...(parNom.has(c) ? (["usage"] as const) : [])],
         par_nom: parNom.get(c) ?? 0,
         entreprises_actives: Number(parCode.get(c)?.entreprises ?? 0),
@@ -895,7 +898,12 @@ export class SourceSimulee implements SourceMarche {
   private filtrer(filtre: unknown): Ligne[] {
     compilerFiltre(filtre); // même validation, mêmes erreurs qu'en prod
     const f = FiltreSchema.parse(filtre ?? {});
-    return this.lignes.filter((l) => f.conditions.every((c) => vraie(c, l)));
+    const conditions = f.conditions.map((c) => {
+      if (c.champ !== "naf" || (c.op !== "dans" && c.op !== "hors")) return c;
+      const l = Array.isArray(c.valeur) ? c.valeur.map(String) : [String(c.valeur)];
+      return { ...c, valeur: c.op === "hors" ? codesNafExclus(l) : codesNaf(l) };
+    });
+    return this.lignes.filter((l) => conditions.every((c) => vraie(c, l)));
   }
   async compter(filtre: unknown) {
     return this.filtrer(filtre).length;
@@ -908,12 +916,14 @@ export class SourceSimulee implements SourceMarche {
       if (radicaux.every((m) => new RegExp(motifMot(m)).test(t))) parNom.set(String(l.naf), (parNom.get(String(l.naf)) ?? 0) + 1);
     }
     const libelles = new Set(codesLibelle);
+    const porte = (c: string) => this.lignes.some((l) => l.naf === c);
     return classerActivites([...new Set([...codesLibelle, ...parNom.keys()])]
+      .filter((c) => porte(c) || !correspondancesNaf(c).some(porte))
       .map((c) => {
         const ls = this.lignes.filter((l) => l.naf === c);
         return {
           naf: c,
-          libelle: NAF_LIBELLES[c] ?? c,
+          libelle: LIBELLES_NAF[c] ?? c,
           signaux: [...(libelles.has(c) ? (["libelle"] as const) : []), ...(parNom.has(c) ? (["usage"] as const) : [])],
           par_nom: parNom.get(c) ?? 0,
           entreprises_actives: ls.length,
@@ -952,7 +962,7 @@ export class SourceSimulee implements SourceMarche {
   async marche(entree: unknown): Promise<ResultatCube> {
     const { entree: e } = compilerCube(entree); // même validation qu'en prod
     const garde = (l: Ligne) =>
-      (!e.naf || e.naf.map((c) => c.replace(".", "").toUpperCase()).includes(String(l.naf))) &&
+      (!e.naf || codesNaf(e.naf).includes(String(l.naf))) &&
       (!e.divisions || e.divisions.includes(String(l.naf_division))) &&
       (!e.departements || e.departements.includes(String(l.departement))) &&
       (e.noms ?? []).every((m) => new RegExp(motifMot(m)).test(String(l.nom).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()));

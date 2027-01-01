@@ -17,7 +17,7 @@ import { RefusLiaison } from "@/lib/liaisons/erreurs";
 import { peutExporter } from "./export";
 import { RefusExtraction, reserverFiche } from "./extraction";
 import { telephoneInternational } from "./liaisons";
-import { NAF_LIBELLES } from "./naf";
+import { LIBELLES_NAF } from "./naf";
 import { sourceMarche } from "./source";
 
 export class RefusAction extends Error {
@@ -78,7 +78,7 @@ const enrichir: Action = {
       nom: bloc("identite").nom ?? null,
       url: `${urlSite()}/?siren=${e.siren}`,
       prospectable: !!contact,
-      naf_libelle: NAF_LIBELLES[String(bloc("activite").naf ?? "")] ?? null,
+      naf_libelle: LIBELLES_NAF[String(bloc("activite").naf ?? "")] ?? null,
       ...Object.fromEntries((contact ? SECTIONS : (["identite", "activite", "lieu"] as const)).map((k) => [k, sansAdresse(bloc(k))])),
     };
     if (!contact) return { ...socle, coordonnees: "non_prospectable" };

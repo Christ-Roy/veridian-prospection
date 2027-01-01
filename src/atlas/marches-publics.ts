@@ -1,8 +1,8 @@
 /**
  * Pages publiques de marché (VISION-ATLAS R1, lead magnet) : sans compte, que des comptes du cube d'ODH. Aucune entreprise nommée,
- * aucune coordonnée, aucun paramètre libre : une page par code NAF officiel, donc 732 au plus, gardées 24 h.
+ * aucune coordonnée, aucun paramètre libre : une page par code NAF officiel (rév. 2 ou 2025, 1 478 au plus), gardées 24 h.
  */
-import { NAF_LIBELLES } from "./naf";
+import { LIBELLES_NAF } from "./naf";
 import { TRANCHES, type Mesures } from "./cube";
 import { slug } from "./api-marches";
 import { sourceMarche } from "./source";
@@ -30,9 +30,9 @@ async function garder<T>(cle: string, f: () => Promise<T>): Promise<T> {
 /** « 7500z-activites-veterinaires » ou « 7500Z » → le code, s'il existe. */
 export function lireNaf(param: string): string | null {
   const c = /^(\d{4}[a-z])(?:-|$)/i.exec(param)?.[1].toUpperCase();
-  return c && Object.hasOwn(NAF_LIBELLES, c) ? c : null;
+  return c && Object.hasOwn(LIBELLES_NAF, c) ? c : null;
 }
-export const cheminMarche = (naf: string): string => `/marche/${naf.toLowerCase()}-${slug(NAF_LIBELLES[naf] ?? "")}`;
+export const cheminMarche = (naf: string): string => `/marche/${naf.toLowerCase()}-${slug(LIBELLES_NAF[naf] ?? "")}`;
 
 export type MarchePublic = {
   naf: string;
@@ -52,7 +52,7 @@ export function marchePublic(naf: string, annee = new Date().getFullYear()): Pro
     const [dep, eff, an] = await Promise.all([axe("departement", 120), axe("effectif", 30), axe("annee_creation", 200)]);
     return {
       naf,
-      libelle: NAF_LIBELLES[naf],
+      libelle: LIBELLES_NAF[naf],
       total: dep.total,
       departements: dep.lignes.filter((l) => l.cle && l.cle !== "99").slice(0, 12).map((l) => ({ libelle: l.libelle, n: l.entreprises })),
       tailles: TAILLES.map((k) => ({ libelle: TRANCHES[k], n: eff.lignes.find((l) => l.cle === k)?.entreprises ?? 0 })).filter((x) => x.n > 0),
@@ -66,6 +66,6 @@ export function marchePublic(naf: string, annee = new Date().getFullYear()): Pro
 export function marchesPublics(): Promise<{ naf: string; libelle: string; n: number }[]> {
   return garder("index", async () => {
     const r = await sourceMarche().marche({ axe: "naf", limite: 500 });
-    return r.lignes.filter((l) => Object.hasOwn(NAF_LIBELLES, l.cle)).map((l) => ({ naf: l.cle, libelle: NAF_LIBELLES[l.cle], n: l.entreprises }));
+    return r.lignes.filter((l) => Object.hasOwn(LIBELLES_NAF, l.cle)).map((l) => ({ naf: l.cle, libelle: LIBELLES_NAF[l.cle], n: l.entreprises }));
   });
 }

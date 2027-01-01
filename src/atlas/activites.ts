@@ -10,7 +10,8 @@
 import { z } from "zod";
 
 import { FiltreInvalide } from "./filtres";
-import { NAF_LIBELLES } from "./naf";
+import { correspondancesNaf, NAF_LIBELLES } from "./naf";
+import { NAF_2025_LIBELLES } from "./naf-2025";
 
 export const EntreeActivitesSchema = z.object({
   mots: z.string({ error: "le métier en quelques mots est attendu, ex. « toilettage chien »" }).trim().min(3, "3 lettres au moins").max(60).describe("Le métier en quelques mots, ex. « chasse », « toilettage chien »"),
@@ -66,12 +67,16 @@ export function motifMot(radical: string): string {
 export function codesParLibelle(mots: readonly string[]): string[] {
   if (!mots.length) return [];
   const motifs = mots.map((m) => new RegExp(motifMot(m)));
-  return Object.entries(NAF_LIBELLES)
-    .filter(([, l]) => {
-      const n = normaliser(l);
-      return motifs.every((r) => r.test(n));
-    })
-    .map(([c]) => c);
+  const portent = (libelles: Readonly<Record<string, string>>) =>
+    Object.entries(libelles)
+      .filter(([, l]) => {
+        const n = normaliser(l);
+        return motifs.every((r) => r.test(n));
+      })
+      .map(([c]) => c);
+  const anciens = portent(NAF_LIBELLES);
+  // Un métier que seuls les libellés de 2025 nomment ; les autres sont déjà là par leur ancien code, qui cherche dans les deux.
+  return [...anciens, ...portent(NAF_2025_LIBELLES).filter((c) => !correspondancesNaf(c).some((a) => anciens.includes(a)))];
 }
 
 export function validerActivites(brut: unknown) {

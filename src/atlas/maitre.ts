@@ -10,6 +10,7 @@
  */
 import { formesFamille, motsCles } from "./activites";
 import { clauseClients, FiltreInvalide, FiltreSchema, type Condition, type SqlParam } from "./filtres";
+import { codesNaf, codesNafExclus } from "./naf";
 
 export const TABLE_MAITRE = "odh.company_master_current";
 
@@ -74,7 +75,7 @@ export function compilerMaitre(brut: unknown, actives = true): CompileMaitre {
     if (LISTES[c.champ] && (c.op === "dans" || c.op === "hors")) {
       const l = Array.isArray(v) ? v.map(String) : typeof v === "string" ? [v] : [];
       if (!l.length) throw new FiltreInvalide(`${c.champ} : une ou plusieurs valeurs`);
-      const valeurs = c.champ === "naf" ? l.map((x) => x.replace(".", "").toUpperCase()) : l;
+      const valeurs = c.champ !== "naf" ? l : c.op === "hors" ? codesNafExclus(l) : codesNaf(l);
       where.push(`${LISTES[c.champ]} ${c.op === "hors" ? "NOT IN" : "IN"} ${p("Array(String)", valeurs)}`);
       continue;
     }

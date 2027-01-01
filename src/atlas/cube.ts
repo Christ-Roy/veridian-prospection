@@ -3,7 +3,7 @@
  * France par case (NAF, département, forme, effectif, année de création, statut), là où la vue de
  * prospection ne garde que les fiches non bloquées. C'est l'étape « analyse du marché » du flux.
  *
- * Règles d'ODH (09/11) : sélection par LISTE de codes NAF et `naf_rev2 = 1`, jamais d'intervalle de
+ * Règles d'ODH (09/11) : sélection par LISTE de codes NAF et `SQL_NAF_ACTUEL` (rév. 2 ou 2025), jamais d'intervalle de
  * chaînes (il ramasse des codes NAF 1993) ; `department = ''` = inconnu (diffusion partielle, adresse
  * masquée), `'99'` = étranger. « Connu » (nb_avec_*) compte tout contact trouvé ; « envoyable »
  * (nb_*_livrable, nb_prospectables) est ce qu'on peut promettre à un client.
@@ -15,7 +15,7 @@ import { conditionNom, TABLE_MAITRE } from "./maitre";
 import { FiltreInvalide, FiltreSchema, type Condition, type SqlParam } from "./filtres";
 import { DEPARTMENT_NAMES } from "@/components/dashboard/france-map-data";
 
-import { NAF_LIBELLES, normaliserNaf } from "./naf";
+import { codesNaf, LIBELLES_NAF, normaliserNaf, SQL_NAF_ACTUEL } from "./naf";
 
 export const TABLE_CUBE = "odh.market_cube_current";
 
@@ -35,7 +35,7 @@ export const AXES_CUBE = {
 export type AxeCube = keyof typeof AXES_CUBE;
 
 export const EntreeCubeSchema = z.object({
-  naf: z.array(z.string()).max(200).optional().describe("Codes NAF de sous-classe (0149Z ou 01.49Z)"),
+  naf: z.array(z.string()).max(200).optional().describe("Codes NAF de sous-classe (0149Z ou 01.49Z), NAF rév. 2 ou NAF 2025 : chacun trouve les entreprises rangées sous l'autre"),
   divisions: z.array(z.string().regex(/^\d{2}$/)).max(100).optional().describe("Divisions NAF entières (2 chiffres, ex. 01)"),
   departements: z.array(z.string().regex(DEP)).max(110).optional(),
   formes: z.array(z.enum(["entreprise_individuelle", "societe", "autre", "inconnu"])).optional(),
@@ -87,7 +87,7 @@ export function compilerCube(brut: unknown): { total: string; repartition: strin
   const parNom = !!e.noms?.length;
   const ANNEE = parNom ? ANNEE_MAITRE : "annee_creation";
   // Sans code NAF demandé, une entreprise à l'ancienne nomenclature porte le nom cherché tout autant.
-  const where = parNom && !e.naf && !e.divisions ? [] : ["naf_rev2 = 1"];
+  const where = parNom && !e.naf && !e.divisions ? [] : [SQL_NAF_ACTUEL];
   const liste = (nom: string, col: string, v?: string[]) => {
     if (!v) return;
     // Une liste vide (deux conditions sans valeur commune) ne sélectionne rien, jamais tout le marché.
@@ -101,7 +101,7 @@ export function compilerCube(brut: unknown): { total: string; repartition: strin
       if (!n) throw new FiltreInvalide(`naf : « ${c} » n'est pas un code de sous-classe (ex. 0149Z)`);
       return n;
     });
-    liste("naf", "naf_code", codes);
+    liste("naf", "naf_code", codesNaf(codes));
   }
   liste("div", "substring(naf_code, 1, 2)", e.divisions);
   liste("dep", "department", e.departements);
@@ -150,7 +150,7 @@ export const MOTS: Record<string, string> = {
 
 /** Libellé lisible d'une valeur d'axe (la forme juridique est nommée par la source, qui connaît les codes). */
 export function libelleCube(axe: AxeCube, cle: string): string {
-  if (axe === "naf") return NAF_LIBELLES[cle] ?? cle;
+  if (axe === "naf") return LIBELLES_NAF[cle] ?? cle;
   if (axe === "departement") return cle === "" ? "Département inconnu (adresse non diffusée)" : cle === "99" ? "Étranger" : (DEPARTMENT_NAMES[cle] ?? cle);
   if (axe === "effectif") return TRANCHES[cle] ?? cle;
   if (MOTS[cle]) return MOTS[cle];
@@ -168,10 +168,16 @@ export function entreeDepuisFiltre(brut: unknown): { entree: EntreeCube; ignoree
   const ignorees: Condition[] = [];
   const valeurs = (c: Condition) => (Array.isArray(c.valeur) ? c.valeur.map(String) : typeof c.valeur === "string" ? [c.valeur] : []);
   const intersecter = (a: string[] | undefined, b: string[]) => (a ? a.filter((x) => b.includes(x)) : b);
+  // Un marché enregistré en rév. 2 et sa cible en NAF 2025 (ou l'inverse) se recoupent par correspondance, pas par égalité du code.
+  const intersecterNaf = (a: string[] | undefined, b: string[]) => {
+    if (!a) return b;
+    const permis = new Set(codesNaf(a));
+    return codesNaf(b).some((x) => permis.has(x)) ? b.filter((x) => codesNaf([x]).some((y) => permis.has(y))) : [];
+  };
   for (const c of f.conditions) {
     const v = valeurs(c);
     if (c.op === "dans" && v.length) {
-      if (c.champ === "naf") { entree.naf = intersecter(entree.naf, v); continue; }
+      if (c.champ === "naf") { entree.naf = intersecterNaf(entree.naf, v); continue; }
       if (c.champ === "naf_division") { entree.divisions = intersecter(entree.divisions, v); continue; }
       if (c.champ === "departement") { entree.departements = intersecter(entree.departements, v); continue; }
       if (c.champ === "forme_juridique") { entree.formes_juridiques = intersecter(entree.formes_juridiques, v); continue; }
