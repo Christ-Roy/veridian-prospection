@@ -973,6 +973,8 @@ describe("les mêmes gestes par l'IA de la personne (01/01/2027) : l'autorisatio
     const s = await segment();
     const essai = (c: ReturnType<typeof ia>, seg_ = s) => outilIa("envoyer_vers_mail", { segment_id: seg_, liste_id: "reserve" }, c).then(() => "parti", (e: { code?: string }) => e.code);
     expect(await essai(ia("paye", { poigneeIa: null }))).toBe("autorisation_absente");
+    // L'IA sait quoi dire à la personne : le bouton de l'écran, lui, marche.
+    await expect(outilIa("envoyer_vers_mail", { segment_id: s, liste_id: "reserve" }, ia("paye", { poigneeIa: null }))).rejects.toThrow(/Elle peut le faire elle-même maintenant : ouvrir https?:/);
     expect(await essai(ia("paye", { poigneeIa: (ia("autre") as unknown as { poigneeIa: string }).poigneeIa }))).not.toBe("parti");
     const lecteur = { ...T.paye.ctx, isAdmin: false, workspaces: T.paye.ctx.workspaces.map((w) => ({ ...w, role: "viewer" })) };
     expect(await essai(ia("paye", { ctx: lecteur }))).toBe("lecture_seule");

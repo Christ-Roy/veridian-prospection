@@ -19,6 +19,7 @@
 import { createHash } from "node:crypto";
 
 import { consommer, lireCompteur, minuitParis, rendre } from "@/lib/compteurs";
+import { urlSite } from "@/lib/adresses";
 import { appelerMail } from "@/lib/liaisons/action";
 import { uneFois } from "@/lib/liaisons/envois";
 import { RefusLiaison } from "@/lib/liaisons/erreurs";
@@ -29,6 +30,7 @@ import { prisma } from "@/lib/prisma";
 
 import { peutExporter } from "./export";
 import { extractionCourante, QUOTA_EXTRACTION_JOUR, RefusExtraction, reserverExport, resteAujourdhui } from "./extraction";
+import { cheminSegment } from "./lien-segment";
 import { contactMail, nomsAffiches, PAGE_MAIL } from "./liaisons";
 import { NAF_LIBELLES } from "./naf";
 import { sansCoordonnees } from "./proposer-segments";
@@ -60,8 +62,20 @@ async function refuserSupprime(tenantId: string, segmentId: string) {
   if (s?.deletedAt) throw new ErreurOutilStatut("segment_supprime : ce segment a été supprimé, plus rien n'est versé. Restaurez-le pour reprendre.", 409, "segment_supprime");
 }
 
-async function preparer(c: ContexteOutil) {
-  if (!onboardingMailOuvert()) throw new ErreurOutilStatut("segment_vers_mail n'est pas encore disponible.", 404);
+/**
+ * Fermé : l'IA reçoit de quoi dépanner la personne, jamais une impasse (un client en plan max bloqué le 30/12/2026, alors que le bouton de
+ * l'écran, lui, marche). Le plan gratuit n'a pas ce bouton : on ne l'y envoie pas.
+ */
+async function ferme(c: ContexteOutil, segmentId: string): Promise<never> {
+  const t = await prisma.tenant.findUnique({ where: { id: c.ctx.tenantId }, select: { plan: true } });
+  const suite = peutExporter(t?.plan)
+    ? ` La personne peut le faire elle-même maintenant : ouvrir ${urlSite()}${cheminSegment(segmentId)}, puis « Envoyer vers Mail ». Si le bouton manque, ouvrir d'abord Mail une fois depuis Veridian. Donnez-lui ce lien.`
+    : " Le segment est gardé dans Atlas.";
+  throw new ErreurOutilStatut(`segment_vers_mail n'est pas encore disponible.${suite}`, 404);
+}
+
+async function preparer(c: ContexteOutil, segmentId: string) {
+  if (!onboardingMailOuvert()) await ferme(c, segmentId);
   const ecrit = !c.ctx.lectureSeule && (c.ctx.isAdmin || c.ctx.workspaces.some((w) => w.role !== "viewer"));
   if (!ecrit) throw new ErreurOutilStatut("Votre rôle est en lecture seule sur cet espace.", 403);
   const t = await prisma.tenant.findUnique({ where: { id: c.ctx.tenantId }, select: { plan: true, hubTenantId: true } });
@@ -100,7 +114,7 @@ const noterVerses = (tenantId: string, segmentId: string, sirens: string[]) => p
 
 export async function simuler(c: ContexteOutil, segmentId: string) {
   try {
-    const { payant } = await preparer(c);
+    const { payant } = await preparer(c, segmentId);
     await refuserSupprime(c.ctx.tenantId, segmentId);
     const s = await seg.lireSegment(c.ctx.tenantId, segmentId);
     const e = await extractionCourante(appelant(c), segmentId);
@@ -152,7 +166,7 @@ export function dedoublonner<T extends { email: string }>(lignes: readonly T[]):
 
 export async function confirmer(c: ContexteOutil, segmentId: string, figee: string, grant: string | undefined, auPlus?: number) {
   try {
-    const { hubTenantId, payant } = await preparer(c);
+    const { hubTenantId, payant } = await preparer(c, segmentId);
     if (!grant) throw new ErreurOutilStatut(MESSAGE_AUTORISATION, 403, "autorisation_absente");
     await refuserSupprime(c.ctx.tenantId, segmentId);
     const e = await prisma.atlasExtraction.findFirst({ where: { id: figee, tenantId: c.ctx.tenantId, segmentId } });

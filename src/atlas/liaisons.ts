@@ -7,11 +7,12 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 
+import { urlSite } from "@/lib/adresses";
 import type { UserContext } from "@/lib/auth/user-context";
 import { appelerCrm, appelerMail } from "@/lib/liaisons/action";
 import { liaisonOuverte } from "@/lib/liaisons/drapeau";
 import { uneFois } from "@/lib/liaisons/envois";
-import { RefusLiaison, type Cible } from "@/lib/liaisons/erreurs";
+import { NOM_CIBLE, RefusLiaison, type Cible } from "@/lib/liaisons/erreurs";
 import { demanderJeton, etatDesPaires, PORTEE_RETRAIT } from "@/lib/liaisons/hub";
 import { oublierPoignee, poigneeDe } from "@/lib/liaisons/poignee";
 import { prisma } from "@/lib/prisma";
@@ -70,7 +71,7 @@ export async function preparer(a: Appel, cible: Cible): Promise<Pret> {
   if (!liaisonOuverte(cible, a.hubTenantId)) throw new RefusLiaison("eteinte", "Cet envoi n'est pas disponible sur votre espace.", 404);
   if (!peutEcrire(a.ctx)) throw new RefusLiaison("lecture_seule", "Votre rôle est en lecture seule sur cet espace.", 403);
   if (!a.payant) throw new RefusLiaison("plan", "L'envoi vers une autre application est réservé aux plans payants Veridian, comme l'export.", 402);
-  if (a.client && !a.poigneeIa) throw new RefusLiaison("autorisation_absente", "Le Hub n'a pas joint l'autorisation de la personne : la liaison est peut-être éteinte dans cette organisation. Elle s'allume dans Veridian, page Liaisons.", 403);
+  if (a.client && !a.poigneeIa) throw new RefusLiaison("autorisation_absente", `Une IA ne peut pas encore envoyer vers ${NOM_CIBLE[cible]} à la place de la personne. Elle peut le faire elle-même maintenant : ouvrir ${urlSite()}, puis le segment ou la fiche, et le bouton d'envoi vers ${NOM_CIBLE[cible]}. Si le bouton manque, ouvrir d'abord l'application une fois depuis Veridian.`, 403);
   const poignee = a.poigneeIa ?? (await poigneeDe(a.sessionId, a.ctx.userId, a.hubTenantId!));
   if (!poignee) throw new RefusLiaison("rebond", "Votre connexion Veridian doit être renouvelée avant cet envoi.", 401);
   return { hubTenantId: a.hubTenantId!, poignee, sessionId: a.sessionId };

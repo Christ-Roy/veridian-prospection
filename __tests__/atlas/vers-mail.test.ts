@@ -573,7 +573,10 @@ describe("drapeau, droits, jeton", () => {
     process.env.ATLAS_ONBOARDING_MAIL = "";
     const s = segment(DEP("69"));
     for (const args of [{ segment_id: s, simuler: true }, { segment_id: s, confirmer: randomUUID(), subject_grant: G() }]) {
-      expect(await refus(() => direct("segment_vers_mail", args))).toEqual({ message: "segment_vers_mail n'est pas encore disponible.", status: 404 });
+      db.plan = "freemium"; // pas de bouton sur l'écran : on ne l'y envoie pas
+      expect(await refus(() => direct("segment_vers_mail", args))).toEqual({ message: "segment_vers_mail n'est pas encore disponible. Le segment est gardé dans Atlas.", status: 404 });
+      db.plan = "enterprise"; // le bouton marche : l'IA donne le lien du segment
+      expect((await refus(() => direct("segment_vers_mail", args)))!.message).toContain(`/?segment=${s}, puis « Envoyer vers Mail »`);
       expect((await appel("segment_vers_mail", args)).erreur).toMatch(/pas encore disponible/);
     }
     expect(hub.demandes).toHaveLength(0);

@@ -74,7 +74,7 @@ Contrat : `veridian-hub/docs/ONBOARDING-IA.md`. Le Hub appelle ces deux outils p
   simples (département le plus gros du métier, 1 à 9 salariés), sinon une note dit « un seul segment ». `site` : identité publique de l'entreprise
   du client (`entreprises.chercher` par domaine : nom, NAF, département, effectif), `segments: []` et `suite` demande à l'IA des `cibles`. N'écrit rien.
 - **`segment_vers_mail`** (`src/atlas/vers-mail.ts`) : écriture (Mail), tous plans, rôle non lecteur. `ATLAS_ONBOARDING_MAIL` vide : 404 « pas encore
-  disponible » (éteint en prod tant que le Hub n'est pas prêt ; non vide = allumé).
+  disponible », avec le lien du segment et le bouton de l'écran pour un plan payant (éteint en prod tant que le Hub n'est pas prêt ; non vide = allumé).
   1. `{segment_id, simuler: true}` fige la liste ENVOYABLE (`email_envoyable = 1 AND deliverable = 1`, la liste de l'extraction, `atlas_extractions`) et rend
      `{liste_figee_id, nombre, partiront_aujourd_hui, echantillon}` (5 lignes : nom, commune, NAF, aucune coordonnée). N'appelle ni le Hub ni Mail.
   2. `{segment_id, confirmer: <liste_figee_id>}` importe cette liste, dédoublonnée par adresse, dans une liste de Mail `Atlas · <segment>` créée au besoin
