@@ -21,6 +21,12 @@ composants:
       - nom: prod
         hotes: [prospection.app.veridian.site]
         middlewares: [noindex, nouvel-essai]
+      # Pages publiques de marché, ouvertes à Google : la même application SANS noindex (01/01/2027 : l'en-tête posé sur tout l'hôte
+      # bloquait ces pages depuis le 21/12). Ces trois familles seulement ; __tests__/deploy/indexation.test.ts.
+      - nom: indexable
+        regle: "Host(`prospection.app.veridian.site`) && (Path(`/marches`) || PathPrefix(`/marche/`) || Path(`/sitemap.xml`))"
+        priorite: 1000
+        middlewares: [nouvel-essai]
       # Routeurs prospection + prospectionsec : nom de laboratoire, réservé au tailnet (internal-only).
       - nom: lab
         hotes: [prospection-lab.veridian.site]

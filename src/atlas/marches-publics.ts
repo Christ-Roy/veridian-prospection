@@ -66,6 +66,6 @@ export function marchePublic(naf: string, annee = new Date().getFullYear()): Pro
 export function marchesPublics(): Promise<{ naf: string; libelle: string; n: number }[]> {
   return garder("index", async () => {
     const r = await sourceMarche().marche({ axe: "naf", limite: 500 });
-    return r.lignes.filter((l) => Object.hasOwn(NAF_LIBELLES, l.cle)).map((l) => ({ naf: l.cle, libelle: NAF_LIBELLES[l.cle], n: l.entreprises }));
+    return r.lignes.filter((l) => l.entreprises > 0 && Object.hasOwn(NAF_LIBELLES, l.cle)).map((l) => ({ naf: l.cle, libelle: NAF_LIBELLES[l.cle], n: l.entreprises }));
   });
 }
