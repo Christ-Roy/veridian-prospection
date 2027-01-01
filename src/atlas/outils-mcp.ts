@@ -198,13 +198,14 @@ const OUTILS_BRUTS: Outil[] = [
     title: "Proposer une vue d'après une phrase",
     description:
       "Propose un filtre d'après une phrase (« plombiers de 10 à 49 salariés en Isère joignables par email ») : métier en NAF, zone, taille, création, " +
-      "joignabilité, avec le compte et ce qui n'est pas compris. N'écrit rien : corrigez, puis creer_segment.",
+      "joignabilité, avec le compte et ce qui n'est pas compris. Métier incertain : `a_choisir` propose des activités, aucune n'est retenue. N'écrit rien : corrigez, puis creer_segment.",
     input: z.object({ phrase: z.string().trim().min(3, "une phrase de 3 lettres au moins").max(300) }),
     annotations: LECTURE,
     run: lisible(async (a) => {
       const s = sourceMarche();
       const p = await proposerVue(a.phrase as string, (r, l, n) => s.activites(r, l, n));
-      const [total, entier] = await Promise.all([
+      // Métier à choisir : sans lui, le compte serait celui de toute la zone. Aucun chiffre plutôt qu'un faux.
+      const [total, entier] = p.a_choisir ? [null, null] : await Promise.all([
         s.compter(p.filtre),
         s
           .marche(entreeDepuisFiltre({ conditions: p.marche }).entree)
@@ -215,7 +216,9 @@ const OUTILS_BRUTS: Outil[] = [
         ...p,
         total,
         ...(entier ? { marche_entier: entier } : {}),
-        suite: p.cible.length
+        suite: p.a_choisir
+          ? "Métier incertain : demandez à l'utilisateur lesquelles des activités d'`a_choisir` il vise, puis ajoutez { champ: \"naf\", op: \"dans\", valeur: [codes] } au filtre. Rien n'est compté tant que le métier n'est pas choisi."
+          : p.cible.length
           ? "creer_segment avec `marche` pour le marché, puis creer_segment avec `cible` et parent_id pour sa cible ; ou tout `filtre` en un segment."
           : "creer_segment avec `filtre` ; corrigez d'abord une condition fausse.",
       });

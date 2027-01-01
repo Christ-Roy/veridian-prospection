@@ -15,8 +15,10 @@ export type PropositionPhrase = {
   cible: Condition[];
   compris: { texte: string; libelle: string; paquet: "marche" | "cible" }[];
   non_compris: string[];
-  total: number;
+  /** Nul quand le métier reste à choisir : sans lui, le compte serait celui de toute la zone. */
+  total: number | null;
   marche_entier?: { entreprises_actives: number };
+  a_choisir?: { texte: string; activites: { naf: string; libelle: string }[] };
 };
 
 export type Creation = { type: "dossier" } | { type: "marche"; filtre: Filtre | null; colonnes: string[] } | { type: "cible"; marche: SegmentArbre; colonnes: string[] };
@@ -43,6 +45,7 @@ export function DialogueCreation({
   const [phrase, setPhrase] = useState("");
   const [proposition, setProposition] = useState<PropositionPhrase | null>(null);
   const [lecture, setLecture] = useState(false);
+  const [choisies, setChoisies] = useState<string[]>([]);
   const ref = useRef<HTMLInputElement>(null);
   const t = useTranslations("atlasEnvois.creation");
   const f = useFormatter();
@@ -60,6 +63,7 @@ export function DialogueCreation({
     try {
       const p = await appeler<PropositionPhrase>("vue_depuis_phrase", { phrase: phrase.trim() });
       setProposition(p);
+      setChoisies([]);
       if (!nom.trim() || nom === proposition?.nom_propose) setNom(p.nom_propose);
     } catch (e) {
       setErreur(texteErreur(e));
@@ -68,6 +72,9 @@ export function DialogueCreation({
     }
   };
 
+  // Métier incertain : les activités cochées complètent le marché ; aucune cochée, rien ne se crée.
+  const aChoisir = proposition?.a_choisir;
+  const activite: Condition[] = aChoisir && choisies.length ? [{ champ: "naf", op: "dans", valeur: choisies }] : [];
   const envoyer = async () => {
     setEnvoi(true);
     setErreur(null);
@@ -78,7 +85,7 @@ export function DialogueCreation({
       } else if (creation.type === "marche" && proposition) {
         // La phrase décrit le marché (métier, zone, taille) et, s'il y en a, sa cible (joignabilité) : les deux se créent.
         const base = { colonnes: creation.colonnes, ...(dossier ? { dossier_id: dossier } : {}) };
-        id = (await appeler<{ id: string }>("creer_segment", { nom: nom.trim(), filtre: { conditions: proposition.marche }, note: `D'après : « ${phrase.trim().slice(0, 250)} »`, ...base })).id;
+        id = (await appeler<{ id: string }>("creer_segment", { nom: nom.trim(), filtre: { conditions: [...activite, ...proposition.marche] }, note: `D'après : « ${phrase.trim().slice(0, 250)} »`, ...base })).id;
         if (proposition.cible.length) {
           const libelles = proposition.compris.filter((c) => c.paquet === "cible").map((c) => c.libelle);
           const nomCible = `${nom.trim()} · ${libelles.join(", ")}`.slice(0, 120);
@@ -91,7 +98,7 @@ export function DialogueCreation({
         id = (
           await appeler<{ id: string }>("creer_segment", {
             nom: nom.trim(),
-            filtre: { conditions: proposition?.filtre.conditions ?? [] },
+            filtre: { conditions: [...activite, ...(proposition?.filtre.conditions ?? [])] },
             colonnes: creation.colonnes,
             parent_id: creation.marche.id,
             ...(proposition ? { note: `D'après : « ${phrase.trim().slice(0, 250)} »` } : {}),
@@ -117,7 +124,7 @@ export function DialogueCreation({
         aria-labelledby="atlas-dlg-titre"
         onSubmit={(e) => {
           e.preventDefault();
-          if (nom.trim()) void envoyer();
+          if (nom.trim() && !(aChoisir && !choisies.length)) void envoyer();
         }}
       >
         <h2 id="atlas-dlg-titre">{t(`${creation.type}.titre`)}</h2>
@@ -148,6 +155,17 @@ export function DialogueCreation({
             </button>
             {proposition && (
               <div className="compris" aria-live="polite">
+                {aChoisir && (
+                  <fieldset className="choix">
+                    <legend>{t("aChoisir", { texte: aChoisir.texte })}</legend>
+                    {aChoisir.activites.map((a) => (
+                      <label key={a.naf}>
+                        <input type="checkbox" checked={choisies.includes(a.naf)} onChange={(e) => setChoisies((l) => (e.target.checked ? [...l, a.naf] : l.filter((c) => c !== a.naf)))} />
+                        {a.libelle} ({a.naf})
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
                 {proposition.compris.length ? (
                   <ul>
                     {proposition.compris.map((c) => (
@@ -157,17 +175,17 @@ export function DialogueCreation({
                     ))}
                   </ul>
                 ) : (
-                  <p>{t("rienReconnu")}</p>
+                  !aChoisir && <p>{t("rienReconnu")}</p>
                 )}
                 {proposition.non_compris.length > 0 && <p>{t("nonCompris", { liste: proposition.non_compris.join(", ") })}</p>}
-                <p>
+                {!aChoisir && <p>
                   {t.rich("resume", {
-                    nombre: f.number(proposition.total),
-                    n: proposition.total,
+                    nombre: f.number(proposition.total ?? 0),
+                    n: proposition.total ?? 0,
                     suite: proposition.marche_entier ? t("surMarcheEntier", { n: f.number(proposition.marche_entier.entreprises_actives) }) : "",
                     b: (c) => <b>{c}</b>,
                   })}
-                </p>
+                </p>}
               </div>
             )}
           </div>
@@ -204,7 +222,7 @@ export function DialogueCreation({
           <button type="button" className="btn" onClick={onFermer}>
             {t("annuler")}
           </button>
-          <button type="submit" className="btn pri" disabled={envoi || !nom.trim()}>
+          <button type="submit" className="btn pri" disabled={envoi || !nom.trim() || (!!aChoisir && !choisies.length)}>
             {envoi ? t("creation") : t("creer")}
           </button>
         </div>

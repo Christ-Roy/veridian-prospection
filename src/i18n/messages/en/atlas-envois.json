@@ -92,6 +92,7 @@
     "pqCible": "Target",
     "pqMarche": "Market",
     "rienReconnu": "Nothing recognized: specify a trade, an area, a size or a way to reach them.",
+    "aChoisir": "\"{texte}\" can mean several activities. Which ones do you target?",
     "nonCompris": "Not understood: {liste}. You can add it by hand.",
     "surMarcheEntier": " out of {n} in the whole market",
     "resume": "<b>{nombre}</b> {n, plural, one {reachable company} other {reachable companies}}{suite}. Editable by hand after creation; your connected AI can also refine it.",
