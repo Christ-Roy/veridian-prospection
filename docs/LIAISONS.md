@@ -80,6 +80,9 @@ Contrat : `veridian-hub/docs/ONBOARDING-IA.md`. Le Hub appelle ces deux outils p
   2. `{segment_id, confirmer: <liste_figee_id>}` importe cette liste, dédoublonnée par adresse, dans une liste de Mail `Atlas · <segment>` créée au besoin
      (`listes.creer`, `contacts.importer`, ni `allow_triggers` ni `existing`). Un geste = `liste_figee_id` (`atlas_envois`) : rejoué, premier résultat ;
      deux appels simultanés, un seul travaille.
+  - **D'un jour à l'autre** (01/01/2027) : `confirmer` verse les suivantes, jamais une entreprise déjà versée pour l'espace, écartée par Mail ou non, ni celles d'une
+     liste reliée (`atlas_verses_mail`, SIREN seul). Une seule liste de Mail par segment, rendue à chaque fois ; le Hub fait entrer les contacts dans la séquence
+     (`reservoir_activate`). `nombre` (facultatif) plafonne un versement. `restant`, et `epuise: true` sans user ni quota ni poignée.
   - **Plafond** : gratuit 30 contacts par jour et par espace (`compteurs`, clé `onboarding-mail:<espace>`, minuit de Paris, rendu en cas d'échec ou de
      doublon), 429 lisible au-delà. Payant : les 5 000 de l'extraction. Les autres portes du gratuit ne bougent pas (`__tests__/atlas/vers-mail.test.ts`).
   - **Jeton Mail** : `segment_vers_mail {segment_id, confirmer, subject_grant}`. `subject_grant` est la poignée de 15 minutes émise par le Hub au

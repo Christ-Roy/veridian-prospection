@@ -54,6 +54,7 @@ vi.mock("@/lib/prisma", () => {
         if (orderBy) l.sort((a, b) => ((a[Object.keys(orderBy)[0]] as number) > (b[Object.keys(orderBy)[0]] as number) ? 1 : -1) * (Object.values(orderBy)[0] === "desc" ? -1 : 1));
         return l[0] ?? null;
       },
+      findMany: async ({ where }: { where: Record<string, unknown> }) => t().filter((r) => ok(r, where)),
       findUnique: async ({ where }: { where: Record<string, unknown> }) => trouver(where) ?? null,
       findUniqueOrThrow: async ({ where }: { where: Record<string, unknown> }) => {
         const r = trouver(where);
@@ -80,6 +81,7 @@ vi.mock("@/lib/prisma", () => {
         l.forEach((r) => Object.assign(r, data));
         return { count: l.length };
       },
+      delete: async ({ where }: { where: { id: string } }) => void (db.t[nom] = t().filter((r) => r.id !== where.id)),
       deleteMany: async ({ where }: { where: Record<string, unknown> }) => {
         const avant = t().length;
         db.t[nom] = t().filter((r) => !ok(r, where));
@@ -93,6 +95,8 @@ vi.mock("@/lib/prisma", () => {
     atlasExtraction: modele("atlasExtraction"),
     atlasEnvoi: modele("atlasEnvoi", ["tenantId", "geste", "etape"]),
     atlasExport: modele("atlasExport"),
+    atlasVerseMail: modele("atlasVerseMail", ["tenantId", "siren"]),
+    atlasListeMailMembre: modele("atlasListeMailMembre"),
     $transaction: async (f: (tx: unknown) => unknown) => f(prisma),
     $queryRaw: async () => [{ j: new Date(Date.now() - 86_400_000), v: "" }],
   };
@@ -458,6 +462,97 @@ describe("segment_vers_mail : confirmer", () => {
     expect(r.erreur).toBeUndefined();
     expect(r.envoyes).toBeGreaterThan(30);
     expect(compteurs.has(`onboarding-mail:${TENANT}`)).toBe(false);
+  });
+});
+
+describe("d'un jour à l'autre (Hub, 01/01/2027)", () => {
+  const importes = () => mail.appels.filter((x) => x.action === "contacts.importer").map((x) => (x.args.contacts as { siren: string }[]).map((c) => c.siren));
+  const simuler = (s: string) => appel("segment_vers_mail", { segment_id: s, simuler: true });
+  const verser = async (s: string, plus: object = {}) => appel("segment_vers_mail", { segment_id: s, confirmer: (await simuler(s)).liste_figee_id, subject_grant: G(), ...plus });
+  /** Minuit passe : le compteur repart, la liste figée d'hier n'est plus celle du jour. */
+  const demain = () => {
+    compteurs.clear();
+    for (const k of ["atlasExtraction", "atlasExport"]) for (const r of db.t[k] ?? []) r.creeLe = new Date(Date.now() - 3 * 86_400_000);
+  };
+
+  test("le lendemain : les 30 suivantes, dans la même liste de Mail ; restant baisse d'autant", async () => {
+    const s = segment(DEP("69"));
+    const total = (await simuler(s)).restant;
+    const a = await verser(s);
+    demain();
+    const sim = await simuler(s);
+    expect(sim).toMatchObject({ nombre: total - 30, restant: total - 30, epuise: false });
+    const b = await verser(s);
+    const [j1, j2] = importes();
+    expect([j1.length, j2.length > 0, j2.filter((x) => j1.includes(x))]).toEqual([30, true, []]);
+    expect(b.liste.id).toBe(a.liste.id);
+    expect(b.restant).toBe(total - 30 - j2.length);
+  });
+
+  test("écartées par Mail, ou seconde société sur la même boîte : on avance, elles ne reviennent pas", async () => {
+    const s = segment(DEP("69"));
+    const vraie = sourceMarche().extraire.bind(sourceMarche());
+    const spy = vi.spyOn(sourceMarche(), "extraire").mockImplementation(async (sirens) => {
+      const l = await vraie(sirens);
+      return l.length < 4 ? l : [l[0], { ...l[1], email: `autre@${domaine(l[0].email)}` }, { ...l[2], email: l[0].email }, ...l.slice(3)];
+    });
+    expect(await verser(s)).toMatchObject({ envoyes: 29, crees: 28 });
+    const lot = (db.t.atlasEnvoi.find((x) => x.etape === "onboarding:lot")!.resultat as { sirens: string[] }).sirens;
+    demain();
+    await verser(s);
+    spy.mockRestore();
+    expect(importes()[1].filter((x) => lot.includes(x))).toEqual([]);
+  });
+
+  test("segment épuisé : dit, et la confirmation n'use ni quota, ni poignée, ni appel à Mail", async () => {
+    const s = segment(DEP("69"));
+    const figee = (await simuler(s)).liste_figee_id;
+    const tous = db.t.atlasExtraction.find((x) => x.id === figee)!.sirens as string[];
+    // Une moitié versée par ce chemin, l'autre déjà dans une liste reliée.
+    db.t.atlasVerseMail = tous.filter((_, i) => i % 2).map((siren) => ({ tenantId: TENANT, siren }));
+    db.t.atlasListeMailMembre = tous.filter((_, i) => !(i % 2)).map((siren) => ({ siren }));
+    expect(await simuler(s)).toMatchObject({ nombre: 0, restant: 0, epuise: true, avertissement: expect.stringMatching(/déjà été versées/) });
+    expect(await verser(s)).toMatchObject({ liste: null, envoyes: 0, restant: 0, epuise: true, reste_aujourd_hui: 30 });
+    expect([hub.demandes.length, mail.appels.length, compteurs.get(`onboarding-mail:${TENANT}`) ?? 0]).toEqual([0, 0, 0]);
+    // Un autre espace n'en sait rien.
+    db.t.atlasVerseMail.forEach((r) => (r.tenantId = "tenant-B"));
+    db.t.atlasListeMailMembre = [];
+    expect((await simuler(s)).restant).toBe(tous.length);
+  });
+
+  test("nombre : plafonne un versement payant, le suivant reprend après ; au gratuit, 30 restent 30", async () => {
+    db.plan = "enterprise";
+    const s = segment(TOUS);
+    expect(await verser(s, { nombre: 12 })).toMatchObject({ envoyes: 12 });
+    expect(db.t.atlasExport.map((x) => x.lignes)).toEqual([12]);
+    demain();
+    await verser(s, { nombre: 12 });
+    expect(new Set(importes().flat()).size).toBe(24);
+    db.plan = "freemium";
+    demain();
+    expect(await verser(s, { nombre: 400 })).toMatchObject({ envoyes: 30 });
+    expect((await appel("segment_vers_mail", { segment_id: s, simuler: true, nombre: 5 })).erreur).toMatch(/nombre ne va qu'avec confirmer/);
+  });
+
+  test("gratuit, trois cibles qui se recoupent : 10, 10 et 10 le même jour, aucune entreprise deux fois ; la quatrième attend demain", async () => {
+    const [s1, s2, s3] = [segment(DEP("69"), "Rhône"), segment(TOUS, "France"), segment(DEP("69"), "Rhône bis")];
+    for (const s of [s1, s2, s3]) expect(await verser(s, { nombre: 10 })).toMatchObject({ envoyes: 10 });
+    expect(new Set(importes().flat()).size).toBe(30);
+    expect(mail.listes.size).toBe(3);
+    expect((await verser(segment(DEP("38"), "Isère"), { nombre: 10 })).erreur).toMatch(/Quota du jour atteint/);
+  });
+
+  test("panne après l'import : le même geste reprend le MÊME lot, rien n'est sauté ni renvoyé", async () => {
+    const s = segment(DEP("69"));
+    const figee = (await simuler(s)).liste_figee_id;
+    const { prisma } = await import("@/lib/prisma");
+    const spy = vi.spyOn(prisma.atlasExport, "create").mockRejectedValueOnce(new Error("base muette"));
+    expect((await appel("segment_vers_mail", { segment_id: s, confirmer: figee, subject_grant: G() })).erreur).toBeTruthy();
+    spy.mockRestore();
+    expect(compteurs.get(`onboarding-mail:${TENANT}`)).toBe(0);
+    expect(await appel("segment_vers_mail", { segment_id: s, confirmer: figee, subject_grant: G() })).toMatchObject({ envoyes: 30, crees: 30 });
+    expect(importes()).toHaveLength(1);
+    expect(db.t.atlasVerseMail).toHaveLength(30);
   });
 });
 

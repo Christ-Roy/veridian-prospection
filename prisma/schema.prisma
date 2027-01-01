@@ -756,6 +756,17 @@ model AtlasListeMailMembre {
   @@map("atlas_listes_mail_membres")
 }
 
+/// Entreprise déjà versée à Mail par `segment_vers_mail`, écartée par Mail ou non : jamais redonnée à cet espace. Le SIREN seul.
+model AtlasVerseMail {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  siren     String
+  segmentId String   @map("segment_id") @db.Uuid
+  verseLe   DateTime @default(now()) @map("verse_le") @db.Timestamptz
+
+  @@id([tenantId, siren])
+  @@map("atlas_verses_mail")
+}
+
 /// Clé API Atlas d'un espace à accès avancé : seule l'empreinte SHA-256 est gardée, la clé n'est montrée
 /// qu'une fois. Elle agit au nom de son créateur, dans son espace, avec les droits de son créateur.
 model AtlasCleApi {

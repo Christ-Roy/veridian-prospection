@@ -3,7 +3,7 @@
  * Deux temps, comme le bouton « Envoyer vers Mail » de l'écran (liaisons.ts) :
  *  - `simuler` fige la liste des entreprises ENVOYABLES du segment (`email_envoyable = 1 AND deliverable = 1`, même liste que
  *    l'extraction) et rend son identifiant, le nombre, ce qui partira aujourd'hui et 5 lignes sans coordonnée ;
- *  - `confirmer` importe exactement cette liste figée dans une liste de Mail du même espace (créée au besoin).
+ *  - `confirmer` verse les suivantes de cette liste figée, `nombre` au plus, dans une liste de Mail du même espace (créée au besoin).
  *
  * Plafonds : plan gratuit, 30 contacts par jour et par espace (compté en base, `consommer`, minuit de Paris). Plan payant : les
  * 5 000 de l'extraction, inchangés. La règle « export réservé au payant » ne bouge nulle part ailleurs : ni l'export, ni
@@ -12,6 +12,9 @@
  * Pas de session ici : le Hub émet au clic « Lancer » une poignée courte (`subject_grant`) que l'appel apporte ; un seul échange
  * (`jetonMailPourMcp`) en tire un jeton Mail de 120 s. La poignée n'est ni gardée ni journalisée. Drapeau `ATLAS_ONBOARDING_MAIL` : vide, « pas encore disponible » (404). Un geste = l'identifiant de la liste figée :
  * rejoué, le premier résultat ; deux appels simultanés, un seul travaille (atlas_envois).
+ *
+ * D'un jour à l'autre (Hub, 01/01/2027) : une entreprise déjà versée à Mail pour l'espace, écartée par Mail ou non, n'est jamais redonnée
+ * (`atlas_verses_mail`, et les membres des listes reliées). Une seule liste de Mail par segment, la même chaque jour. `restant` et `epuise` le disent.
  */
 import { createHash } from "node:crypto";
 
@@ -25,7 +28,7 @@ import type { ContexteOutil } from "@/lib/mcp/outils";
 import { prisma } from "@/lib/prisma";
 
 import { peutExporter } from "./export";
-import { encoderCurseur, extraireSegment, extractionCourante, QUOTA_EXTRACTION_JOUR, RefusExtraction, resteAujourdhui } from "./extraction";
+import { extractionCourante, QUOTA_EXTRACTION_JOUR, RefusExtraction, reserverExport, resteAujourdhui } from "./extraction";
 import { contactMail, PAGE_MAIL } from "./liaisons";
 import { NAF_LIBELLES } from "./naf";
 import { sansCoordonnees } from "./proposer-segments";
@@ -33,8 +36,6 @@ import * as seg from "./segments";
 import { sourceMarche, type LigneExtraite } from "./source";
 
 export const GRATUIT_PAR_JOUR = 30;
-/** Pages de 1 000 d'un plan payant lues par une confirmation (5 000 : le quota du jour). */
-const PAGES_MAX = 5;
 const ECHANTILLON = 5;
 
 /** Réseau des tests : le faux Hub et le faux Mail. En prod, `fetch`. */
@@ -70,6 +71,25 @@ async function resteDuJour(tenantId: string, payant: boolean): Promise<{ reste: 
 
 const appelant = (c: ContexteOutil) => ({ tenantId: c.ctx.tenantId, userId: c.ctx.userId, client: null, canal: "liaison" as const });
 
+/**
+ * Ce que la liste figée a encore à verser. `restant` compte tout le segment ; `epuise` : plus rien à prendre. Les deux ne se contredisent qu'au-delà
+ * de 5 000 entreprises (plafond de la liste figée, les mieux classées) : il faut alors une cible plus serrée.
+ */
+async function aVerser(tenantId: string, e: { sirens: string[]; totalSegment: number }) {
+  const siren = { in: e.sirens };
+  const [verses, membres] = e.sirens.length
+    ? await Promise.all([
+        prisma.atlasVerseMail.findMany({ where: { tenantId, siren }, select: { siren: true } }),
+        prisma.atlasListeMailMembre.findMany({ where: { reliee: { tenantId }, siren }, select: { siren: true } }),
+      ])
+    : [[], []];
+  const deja = new Set([...verses, ...membres].map((x) => x.siren));
+  const sirens = e.sirens.filter((s) => !deja.has(s));
+  const restant = sirens.length + Math.max(0, e.totalSegment - e.sirens.length);
+  return { sirens, restant, epuise: sirens.length === 0 };
+}
+const noterVerses = (tenantId: string, segmentId: string, sirens: string[]) => prisma.atlasVerseMail.createMany({ data: sirens.map((siren) => ({ tenantId, siren, segmentId })), skipDuplicates: true });
+
 // ---------------------------------------------------------------- 1. simuler
 
 export async function simuler(c: ContexteOutil, segmentId: string) {
@@ -78,20 +98,23 @@ export async function simuler(c: ContexteOutil, segmentId: string) {
     const s = await seg.lireSegment(c.ctx.tenantId, segmentId);
     const e = await extractionCourante(appelant(c), segmentId);
     const { reste, plafond } = await resteDuJour(c.ctx.tenantId, payant);
-    const nombre = e.sirens.length;
+    const { sirens, restant, epuise } = await aVerser(c.ctx.tenantId, e);
+    const nombre = sirens.length;
     // Ni email ni téléphone : nom, commune, NAF, construits champ par champ (la source en lit d'autres).
-    const lues = nombre ? await sourceMarche().extraire(e.sirens.slice(0, 3 * ECHANTILLON)) : [];
+    const lues = nombre ? await sourceMarche().extraire(sirens.slice(0, 3 * ECHANTILLON)) : [];
     const echantillon = lues.slice(0, ECHANTILLON).map((l) => ({ nom: l.raison_sociale, commune: l.commune, naf: l.naf ? { code: l.naf, libelle: NAF_LIBELLES[l.naf] ?? l.naf } : null }));
     return sansCoordonnees({
       liste_figee_id: e.id,
       segment: s.nom,
       nombre,
+      restant,
+      epuise,
       partiront_aujourd_hui: Math.min(nombre, reste),
       reste_aujourd_hui: reste,
       plafond_par_jour: plafond,
       echantillon,
       expire_le: e.expireLe.toISOString(),
-      ...(nombre === 0 ? { avertissement: "Aucune entreprise envoyable dans ce segment : élargissez-le avant d'envoyer." } : {}),
+      ...(nombre === 0 ? { avertissement: restant ? "Les 5 000 entreprises les mieux classées de ce segment ont déjà été versées dans Mail : proposez une cible plus serrée." : e.sirens.length ? "Toutes les entreprises de ce segment ont déjà été versées dans Mail : proposez une autre cible." : "Aucune entreprise envoyable dans ce segment : élargissez-le avant d'envoyer." } : {}),
       ...(reste === 0 ? { avertissement: MESSAGE_JOUR(plafond) } : {}),
       suite: nombre ? "Après validation du lancement par le client : segment_vers_mail avec segment_id et confirmer = liste_figee_id. Rien n'est envoyé par cette simulation." : "Rien à envoyer.",
     });
@@ -102,7 +125,8 @@ export async function simuler(c: ContexteOutil, segmentId: string) {
 
 // ---------------------------------------------------------------- 2. confirmer
 
-const idListe = (tenantId: string, figee: string) => `atlas${createHash("sha256").update(`${tenantId}:${figee}`).digest("hex").slice(0, 20)}`;
+/** La même chaque jour : une séquence branchée dessus voit aussi les suivantes. */
+const idListe = (tenantId: string, segmentId: string) => `atlas${createHash("sha256").update(`${tenantId}:${segmentId}`).digest("hex").slice(0, 20)}`;
 const nombre = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : 0);
 
 /** Un appel à Mail avec le jeton de la confirmation (obtenu une fois, jamais gardé au-delà de l'appel de l'outil). */
@@ -119,7 +143,7 @@ export function dedoublonner<T extends { email: string }>(lignes: readonly T[]):
   });
 }
 
-export async function confirmer(c: ContexteOutil, segmentId: string, figee: string, grant: string | undefined) {
+export async function confirmer(c: ContexteOutil, segmentId: string, figee: string, grant: string | undefined, auPlus?: number) {
   try {
     const { hubTenantId, payant } = await preparer(c);
     if (!grant) throw new ErreurOutilStatut(MESSAGE_AUTORISATION, 403, "autorisation_absente");
@@ -130,15 +154,22 @@ export async function confirmer(c: ContexteOutil, segmentId: string, figee: stri
     const geste = { tenantId, userId: c.ctx.userId, geste: e.id, cible: "notifuse" as const };
 
     return await uneFois({ ...geste, etape: "onboarding", reference: segmentId }, async () => {
+      const avant = await aVerser(tenantId, e);
+      if (avant.epuise) return { liste: null, recus: 0, crees: 0, existants: 0, ecartes: {}, envoyes: 0, nombre_liste_figee: e.sirens.length, restant: avant.restant, epuise: true, reste_aujourd_hui: (await resteDuJour(tenantId, payant)).reste };
       // 1. Le quota d'abord, avant d'user l'autorisation du client auprès du Hub : un refus n'en consomme aucune.
       const jour = await minuitParis();
-      let reserve = 0;
-      if (!payant) {
-        const { reste } = await resteDuJour(tenantId, false);
-        if (reste <= 0) throw new ErreurOutilStatut(MESSAGE_JOUR(GRATUIT_PAR_JOUR), 429);
-        reserve = Math.min(e.sirens.length, reste);
-        if (reserve > 0 && !(await consommer(cleGratuit(tenantId), jour, reserve, GRATUIT_PAR_JOUR)).accepte) throw new ErreurOutilStatut(MESSAGE_JOUR(GRATUIT_PAR_JOUR), 429);
-      }
+      const { reste, plafond } = await resteDuJour(tenantId, payant);
+      if (reste <= 0) throw new ErreurOutilStatut(MESSAGE_JOUR(plafond), 429);
+      // Le lot se fige à part : un rejeu après une panne reprend les mêmes, même si une partie est déjà notée versée.
+      const lot = (await uneFois({ ...geste, etape: "onboarding:lot", reference: segmentId }, async () => ({ sirens: avant.sirens.slice(0, Math.min(reste, auPlus ?? reste)) }))).sirens;
+      let export_: Awaited<ReturnType<typeof reserverExport>> | null = null;
+      if (payant) {
+        export_ = await reserverExport({ ...appelant(c), format: "onboarding-mail", segmentId, segmentVersion: s.version }, lot.length);
+        if (export_.taille < lot.length) {
+          await export_.annuler();
+          throw new ErreurOutilStatut(MESSAGE_JOUR(plafond), 429);
+        }
+      } else if (lot.length && !(await consommer(cleGratuit(tenantId), jour, lot.length, GRATUIT_PAR_JOUR)).accepte) throw new ErreurOutilStatut(MESSAGE_JOUR(plafond), 429);
       try {
         // 2. Un échange par appel à Mail (Hub, 25/12 : le jeton de 120 s est à usage unique et lié à une seule action).
         // La poignée de 15 min du clic « Lancer » couvre tous les échanges. Le premier part avant toute lecture : refusé ou
@@ -146,25 +177,18 @@ export async function confirmer(c: ContexteOutil, segmentId: string, figee: stri
         const jetonNeuf = () => jetonMailPourMcp(grant, hubTenantId, { fetchImpl: reseau.fetchImpl });
         let jetonListe: Awaited<ReturnType<typeof jetonNeuf>> | null = await jetonNeuf();
 
-        // 3. Les contacts : la liste figée, relue maintenant (une fiche qui n'est plus envoyable n'y est plus).
-        let lues: LigneExtraite[] = [];
-        let reste_a_envoyer = 0;
-        if (payant) {
-          let curseur: string | null = encoderCurseur(e.id, 0);
-          for (let i = 0; i < PAGES_MAX && curseur; i++) {
-            const p = await extraireSegment(appelant(c), { segmentId, curseur, limite: PAGE_MAIL });
-            lues.push(...p.lignes);
-            curseur = p.curseur_suivant;
-          }
-          reste_a_envoyer = curseur ? e.sirens.length - lues.length : 0;
-        } else {
-          lues = await sourceMarche().extraire(e.sirens.slice(0, reserve));
-        }
+        // 3. Les contacts : le lot, relu maintenant (une fiche qui n'est plus envoyable n'y est plus).
+        const lues: LigneExtraite[] = [];
+        for (let i = 0; i < lot.length; i += PAGE_MAIL) lues.push(...(await sourceMarche().extraire(lot.slice(i, i + PAGE_MAIL))));
         const contacts = dedoublonner(lues);
-        if (!contacts.length) return { liste: null, recus: 0, crees: 0, existants: 0, ecartes: {}, envoyes: 0, nombre_liste_figee: e.sirens.length, reste_aujourd_hui: (await resteDuJour(tenantId, payant)).reste };
+        if (!contacts.length) {
+          if (export_) await export_.annuler();
+          else if (lot.length) await rendre(cleGratuit(tenantId), jour, lot.length);
+          return { liste: null, recus: 0, crees: 0, existants: 0, ecartes: {}, envoyes: 0, nombre_liste_figee: e.sirens.length, restant: avant.restant, epuise: false, reste_aujourd_hui: (await resteDuJour(tenantId, payant)).reste };
+        }
 
-        // 4. La liste de Mail (idempotente : même identifiant pour la même liste figée), puis l'import par pages de 1 000.
-        const listeId = idListe(tenantId, e.id);
+        // 4. La liste de Mail (idempotente : même identifiant pour le même segment), puis l'import par pages de 1 000.
+        const listeId = idListe(tenantId, segmentId);
         const nom = `Atlas · ${s.nom}`.slice(0, 120);
         await uneFois({ ...geste, etape: "onboarding:liste", reference: listeId }, async () => {
           const j = jetonListe ?? (await jetonNeuf());
@@ -182,20 +206,28 @@ export async function confirmer(c: ContexteOutil, segmentId: string, figee: stri
             const ecartes = Object.fromEntries(Object.entries((x.skipped ?? {}) as Record<string, unknown>).map(([k, v]) => [k.slice(0, 60), nombre(v)]).filter(([, v]) => v));
             return { recus: nombre(x.received), crees: nombre(x.created), existants: nombre(x.existing) + nombre(x.updated), ecartes };
           });
+          // Écartées comprises : on avance, on ne les repropose pas.
+          await noterVerses(tenantId, segmentId, page.map((l) => l.siren));
           total.recus += r.recus;
           total.crees += r.crees;
           total.existants += r.existants;
           for (const [k, v] of Object.entries(r.ecartes as Record<string, number>)) total.ecartes[k] = (total.ecartes[k] ?? 0) + v;
         }
 
+        // Une seconde société sur la même boîte : Mail a déjà cette adresse.
+        if (lues.length > contacts.length) await noterVerses(tenantId, segmentId, lues.map((l) => l.siren));
+
         // 5. Le compte juste : le plafond n'est débité que de ce que Mail a RÉELLEMENT créé (il écarte deux contacts d'un même domaine dans un lot, les existants, les désinscrits).
-        if (!payant) {
-          if (reserve > total.crees) await rendre(cleGratuit(tenantId), jour, reserve - total.crees);
+        if (export_) await export_.ajuster(lues.length);
+        else {
+          if (lot.length > total.crees) await rendre(cleGratuit(tenantId), jour, lot.length - total.crees);
           if (total.crees) await prisma.atlasExport.create({ data: { tenantId, userId: c.ctx.userId, client: null, canal: "liaison", format: "onboarding-mail", segmentId, segmentVersion: s.version, lignes: total.crees } });
         }
-        return { liste: { id: listeId, nom }, ...total, envoyes: contacts.length, nombre_liste_figee: e.sirens.length, ...(reste_a_envoyer ? { reste_a_envoyer } : {}), reste_aujourd_hui: (await resteDuJour(tenantId, payant)).reste };
+        const { restant, epuise } = await aVerser(tenantId, e);
+        return { liste: { id: listeId, nom }, ...total, envoyes: contacts.length, nombre_liste_figee: e.sirens.length, restant, epuise, reste_aujourd_hui: (await resteDuJour(tenantId, payant)).reste };
       } catch (err) {
-        if (!payant && reserve) await rendre(cleGratuit(tenantId), jour, reserve).catch(() => undefined);
+        if (export_) await export_.annuler().catch(() => undefined);
+        else if (lot.length) await rendre(cleGratuit(tenantId), jour, lot.length).catch(() => undefined);
         throw err;
       }
     });
