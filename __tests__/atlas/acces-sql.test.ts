@@ -133,23 +133,31 @@ describe("clés API", () => {
   });
 
   test("créée une fois en clair, gardée hachée, reconnue, puis refusée une fois révoquée", async () => {
-    const c = await creerCle({ userId: "u1", tenantId: "t1" }, "script");
+    const c = await creerCle({ userId: "u1", tenantId: "t1", isAdmin: true }, "script");
     expect(c.cle).toMatch(/^atl_[A-Za-z0-9_-]{43}$/);
     expect(db.cles[0].empreinte).toBe(empreinte(c.cle));
     expect(JSON.stringify(db.cles)).not.toContain(c.cle);
     expect((await contexteDepuisCle(`Bearer ${c.cle}`))?.tenantId).toBe("t1");
     expect(await contexteDepuisCle(`Bearer ${c.cle}x`)).toBeNull();
     expect(await contexteDepuisCle(c.cle)).toBeNull(); // sans « Bearer »
-    await revoquerCle("t1", c.id);
+    await revoquerCle({ tenantId: "t1", isAdmin: true }, c.id);
     expect(await contexteDepuisCle(`Bearer ${c.cle}`)).toBeNull();
   });
 
   test("un espace sans accès avancé ne crée pas de clé, et ses anciennes clés cessent de marcher", async () => {
-    const c = await creerCle({ userId: "u1", tenantId: "t1" }, "script");
+    const c = await creerCle({ userId: "u1", tenantId: "t1", isAdmin: true }, "script");
     db.tenants.set("t1", { accesAvance: false, plan: "pro" });
     oublierDroits();
     expect(await contexteDepuisCle(`Bearer ${c.cle}`)).toBeNull();
-    await expect(creerCle({ userId: "u1", tenantId: "t1" }, "autre")).rejects.toThrow(/accès avancé/);
+    await expect(creerCle({ userId: "u1", tenantId: "t1", isAdmin: true }, "autre")).rejects.toThrow(/accès avancé/);
+  });
+
+  test.each([false, undefined])("sans le rôle d'administrateur (%s), ni création ni révocation, même appelées directement", async (isAdmin) => {
+    const c = await creerCle({ userId: "u1", tenantId: "t1", isAdmin: true }, "script");
+    const ctx = { userId: "u1", tenantId: "t1", isAdmin: isAdmin as boolean };
+    await expect(creerCle(ctx, "pirate")).rejects.toThrow(/administrateur/);
+    await expect(revoquerCle(ctx, c.id)).rejects.toThrow(/administrateur/);
+    expect((await contexteDepuisCle(`Bearer ${c.cle}`))?.tenantId).toBe("t1");
   });
 });
 

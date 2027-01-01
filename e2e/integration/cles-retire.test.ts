@@ -44,8 +44,8 @@ beforeEach(async () => {
   for (const m of [patron, membre]) await prisma.workspaceMember.create({ data: { workspaceId: W, userId: m.id, role: "admin" } });
   oublierDroits();
   invalidateAllUserContexts();
-  cle = (await creerCle({ userId: membre.id, tenantId: T }, "script du membre")).cle;
-  temoin = (await creerCle({ userId: patron.id, tenantId: T }, "témoin")).cle;
+  cle = (await creerCle({ userId: membre.id, tenantId: T, isAdmin: true }, "script du membre")).cle;
+  temoin = (await creerCle({ userId: patron.id, tenantId: T, isAdmin: true }, "témoin")).cle;
   expect([await appel(cle), await appel(temoin)]).toEqual([200, 200]);
 });
 afterAll(async () => {
@@ -69,7 +69,7 @@ test("remis dans l'espace, la clé d'avant ne revient pas", async () => {
   await prisma.workspaceMember.updateMany({ where: { userId: membre.id, workspaceId: W }, data: { deletedAt: null } });
   invalidateAllUserContexts();
   expect(await appel(cle)).toBe(401);
-  expect(await appel((await creerCle({ userId: membre.id, tenantId: T }, "neuve")).cle)).toBe(200);
+  expect(await appel((await creerCle({ userId: membre.id, tenantId: T, isAdmin: true }, "neuve")).cle)).toBe(200);
 });
 test("appartenance retirée sans passer par la route : la clé ne vaut plus, même non révoquée", async () => {
   // Il a son propre espace : la clé ne doit pas s'y rabattre.

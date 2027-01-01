@@ -28,7 +28,7 @@ beforeAll(async () => {
     const aut = { id: u.id, via: "interface" as const };
     const m = await seg.creerSegment(t.id, { nom: `Restaurants ${n}`, filtre: { conditions: [{ champ: "departement", op: "dans", valeur: ["69"] }] } }, aut);
     const c = await seg.creerSegment(t.id, { nom: `Avec email ${n}`, parentId: m.id, colonnes: ["nom", "email", "telephone"], filtre: { conditions: [{ champ: "email", op: "renseigne", valeur: true }] } }, aut);
-    E[n] = { t: t.id, u: u.id, email, cle: (await creerCle({ userId: u.id, tenantId: t.id }, "api")).cle, marche: m.id, cible: c.id };
+    E[n] = { t: t.id, u: u.id, email, cle: (await creerCle({ userId: u.id, tenantId: t.id, isAdmin: true }, "api")).cle, marche: m.id, cible: c.id };
   }
 });
 afterAll(async () => {

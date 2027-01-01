@@ -49,8 +49,14 @@ export function oublierDroits(): void {
 
 export const empreinte = (cle: string) => createHash("sha256").update(cle).digest("hex");
 
+/** L'outil est déjà refusé aux autres (`visible`) ; ici, le second verrou, quel que soit l'appelant. */
+function exigerAdmin(ctx: Pick<UserContext, "isAdmin">) {
+  if (ctx.isAdmin !== true) throw new RefusAcces("Seul un administrateur de l'espace gère ses clés API.");
+}
+
 /** Crée une clé : rendue en clair une seule fois. */
-export async function creerCle(ctx: Pick<UserContext, "userId" | "tenantId">, nom: string) {
+export async function creerCle(ctx: Pick<UserContext, "userId" | "tenantId" | "isAdmin">, nom: string) {
+  exigerAdmin(ctx);
   const d = await droits(ctx.userId, ctx.tenantId);
   if (!d.accesAvance) throw new RefusAcces("Les clés API demandent l'accès avancé de l'espace.");
   const actives = await prisma.atlasCleApi.count({ where: { tenantId: ctx.tenantId, revoqueeLe: null } });
@@ -78,7 +84,9 @@ export async function listerCles(tenantId: string) {
   }));
 }
 
-export async function revoquerCle(tenantId: string, id: string) {
+export async function revoquerCle(ctx: Pick<UserContext, "tenantId" | "isAdmin">, id: string) {
+  exigerAdmin(ctx);
+  const { tenantId } = ctx;
   const r = await prisma.atlasCleApi.updateMany({ where: { id, tenantId, revoqueeLe: null }, data: { revoqueeLe: new Date() } });
   if (!r.count) throw new RefusAcces("Clé introuvable ou déjà révoquée.");
   return { id, revoquee: true };

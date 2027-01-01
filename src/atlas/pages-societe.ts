@@ -86,7 +86,13 @@ const DEMASQUER: [RegExp, string][] = [
   [/\s{1,3}@\s{1,3}(?=[\p{L}\d-]{1,63}\.[\p{L}]{2,})/gu, "@"],
 ];
 export const sansCoordonnees = (t: string) => DEMASQUER.reduce((x, [re, par]) => x.replace(re, par), t).replace(EMAIL, " ").replace(TELEPHONE, " ").replace(/\s+/g, " ").trim();
-const compacter = (s: string) => decoder(s).replace(/\s+/g, " ").trim();
+/**
+ * Aucun chevron ni caractère invisible ne sort : `&lt;system&gt;` redevenait une balise une fois décodé, et un texte caché (largeur nulle, sens
+ * d'écriture, « tags » Unicode) se lit par une IA sans se voir à l'écran. Décodé deux fois : `&amp;lt;` aussi.
+ */
+const INVISIBLES = /[\p{Cf}\p{Co}\p{Cn}\u{FE00}-\u{FE0F}\u{E0100}-\u{E01EF}]/gu;
+const compacter = (s: string) =>
+  decoder(decoder(s)).replace(INVISIBLES, "").replace(/<\/?[a-z!?|][^<>]{0,200}>/gi, " ").replace(/[<>]/g, " ").replace(/\s+/g, " ").trim();
 const couper = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n).replace(/\s+\S*$/, "")}…`.slice(0, n));
 
 function attribut(balise: string, nom: string): string | null {

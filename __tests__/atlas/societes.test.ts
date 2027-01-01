@@ -163,6 +163,9 @@ describe("profil_societe : domaine de l'adresse prouvée", () => {
     const bis = await profil(l.siren, "moi@martin.fr");
     expect(bis.pages).toHaveLength(1);
     expect(bis.pages_statut).toBe("ok");
+    // Un texte de tiers voyage avec son annonce ; sans page, rien à annoncer.
+    expect(bis).toHaveProperty("pages_avertissement", expect.stringMatching(/non fiable/i));
+    expect(r).not.toHaveProperty("pages_avertissement");
   });
 
   test("site donné par la personne : lu à la place du site déclaré, sans ouvrir de coordonnée ; 5 domaines par jour ; illisible, refusé", async () => {
