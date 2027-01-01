@@ -34,7 +34,7 @@ composants:
       LIAISON_URL_CRM: https://crm.staging.veridian.site/mcp
       LIAISON_URL_NOTIFUSE: https://notifuse.staging.veridian.site/api/veridian/actions
       ATLAS_PUBLIC_INDEX: ""
-      ATLAS_ONBOARDING_MAIL: ""            # « 1 » quand la session Hub le demande, pour sa recette. Jamais posé en production
+      ATLAS_ONBOARDING_MAIL: "1"           # Recette du lancement par le Hub (demande du 01/01/2027). Ici seulement, jamais posé en production
       ATLAS_LISTE_RETRAIT: "1"              # Mail sert `listes.retirer` ici depuis le 01/01/2027 ; en production, quand il y sera servi
       ATLAS_LISTE_RELIEE: "1"              # VER-323 : d'abord ici, en production une fois prouvée
       # ODH : compte à elle, 2 requêtes simultanées et 2 Go au plus (migration ODH 0220, 01/01/2027). Les 12 requêtes de la production sont
