@@ -14,7 +14,7 @@ vi.hoisted(() => {
 });
 
 type Row = Record<string, unknown> & { id?: string };
-const db = vi.hoisted(() => ({ t: {} as Record<string, Row[]>, segs: new Map<string, { nom: string; filtre: unknown }>(), plan: "freemium", hubTenant: "11111111-1111-4111-8111-111111111111" as string | null }));
+const db = vi.hoisted(() => ({ t: {} as Record<string, Row[]>, segs: new Map<string, { nom: string; filtre: unknown; supprime?: boolean }>(), plan: "freemium", hubTenant: "11111111-1111-4111-8111-111111111111" as string | null }));
 const compteurs = vi.hoisted(() => new Map<string, number>());
 
 vi.mock("@/lib/compteurs", () => ({
@@ -92,6 +92,7 @@ vi.mock("@/lib/prisma", () => {
   };
   const prisma = {
     tenant: { findUnique: async ({ where }: { where: { id: string } }) => ({ id: where.id, plan: db.plan, hubTenantId: db.hubTenant }) },
+    atlasSegment: { findFirst: async ({ where }: { where: { id: string } }) => (db.segs.has(where.id) ? { deletedAt: db.segs.get(where.id)!.supprime ? new Date() : null } : null) },
     atlasExtraction: modele("atlasExtraction"),
     atlasEnvoi: modele("atlasEnvoi", ["tenantId", "geste", "etape"]),
     atlasExport: modele("atlasExport"),
@@ -254,6 +255,17 @@ describe("segment_vers_mail : simuler", () => {
 });
 
 describe("segment_vers_mail : confirmer", () => {
+  test("segment supprimé entre-temps : refus clair, avant tout quota et toute autorisation", async () => {
+    const s = segment(DEP("69"));
+    const sim = await appel("segment_vers_mail", { segment_id: s, simuler: true });
+    db.segs.get(s)!.supprime = true;
+    expect(await refus(() => direct("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: G() }))).toMatchObject({ status: 409, message: expect.stringContaining("segment_supprime") });
+    expect((await appel("segment_vers_mail", { segment_id: s, simuler: true })).erreur).toContain("segment_supprime");
+    expect(hub.demandes).toHaveLength(0);
+    expect(mail.appels).toHaveLength(0);
+    expect(compteurs.size).toBe(0);
+  });
+
   test("importe exactement la liste figée (30 au gratuit), dans une liste de Mail créée, avec un jeton par appel ; rejoué = premier résultat", async () => {
     const s = segment(DEP("69"));
     const sim = await appel("segment_vers_mail", { segment_id: s, simuler: true });
@@ -316,7 +328,7 @@ describe("segment_vers_mail : confirmer", () => {
     const sim = await appel("segment_vers_mail", { segment_id: s, simuler: true });
     const e = await refus(() => direct("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id }));
     expect(e).toMatchObject({ status: 403 });
-    expect(e!.message).toMatch(/^autorisation_absente : Lancement non validé par le client/);
+    expect(e!.message).toMatch(/^autorisation_absente : le lancement passe par le Hub/);
     expect(hub.demandes).toHaveLength(0);
     expect(mail.appels).toHaveLength(0);
     expect(compteurs.get(`onboarding-mail:${TENANT}`) ?? 0).toBe(0);
@@ -327,7 +339,7 @@ describe("segment_vers_mail : confirmer", () => {
     const sim = await appel("segment_vers_mail", { segment_id: s, simuler: true });
     const e = await refus(() => direct("segment_vers_mail", { segment_id: s, confirmer: sim.liste_figee_id, subject_grant: "grant-inconnue-du-hub-0123456789" }));
     expect(e).toMatchObject({ status: 403 });
-    expect(e!.message).toMatch(/^autorisation_absente : Lancement non validé par le client$/);
+    expect(e!.message).toMatch(/^autorisation_absente : Autorisation de lancement expirée ou déjà utilisée$/);
     expect(hub.demandes).toHaveLength(1);
     expect(mail.appels).toHaveLength(0);
     expect(mail.contacts.size).toBe(0);

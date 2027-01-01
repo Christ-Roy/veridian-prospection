@@ -9,7 +9,7 @@
  * 5 000 de l'extraction, inchangés. La règle « export réservé au payant » ne bouge nulle part ailleurs : ni l'export, ni
  * extraire_segment, ni les boutons CRM et Mail de l'écran ne s'ouvrent au gratuit ; seul ce chemin passe, dans les 30 du jour.
  *
- * Pas de session ici : le Hub émet au clic « Lancer » une poignée courte (`subject_grant`) que l'appel apporte ; un seul échange
+ * Pas de session ici : le Hub émet au lancement, par la personne ou par son IA (Robert, 01/01/2027), une poignée courte (`subject_grant`) que son serveur apporte ; un seul échange
  * (`jetonMailPourMcp`) en tire un jeton Mail de 120 s. La poignée n'est ni gardée ni journalisée. Drapeau `ATLAS_ONBOARDING_MAIL` : vide, « pas encore disponible » (404). Un geste = l'identifiant de la liste figée :
  * rejoué, le premier résultat ; deux appels simultanés, un seul travaille (atlas_envois).
  *
@@ -43,7 +43,7 @@ export const reseau: { fetchImpl?: typeof fetch } = {};
 
 export const onboardingMailOuvert = (env: NodeJS.ProcessEnv = process.env) => !!env.ATLAS_ONBOARDING_MAIL?.trim();
 const cleGratuit = (tenantId: string) => `onboarding-mail:${tenantId}`;
-const MESSAGE_AUTORISATION = "autorisation_absente : Lancement non validé par le client (subject_grant absent).";
+const MESSAGE_AUTORISATION = "autorisation_absente : le lancement passe par le Hub, qui joint l'autorisation de la personne (subject_grant absent).";
 const MESSAGE_JOUR = (plafond: number) => `Quota du jour atteint : ${plafond} contacts envoyés vers Mail aujourd'hui pour cet espace. Reprenez après minuit (heure de Paris).`;
 
 /** Les refus des couches basses deviennent des erreurs d'outil lisibles, avec leur statut. */
@@ -52,6 +52,12 @@ function lisible(e: unknown): never {
   if (e instanceof RefusExtraction) throw new ErreurOutilStatut(e.message, /quota/i.test(e.message) ? 429 : 400);
   if (e instanceof seg.Introuvable || e instanceof seg.Refus) throw new ErreurOutil(e.message);
   throw e;
+}
+
+/** Dit qu'il a été supprimé plutôt que « introuvable » : une campagne du Hub sait alors quoi montrer, et reprend s'il est restauré. */
+async function refuserSupprime(tenantId: string, segmentId: string) {
+  const s = await prisma.atlasSegment.findFirst({ where: { id: segmentId, tenantId }, select: { deletedAt: true } });
+  if (s?.deletedAt) throw new ErreurOutilStatut("segment_supprime : ce segment a été supprimé, plus rien n'est versé. Restaurez-le pour reprendre.", 409, "segment_supprime");
 }
 
 async function preparer(c: ContexteOutil) {
@@ -95,6 +101,7 @@ const noterVerses = (tenantId: string, segmentId: string, sirens: string[]) => p
 export async function simuler(c: ContexteOutil, segmentId: string) {
   try {
     const { payant } = await preparer(c);
+    await refuserSupprime(c.ctx.tenantId, segmentId);
     const s = await seg.lireSegment(c.ctx.tenantId, segmentId);
     const e = await extractionCourante(appelant(c), segmentId);
     const { reste, plafond } = await resteDuJour(c.ctx.tenantId, payant);
@@ -116,7 +123,7 @@ export async function simuler(c: ContexteOutil, segmentId: string) {
       expire_le: e.expireLe.toISOString(),
       ...(nombre === 0 ? { avertissement: restant ? "Les 5 000 entreprises les mieux classées de ce segment ont déjà été versées dans Mail : proposez une cible plus serrée." : e.sirens.length ? "Toutes les entreprises de ce segment ont déjà été versées dans Mail : proposez une autre cible." : "Aucune entreprise envoyable dans ce segment : élargissez-le avant d'envoyer." } : {}),
       ...(reste === 0 ? { avertissement: MESSAGE_JOUR(plafond) } : {}),
-      suite: nombre ? "Après validation du lancement par le client : segment_vers_mail avec segment_id et confirmer = liste_figee_id. Rien n'est envoyé par cette simulation." : "Rien à envoyer.",
+      suite: nombre ? "Pour lancer : l'outil de lancement du Hub, ou segment_vers_mail avec segment_id et confirmer = liste_figee_id, appelé par le Hub. Rien n'est envoyé par cette simulation." : "Rien à envoyer.",
     });
   } catch (e) {
     return lisible(e);
@@ -147,6 +154,7 @@ export async function confirmer(c: ContexteOutil, segmentId: string, figee: stri
   try {
     const { hubTenantId, payant } = await preparer(c);
     if (!grant) throw new ErreurOutilStatut(MESSAGE_AUTORISATION, 403, "autorisation_absente");
+    await refuserSupprime(c.ctx.tenantId, segmentId);
     const e = await prisma.atlasExtraction.findFirst({ where: { id: figee, tenantId: c.ctx.tenantId, segmentId } });
     if (!e || e.expireLe < new Date()) throw new ErreurOutil("Liste figée introuvable ou expirée : refaites d'abord la simulation (simuler = true).");
     const s = await seg.lireSegment(c.ctx.tenantId, segmentId);

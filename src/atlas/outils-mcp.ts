@@ -248,14 +248,14 @@ const OUTILS_BRUTS: Outil[] = [
     description:
       "Onboarding : importe les contacts envoyables d'un segment dans une liste de Mail, en deux temps : simuler = true, puis confirmer = liste_figee_id. Gratuit : 30 par jour.\n" +
       "simuler = true : fige la liste, rend liste_figee_id, nombre, partiront_aujourd_hui et un échantillon sans coordonnées ; n'envoie rien. " +
-      "confirmer = liste_figee_id + subject_grant (poignée du Hub au clic « Lancer », 15 min, un seul usage) : verse les suivantes jamais versées, toujours dans la même liste Mail du segment ; sans elle, 403 autorisation_absente. restant et epuise disent ce qu'il reste.",
+      "confirmer = liste_figee_id + subject_grant (autorisation que le serveur du Hub joint lui-même, 15 min, un seul usage) : verse les suivantes jamais versées, toujours dans la même liste Mail du segment ; sans elle, 403 autorisation_absente : une IA lance depuis l'outil de lancement du Hub. restant et epuise disent ce qu'il reste.",
     input: z
       .object({
         segment_id: SEGMENT,
         simuler: z.literal(true).optional().describe("true : fige la liste et la chiffre, n'envoie rien"),
         confirmer: UUID.optional().describe("liste_figee_id rendu par la simulation"),
         nombre: z.number().int().min(1).max(5000).optional().describe("Avec confirmer : entreprises versées au plus ; le plafond du jour s'applique toujours"),
-        subject_grant: z.string().min(20).max(4096).optional().describe("Poignée du Hub émise au clic « Lancer » : avec confirmer seulement, jamais gardée"),
+        subject_grant: z.string().min(20).max(4096).optional().describe("Jointe par le serveur du Hub : avec confirmer seulement, jamais gardée"),
       })
       .refine((a) => (a.simuler === true) !== (a.confirmer !== undefined), { error: "un seul des deux : simuler = true, ou confirmer = <liste_figee_id>" })
       .refine((a) => a.simuler !== true || a.subject_grant === undefined, { error: "subject_grant ne va qu'avec confirmer" })

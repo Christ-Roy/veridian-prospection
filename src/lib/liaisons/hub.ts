@@ -159,7 +159,7 @@ export async function jetonMailPourMcp(subjectGrant: string, hubTenantId: string
     const code = typeof r?.error === "string" ? r.error : `http_${res.status}`;
     console.warn(`[liaisons] hub refus onboarding code=${code.replace(/[^\w.-]/g, "").slice(0, 40)} http=${res.status}`);
     // Poignée absente, périmée ou déjà servie : le client n'a pas validé ce lancement. Jamais d'import.
-    if (code === "grant_invalid") throw new RefusLiaison("autorisation_absente", "Lancement non validé par le client", 403);
+    if (code === "grant_invalid") throw new RefusLiaison("autorisation_absente", "Autorisation de lancement expirée ou déjà utilisée", 403);
     const attendre = Number(res.headers.get("retry-after"));
     throw refusDuHub(res.status === 429 ? "rate_limited" : code, "notifuse", Number.isFinite(attendre) && attendre > 0 ? Math.min(attendre, 3600) : undefined);
   }
