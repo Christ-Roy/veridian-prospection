@@ -58,21 +58,80 @@ function attribut(balise: string, nom: string): string | null {
   return m ? (m[1] ?? m[2] ?? m[3] ?? "") : null;
 }
 
+// Un site tiers écrit ce qu'il veut, 1 Mo au plus : chaque lecture ci-dessous passe UNE fois sur la page. `<x>[\s\S]*?</x>` la relisait jusqu'au
+// bout pour chaque balise jamais fermée (01/01/2027, plus de 30 s dans un test) : un site hostile bloquait le serveur pour tout le monde.
+
+/** Cherche la fermeture d'une balise depuis une position. Une fermeture absente une fois l'est pour toute la suite : on ne la recherche plus. */
+function fermetures(h: string) {
+  const absentes = new Set<string>();
+  return (nom: string, depuis: number): { debut: number; fin: number } | null => {
+    const n = nom.toLowerCase();
+    if (absentes.has(n)) return null;
+    const re = new RegExp(`</${n}\\s{0,20}>`, "gi");
+    re.lastIndex = depuis;
+    const m = re.exec(h);
+    if (!m) absentes.add(n);
+    return m ? { debut: m.index, fin: re.lastIndex } : null;
+  };
+}
+
+/** La page sans ses commentaires ni ses blocs de bruit ; une ouverture jamais fermée reste, comme du texte. */
+function sansBruit(h: string): string {
+  const fermer = fermetures(h);
+  const ouvre = /<!--|<(script|style|noscript|svg|template|iframe|head|nav|footer|form|select|button)\b/gi;
+  const garde: string[] = [];
+  let pos = 0;
+  let commentaires = true;
+  for (let m = ouvre.exec(h); m; m = ouvre.exec(h)) {
+    let fin = -1;
+    if (m[1]) fin = fermer(m[1], ouvre.lastIndex)?.fin ?? -1;
+    else if (commentaires) {
+      const i = h.indexOf("-->", ouvre.lastIndex);
+      if (i < 0) commentaires = false;
+      else fin = i + 3;
+    }
+    if (fin < 0) continue;
+    garde.push(h.slice(pos, m.index));
+    pos = ouvre.lastIndex = fin;
+  }
+  garde.push(h.slice(pos));
+  return garde.join(" ");
+}
+
+/** Le contenu du premier <main> ou <article> fermé, sinon tout ce qui suit <body>, sinon la page. */
+function principal(h: string): string {
+  const fermer = fermetures(h);
+  for (const m of h.matchAll(/<(main|article)\b[^<>]*>/gi)) {
+    const debut = m.index + m[0].length;
+    const f = fermer(m[1], debut);
+    if (f) return h.slice(debut, f.debut);
+  }
+  const corps = /<body\b[^<>]*>/i.exec(h);
+  return corps ? h.slice(corps.index + corps[0].length) : h;
+}
+
+function titreDe(h: string): string {
+  const m = /<title\b[^<>]*>/i.exec(h);
+  if (!m) return "";
+  const debut = m.index + m[0].length;
+  const f = fermetures(h)("title", debut);
+  return f && f.debut - debut <= 2000 ? h.slice(debut, f.debut) : "";
+}
+
+/** Assez pour 1 500 caractères utiles une fois les coordonnées retirées. */
+const TEXTE_LU = 20_000;
+
 /** Titre, meta description et texte principal (sans scripts ni styles), réduit à 1 500 caractères. */
 export function extrairePage(html: string, url: string): Page {
   const h = html.slice(0, OCTETS_MAX);
-  const titre = compacter(/<title[^>]*>([\s\S]{0,2000}?)<\/title>/i.exec(h)?.[1] ?? "");
+  const titre = compacter(titreDe(h));
   let description = "";
-  for (const m of h.matchAll(/<meta\s[^>]{0,1000}>/gi)) {
+  for (const m of h.matchAll(/<meta\s[^<>]{0,1000}>/gi)) {
     const nom = (attribut(m[0], "name") ?? attribut(m[0], "property") ?? "").toLowerCase();
     if (nom === "description" || (nom === "og:description" && !description)) description = compacter(attribut(m[0], "content") ?? "");
     if (nom === "description" && description) break;
   }
-  const sansBruit = h
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|svg|template|iframe|head|nav|footer|form|select|button)\b[\s\S]*?<\/\1\s*>/gi, " ");
-  const principal = /<(main|article)\b[^>]*>([\s\S]*?)<\/\1\s*>/i.exec(sansBruit)?.[2] ?? /<body\b[^>]*>([\s\S]*)/i.exec(sansBruit)?.[1] ?? sansBruit;
-  const texte = compacter(principal.replace(/<[^>]*>/g, " "));
+  const texte = compacter(principal(sansBruit(h)).replace(/<[^<>]*>/g, " ")).slice(0, TEXTE_LU);
   return { url, titre: couper(sansCoordonnees(titre), 200), description: couper(sansCoordonnees(description), 300), texte: couper(sansCoordonnees(texte), TEXTE_MAX) };
 }
 
@@ -99,9 +158,12 @@ function entrelacer(notes: Map<string, number>): string[] {
 export function lienUtiles(html: string, base: URL, domaineOk: (h: string) => boolean): string[] {
   const vus = new Map<string, number>();
   let n = 0;
-  for (const m of html.slice(0, OCTETS_MAX).matchAll(/<a\s[^>]{0,1000}?href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]{0,300}?)<\/a>/gi)) {
+  const h = html.slice(0, OCTETS_MAX);
+  for (const m of h.matchAll(/<a\s[^<>]{0,2000}>/gi)) {
+    const href = attribut(m[0], "href");
+    if (href === null) continue;
     if (++n > 2000) break;
-    const brut = (m[1] ?? m[2] ?? m[3] ?? "").trim();
+    const brut = href.trim();
     if (!brut || brut.startsWith("#") || IGNORE.test(brut.toLowerCase())) continue;
     let u: URL;
     try {
@@ -110,7 +172,8 @@ export function lienUtiles(html: string, base: URL, domaineOk: (h: string) => bo
       continue;
     }
     if (!/^https?:$/.test(u.protocol) || !domaineOk(u.hostname) || u.pathname === "/" || IGNORE.test(u.pathname.toLowerCase())) continue;
-    const note = noterLien(u.pathname, m[4].replace(/<[^>]*>/g, " "));
+    const suite = h.slice(m.index + m[0].length, m.index + m[0].length + 300);
+    const note = noterLien(u.pathname, suite.split(/<\/a>/i)[0].replace(/<[^<>]*>/g, " "));
     if (note > 0) vus.set(u.pathname, Math.max(vus.get(u.pathname) ?? 0, note));
   }
   return entrelacer(vus);

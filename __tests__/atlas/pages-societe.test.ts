@@ -5,7 +5,7 @@
 import { describe, expect, test, vi } from "vitest";
 
 import { ErreurFetch, type Reponse, type Requeteur } from "@/lib/fetch-sur";
-import { extrairePage, lienUtiles, lirePagesSite, robotsAutorise, USER_AGENT, type Lecteur } from "@/atlas/pages-societe";
+import { extrairePage, lienDuSitemap, lienUtiles, lirePagesSite, robotsAutorise, USER_AGENT, type Lecteur } from "@/atlas/pages-societe";
 
 const rep = (url: string, corps: string, type = "text/html", status = 200): Reponse => ({ url, status, headers: { "content-type": type }, corps: Buffer.from(corps) });
 const page = (titre: string, texte: string, liens = "") => `<html><head><title>${titre}</title><meta name="description" content="Desc ${titre}"><style>.x{}</style><script>alert(1)</script></head><body><nav>Menu</nav><main><h1>${titre}</h1><p>${texte}</p>${liens}</main><footer>pied</footer></body></html>`;
@@ -40,7 +40,21 @@ describe("extraction", () => {
   test("sans <main> : le corps ; HTML cassé ou énorme : jamais d'exception", () => {
     expect(extrairePage("<body>Juste du texte</body>", "u").texte).toBe("Juste du texte");
     expect(extrairePage("<<<>>><title>", "u").texte).toBeTypeOf("string");
-    expect(() => extrairePage("<a ".repeat(200_000) + "<script>".repeat(50_000), "u")).not.toThrow();
+    // Une balise jamais fermée n'emporte pas le reste ; une fermée, si.
+    expect(extrairePage("<body>Avant<script>var x=1</script> milieu <nav>fin sans fermeture</body>", "u").texte).toBe("Avant milieu fin sans fermeture");
+    expect(extrairePage("<body><!-- a --><main>Un</main><main>Deux</main></body>", "u").texte).toBe("Un");
+    expect(extrairePage("<body><article>Seul<main>Dedans</main></body>", "u").texte).toBe("Dedans");
+  });
+
+  // Temps de CALCUL, pas d'horloge : une machine chargée ne fait pas échouer ce test, une relecture de la page par balise si (plus de 30 s).
+  test.each(["<script>", "<!--", "<nav>", "<main>", "<main ", "<title>", "<title ", "<meta ", "<a ", "<a href=x ", "<a href=\"", "<a href='x'>", "<body ", "<", "</script ", "<loc>", "&", " ", "a@"])("1 Mo de « %s » se lit en une passe", (motif) => {
+    const hostile = motif.repeat(Math.floor(1_000_000 / motif.length));
+    const t0 = process.cpuUsage();
+    extrairePage(hostile, "u");
+    lienUtiles(hostile, new URL("https://exemple.fr/"), () => true);
+    lienDuSitemap(hostile, () => true);
+    const t = process.cpuUsage(t0);
+    expect((t.user + t.system) / 1000).toBeLessThan(1_500);
   });
 
   test("liens utiles : même domaine, services avant à propos, ni externe, ni fichier, ni mentions légales, ni mailto", () => {
