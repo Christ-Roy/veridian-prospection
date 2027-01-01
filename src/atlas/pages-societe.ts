@@ -356,7 +356,8 @@ async function lireDomaine(domaine: string, fin: number, d: Deps): Promise<Lectu
     if (!robotsAutorise(robots, "/")) return { pages: [], statut: "refuse_robots" };
 
     const accueil = await obtenir("/", ["text/html"]).catch((e) => {
-      if (e instanceof ErreurFetch && e.vers) return { ailleurs: sansWww(e.vers) };
+      // L'hôte exact que le site donne, `www.` compris : sans lui, certains renvoient à l'ancien domaine (service-public.fr, 01/01/2027).
+      if (e instanceof ErreurFetch && e.vers) return { ailleurs: e.vers.toLowerCase() };
       throw e instanceof Fin ? e : new Fin("site_injoignable");
     });
     if ("ailleurs" in accueil) return { pages: [], statut: "site_injoignable", ailleurs: accueil.ailleurs };

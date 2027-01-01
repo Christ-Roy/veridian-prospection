@@ -234,11 +234,14 @@ describe("lecture d'un site", () => {
       expect(requete.mock.calls.every(([u]) => u.hostname === "exemple.fr")).toBe(true);
     });
     test("l'accueil redirige vers un autre domaine : suivi une fois, domaine_lu le dit ; un second déménagement, non", async () => {
-      const s = sites({ "https://ancien.fr": { "*": { vers: "www.nouveau.com" } }, "https://nouveau.com": ACCUEIL });
+      const s = sites({ "https://ancien.fr": { "*": { vers: "www.nouveau.com" } }, "https://www.nouveau.com": ACCUEIL });
       const r = await lire("ancien.fr", s.lecteur);
       expect(r).toMatchObject({ statut: "ok", domaine_lu: "nouveau.com" });
       expect(r.pages).toHaveLength(2);
-      expect(s.appels).toContain("https://nouveau.com/robots.txt");
+      expect(s.appels).toContain("https://www.nouveau.com/robots.txt");
+      // Le nouveau domaine sans « www. » renvoie à l'ancien : on suit l'hôte donné, pas sa forme courte.
+      const rond = sites({ "https://ancien.fr": { "*": { vers: "www.nouveau.fr" } }, "https://nouveau.fr": { "*": { vers: "ancien.fr" } }, "https://www.nouveau.fr": ACCUEIL });
+      expect(await lire("ancien.fr", rond.lecteur)).toMatchObject({ statut: "ok", domaine_lu: "nouveau.fr" });
       const deux = sites({ "https://ancien.fr": { "*": { vers: "milieu.fr" } }, "https://milieu.fr": { "*": { vers: "dernier.fr" } }, "https://dernier.fr": ACCUEIL });
       expect(await lire("ancien.fr", deux.lecteur)).toEqual({ pages: [], statut: "site_injoignable" });
       expect(deux.appels.some((u) => u.includes("dernier.fr"))).toBe(false);
