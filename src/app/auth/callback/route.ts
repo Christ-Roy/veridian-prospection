@@ -5,6 +5,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { urlHub } from "@/lib/adresses";
+import { AUTO_BOUNCE_COOKIE } from "@/lib/auth/auto-bounce";
 import { COOKIE_ESPACE, cookieEspace, entreeEspace, espacesDe, type EntreeEspace } from "@/lib/auth/espaces";
 import { ouvrirSession, trouverCompte } from "@/lib/auth/session-hub";
 import { poigneesOidc } from "@/lib/liaisons/hub";
@@ -49,7 +50,11 @@ export async function GET(request: NextRequest) {
       console.warn(`[oidc] entrée refusée motif=${compte.motif}`);
       if (compte.motif === "inconnu" || compte.motif === "sans_espace") {
         const hub = urlHub();
-        return sortie(`${hub}/dashboard?app=prospection&hint=signup`);
+        const r = sortie(`${hub}/dashboard?app=prospection&hint=signup`);
+        // Son espace va s'ouvrir là-bas : au retour, la connexion silencieuse doit se retenter au lieu de montrer l'écran de connexion
+        // (recette du 01/01/2027, compte neuf). Pas de boucle : le tableau de bord du Hub attend un clic.
+        r.cookies.delete(AUTO_BOUNCE_COOKIE);
+        return r;
       }
       return versLogin(compte.motif, tx.retour);
     }
