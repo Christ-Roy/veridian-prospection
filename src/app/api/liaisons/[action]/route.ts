@@ -13,6 +13,7 @@ import { avecClients } from "@/atlas/clients";
 import { RefusExtraction } from "@/atlas/extraction";
 import { FiltreInvalide } from "@/atlas/filtres";
 import * as li from "@/atlas/liaisons";
+import * as lr from "@/atlas/liste-reliee";
 import { Introuvable } from "@/atlas/segments";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,10 @@ const ACTIONS: Record<string, { schema: z.ZodType; run: (a: li.Appel, e: never) 
   "mail-creer-liste": { schema: z.object({ geste: ID, nom: z.string().trim().min(1).max(100) }).strict(), run: li.creerListeMail },
   "mail-fiche": { schema: z.object({ geste: ID, siren: SIREN, listeId: LISTE, simulation: z.boolean() }).strict(), run: li.ficheVersMail },
   "mail-segment": { schema: z.object({ geste: ID, segmentId: ID, listeId: LISTE, curseur: CURSEUR, simulation: z.boolean() }).strict(), run: li.segmentVersMail },
+  "mail-liste-etat": { schema: z.object({ segmentId: ID }).strict(), run: lr.etatListe },
+  "mail-liste-relier": { schema: z.object({ segmentId: ID, listeId: LISTE }).strict(), run: lr.relierListe },
+  "mail-liste-delier": { schema: z.object({ segmentId: ID }).strict(), run: lr.delierListe },
+  "mail-liste-maj": { schema: z.object({ geste: ID, page: z.number().int().min(0).max(50), segmentId: ID }).strict(), run: lr.mettreAJourListe },
 };
 
 const rendre = (corps: unknown, status = 200, entetes: Record<string, string> = {}) => NextResponse.json(corps, { status, headers: { "Cache-Control": "no-store", ...entetes } });

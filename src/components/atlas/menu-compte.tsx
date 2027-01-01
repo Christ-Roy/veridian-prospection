@@ -1,10 +1,11 @@
 "use client";
 
+import { urlHub } from "@/lib/adresses";
 import { useSession } from "next-auth/react";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
-const HUB = process.env.NEXT_PUBLIC_HUB_URL || "https://app.veridian.site";
+const HUB = urlHub();
 
 /**
  * Déconnexion partout (VER-275) : POST /api/oidc/logout révoque la session ici, puis la fin de session du Hub prévient les

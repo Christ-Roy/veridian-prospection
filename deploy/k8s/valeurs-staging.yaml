@@ -48,5 +48,7 @@ composants:
 
   migrations:
     placement: { role: lot }
+    commande: [node, prisma/base-neuve.mjs]   # une base neuve ne se remplit pas par l'historique ; la production garde `migrate deploy`
     env:
+      DEPLOY_ENV: staging
       DATABASE_URL: "postgresql://prospection_staging:$(PG_SAAS_PASSWORD)@non-prod-rw.bases.svc:5432/prospection_staging?connection_limit=2&sslmode=require&sslaccept=accept_invalid_certs"

@@ -1,3 +1,4 @@
+import { urlSite } from "@/lib/adresses";
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
@@ -8,7 +9,7 @@ import { NAF_LIBELLES } from "@/atlas/naf";
 import { CadrePublic, Invitation } from "../cadre";
 
 export const dynamic = "force-dynamic";
-const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://prospection.app.veridian.site";
+const SITE = urlSite();
 /** L'indexation par les moteurs est une décision de Robert : fermée tant que la variable n'est pas posée. */
 const INDEXER = process.env.ATLAS_PUBLIC_INDEX === "1";
 

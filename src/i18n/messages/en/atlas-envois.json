@@ -49,6 +49,27 @@
     "reprendre": "Resume",
     "confirmer": "Confirm"
   },
+  "reliee": {
+    "titre": "Linked Mail list",
+    "liste": "Linked Mail list: <b>{nom}</b>.",
+    "majLe": "Updated {date}.",
+    "jamais": "Not updated yet.",
+    "derniere": "Last time: {entres, plural, =0 {none added} other {# added}}{ecartes, plural, =0 {} other {, # left out by Mail}}.",
+    "avancement": "Updating: {n, plural, other {# added}}…",
+    "tropGrand": "This segment has more than 20,000 contactable companies: narrow it to update the list.",
+    "aAjouter": "{n, plural, one {# company to add.} other {# companies to add.}}",
+    "rienAAjouter": "Nothing to add.",
+    "aSortir": "{n, plural, one {# to remove, not applied yet: it stays in the list.} other {# to remove, not applied yet: they stay in the list.}}",
+    "nonProspectables": "{n, plural, one {Including # that can no longer be contacted (closed or unusable address).} other {Including # that can no longer be contacted (closed or unusable address).}}",
+    "mettreAJour": "Update the list",
+    "miseAJour": "Updating…",
+    "delier": "Unlink",
+    "confirmerDelier": "Unlink the list \"{nom}\"? It stays in Mail with its contacts.",
+    "relierTitre": "Link a Mail list",
+    "relierIntro": "When you refine \"{nom}\", Atlas shows what changes and you update the list in one click. <b>No email is sent.</b> For now, updating adds new companies; those leaving the segment stay in the list.",
+    "relier": "Link",
+    "liaison": "Linking…"
+  },
   "creation": {
     "dossier": {
       "titre": "New folder",

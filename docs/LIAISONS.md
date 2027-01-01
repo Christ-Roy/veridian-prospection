@@ -27,6 +27,18 @@ Plan : `nomad-veridian/plan/INTEGRATIONS-NATIVES.md` (§2.1 à 2.3, F1, F2). Un 
 - **Épreuves** : `e2e/integration/liaisons.test.ts` (Hub, CRM et Mail simulés, vrais serveurs HTTP, PostgreSQL),
   `__tests__/lib/liaisons/`.
 
+## Liste de Mail reliée à un segment (VER-323, 01/01/2027)
+
+Robert : « peaufiner dans prospection des segments » pour envoyer depuis Mail. `src/atlas/liste-reliee.ts`, `ATLAS_LISTE_RELIEE=1` (préproduction).
+
+- **Mots** : la liste se met à jour d'un clic, elle ne « suit » pas le segment. Jamais d'automatique : chaque clic sur un filtre enregistre une version.
+- **Écart** calculé à la lecture (segment affiné, données d'ODH changées), sans tâche planifiée : à ajouter, à sortir, dont ne se prospectent plus.
+- **Atlas retient les SIREN** mis dans la liste (`atlas_listes_mail`, `_membres`), aucune coordonnée. Écartés par Mail compris : jamais reproposés.
+- **Un segment, une liste** ; 20 000 entreprises au plus ; liste qui démarre une séquence refusée. Mêmes 5 000 lignes par jour.
+- **Une mise à jour à la fois** : verrou sur la liste, repris après 420 s, ou 30 s si l'écran s'est fermé entre deux pages.
+- **Sorties** : comptées, pas appliquées tant que Mail ne sert pas `listes.retirer` (fiche 126 de Notifuse). 🔴 Ne pas ouvrir en production avant :
+  Mail ne retire que ce dont il a noté l'origine, les contacts versés plus tôt resteraient dans la liste.
+
 ## Sens inverse : les autres apps vers Atlas (`/api/veridian/actions/{action}`)
 
 Même enveloppe et mêmes codes que Mail (fiche 87 de Notifuse). `src/lib/actions/jeton-action.ts`, `src/atlas/actions.ts`.

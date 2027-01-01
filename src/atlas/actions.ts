@@ -5,6 +5,7 @@
  * Coordonnées : mêmes règles que l'envoi d'une fiche vers le CRM (liaisons.ts). Plan payant, 5 000 lignes par jour et par
  * espace, tracées ; jamais gardées en base, un rejeu les relit sans les recompter.
  */
+import { urlSite } from "@/lib/adresses";
 import { createHash } from "node:crypto";
 
 import { z } from "zod";
@@ -75,7 +76,7 @@ const enrichir: Action = {
     const socle = {
       siren: e.siren,
       nom: bloc("identite").nom ?? null,
-      url: `${process.env.NEXT_PUBLIC_SITE_URL || "https://prospection.app.veridian.site"}/?siren=${e.siren}`,
+      url: `${urlSite()}/?siren=${e.siren}`,
       prospectable: !!contact,
       naf_libelle: NAF_LIBELLES[String(bloc("activite").naf ?? "")] ?? null,
       ...Object.fromEntries((contact ? SECTIONS : (["identite", "activite", "lieu"] as const)).map((k) => [k, sansAdresse(bloc(k))])),

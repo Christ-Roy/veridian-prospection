@@ -86,6 +86,7 @@ Contrat : `veridian-hub/docs/CONTRAT-HUB.md`.
 ## Déploiement et promotion
 
 On travaille sur `main`, seule branche (staging retirée le 27/11, tag `archive/staging-20261127`).
+Préproduction (01/01/2027) : `prospection.staging.veridian.site` (tailnet, dort), même image, `deploy/k8s/valeurs-staging.yaml` ; adresses lues à l'exécution (`src/lib/adresses.ts`, jamais `NEXT_PUBLIC_*` seul).
 
 Prod sur **k3s** (`~/veridian-cluster`, `apps/prospection-prod.yaml`, `docs/PROCEDURE.md`).
 UN SEUL chemin : un push sur `main` construit `prospection:<sha7>` et `prospection-migrations:<sha7>` (action commune `fusion-dependabot/image`, Trivy

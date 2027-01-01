@@ -55,11 +55,12 @@ export async function etatLiaisons(a: Appel) {
     eteintes: ouvertes.filter((c) => etat(c) === "eteinte"),
     payant: a.payant,
     connexion: !!etats,
+    ...(process.env.ATLAS_LISTE_RELIEE === "1" ? { listeReliee: true } : {}),
   };
 }
 
-type Pret = { hubTenantId: string; poignee: string; sessionId: string | null };
-async function preparer(a: Appel, cible: Cible): Promise<Pret> {
+export type Pret = { hubTenantId: string; poignee: string; sessionId: string | null };
+export async function preparer(a: Appel, cible: Cible): Promise<Pret> {
   if (!liaisonOuverte(cible, a.hubTenantId)) throw new RefusLiaison("eteinte", "Cet envoi n'est pas disponible sur votre espace.", 404);
   if (!peutEcrire(a.ctx)) throw new RefusLiaison("lecture_seule", "Votre rôle est en lecture seule sur cet espace.", 403);
   if (!a.payant) throw new RefusLiaison("plan", "L'envoi vers une autre application est réservé aux plans payants Veridian, comme l'export.", 402);
@@ -239,7 +240,7 @@ export async function creerListeMail(a: Appel, e: { geste: string; nom: string }
 
 const nombre = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : 0);
 
-async function importer(p: Pret, contacts: Record<string, unknown>[], listeId: string, simulation: boolean, motif: string, cle: string) {
+export async function importer(p: Pret, contacts: Record<string, unknown>[], listeId: string, simulation: boolean, motif: string, cle: string) {
   // Ni `allow_triggers` ni `existing` : Mail les fixe lui-même, un envoi depuis Atlas ne démarre aucune séquence.
   const r = await appelerMail(await jeton(p, "notifuse", motif), "contacts.importer", { contacts, list_ids: [listeId], dry_run: simulation }, cle);
   // Une simulation qui aurait écrit, ou l'inverse, ne se présente pas comme réussie.

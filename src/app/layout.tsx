@@ -5,6 +5,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 import { ThemeProvider } from "next-themes";
 
+import { urlHub } from "@/lib/adresses";
 import { Toaster } from "@/components/ui/sonner";
 import { ClientErrorBoundary } from "@/components/client-error-boundary";
 import { SessionProviderClient } from "@/components/auth/session-provider-client";
@@ -53,7 +54,7 @@ export default async function RootLayout({
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const locale = await getLocale();
   return (
-    <html lang={locale}>
+    <html lang={locale} data-hub={urlHub()}>
       <head>
         <link rel="apple-touch-icon" href="/icons/icon-192.png" />
         <meta name="mobile-web-app-capable" content="yes" />

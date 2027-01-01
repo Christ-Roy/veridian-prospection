@@ -3,7 +3,7 @@ import { fmt, plur, TL } from "@/i18n/logique";
 
 import { formaterNombre } from "./logique";
 
-export type EtatLiaisons = { crm: boolean; notifuse: boolean; eteintes: ("crm" | "notifuse")[]; payant: boolean; connexion: boolean };
+export type EtatLiaisons = { crm: boolean; notifuse: boolean; eteintes: ("crm" | "notifuse")[]; payant: boolean; connexion: boolean; /** Relier une liste de Mail au segment (VER-323) : ouvert par le serveur. */ listeReliee?: boolean };
 export const LIAISONS_ETEINTES: EtatLiaisons = { crm: false, notifuse: false, eteintes: [], payant: false, connexion: false };
 
 /** Une phrase à la place d'un bouton qui refuserait. */
@@ -131,7 +131,7 @@ export const PAGE_MAIL = 1000;
 
 // ---------------------------------------------------------------- rebond silencieux par le Hub
 
-export type Reprise = { type: "fiche"; siren: string; nom: string } | { type: "segment"; segmentId: string; cible: "crm" | "notifuse" };
+export type Reprise = { type: "fiche"; siren: string; nom: string } | { type: "segment"; segmentId: string; /** « ouvrir » : rouvrir le segment seulement (ligne de la liste reliée). */ cible: "crm" | "notifuse" | "reliee" | "ouvrir" };
 const CLE = "atlas-liaison-reprise";
 const ESSAI = "atlas-liaison-rebond";
 const DUREE_MS = 10 * 60_000;

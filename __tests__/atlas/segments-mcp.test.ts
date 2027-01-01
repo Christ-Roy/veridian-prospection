@@ -61,6 +61,7 @@ vi.mock("@/lib/prisma", () => {
     atlasDossier: modele("atlasDossier"),
     atlasSegment: modele("atlasSegment"),
     atlasSegmentVersion: modele("atlasSegmentVersion"),
+    atlasListeMail: modele("atlasListeMail"),
     atlasScoringVersion: modele("atlasScoringVersion"),
     atlasEpingle: modele("atlasEpingle"),
     tenant: modele("tenant"),
@@ -379,9 +380,11 @@ describe("appel d'un programme : aucune coordonnée hors extraire_segment", () =
 
   test("un texte énorme ne bloque pas le processeur", () => {
     for (const t of ["a".repeat(1_000_000), "@" + "a".repeat(1_000_000), "0 ".repeat(500_000), "+1".repeat(500_000), "a@".repeat(500_000), "a.".repeat(500_000) + "@"]) {
-      const t0 = performance.now();
+      // Temps de calcul, pas d'horloge : sur une machine chargée, l'horloge comptait l'attente (01/01/2027, 3,2 s).
+      const t0 = process.cpuUsage();
       retirerCoordonnees({ t });
-      expect(performance.now() - t0).toBeLessThan(2_000);
+      const c = process.cpuUsage(t0);
+      expect((c.user + c.system) / 1000).toBeLessThan(2_000);
     }
   }, 60_000);
 });

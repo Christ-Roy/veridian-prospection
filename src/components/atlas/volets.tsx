@@ -1,5 +1,6 @@
 "use client";
 
+import { urlHub } from "@/lib/adresses";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
@@ -148,7 +149,7 @@ export function VoletFiche({
       {reserve && (
         <p className="banner">
           {reserve}{" "}
-          <a className="lnk" href={`${process.env.NEXT_PUBLIC_HUB_URL || "https://app.veridian.site"}/dashboard/billing`} target="_blank" rel="noopener noreferrer">
+          <a className="lnk" href={`${urlHub()}/dashboard/billing`} target="_blank" rel="noopener noreferrer">
             {t("fiche.voirPlans")}
           </a>
         </p>

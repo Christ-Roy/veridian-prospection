@@ -1,5 +1,6 @@
 "use client";
 
+import { urlHub } from "@/lib/adresses";
 import { useSession } from "next-auth/react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -9,7 +10,7 @@ import type { Arbre, SegmentArbre } from "./types";
 import { ChoixEspace } from "./choix-espace";
 import { seDeconnecter } from "./menu-compte";
 
-export const HUB = process.env.NEXT_PUBLIC_HUB_URL || "https://app.veridian.site";
+export const HUB = urlHub();
 /** Page du Hub où l'on branche Claude, ChatGPT, Cursor… (une seule connexion pour toutes les apps). */
 
 export type { IAVue } from "./flux";

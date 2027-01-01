@@ -126,6 +126,8 @@ export interface SourceMarche {
   sirensEnvoyables(filtre: unknown, scoring: unknown, plafond: number): Promise<{ sirens: string[]; total: number; version: string }>;
   /** Coordonnées de ces SIREN, relues maintenant : ceux qui ne sont plus envoyables n'y sont pas. */
   extraire(sirens: readonly string[]): Promise<LigneExtraite[]>;
+  /** Parmi ces SIREN, ceux encore envoyables maintenant, sans lire aucune coordonnée (liste reliée). */
+  encoreEnvoyables(sirens: readonly string[]): Promise<string[]>;
   /** Fiche prospectable pour le CRM, null sinon. Sans email utilisable, elle reste envoyable (appel à froid). */
   pourCrm(siren: string): Promise<LigneCrm | null>;
   /** Toutes les entreprises de France par nom, SIREN ou domaine : actives et prospectables d'abord. */
@@ -287,7 +289,7 @@ export class SourceClickHouse implements SourceMarche {
   constructor(
     private readonly cfg: { url: string; user: string; password: string },
     private readonly fetchImpl: typeof fetch = fetch,
-    private readonly file = new FileAttente(4, 2), // 4 en vol par conteneur (accord ODH du 25/12 : 8 pour 2 pods, 12 au plus), 2 par espace
+    private readonly file = new FileAttente(placesOdh(), 2), // 4 en vol par conteneur (accord ODH du 25/12 : 8 pour 2 pods, 12 au plus), 2 par espace
     private readonly pauseMs = 250,
   ) {}
 
@@ -581,6 +583,15 @@ export class SourceClickHouse implements SourceMarche {
       dirigeant: v(l.dirigeant), role_dirigeant: v(l.role_dirigeant), activite: v(l.activite), naf: v(l.naf), code_postal: v(l.code_postal),
       commune: v(l.commune), departement: v(l.departement), telephone: v(l.telephone),
     }));
+  }
+
+  async encoreEnvoyables(sirens: readonly string[]): Promise<string[]> {
+    if (!sirens.length) return [];
+    const r = await this.requete<{ siren: string }>(
+      `SELECT siren FROM ${TABLE} WHERE siren IN {s:Array(String)} AND is_deleted = 0 AND empty(blocking_reasons) AND ${ENVOYABLE_EMAIL} AND email != ''`,
+      { s: { type: "Array(String)", valeur: [...sirens] } },
+    );
+    return [...new Set(r.map((l) => String(l.siren)))];
   }
 
   async pourCrm(siren: string): Promise<LigneCrm | null> {
@@ -997,6 +1008,10 @@ export class SourceSimulee implements SourceMarche {
       }));
   }
 
+  async encoreEnvoyables(sirens: readonly string[]): Promise<string[]> {
+    return (await this.extraire(sirens)).map((l) => l.siren);
+  }
+
   async pourCrm(siren: string): Promise<LigneCrm | null> {
     const l = this.lignes.find((x) => String(x.siren) === siren);
     if (!l) return null;
@@ -1075,6 +1090,15 @@ export class SourceSimulee implements SourceMarche {
     }
     return [...m].map(([cle, nombre]) => ({ cle, nombre })).sort((a, b) => b.nombre - a.nombre).slice(0, limite);
   }
+}
+
+/**
+ * Requêtes ODH en vol par conteneur : 4 en production, `CLICKHOUSE_SIMULTANEES` pour la préproduction (2, le plafond de son compte ODH,
+ * 01/01/2027 : au-delà, ODH refuse). Ne peut que réduire : une valeur illisible ou plus grande vaut 4.
+ */
+export function placesOdh(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.CLICKHOUSE_SIMULTANEES?.trim() || 4);
+  return Number.isInteger(n) && n >= 1 && n < 4 ? n : 4;
 }
 
 let instance: SourceMarche | null = null;

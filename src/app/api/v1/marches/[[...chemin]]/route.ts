@@ -7,6 +7,7 @@
  *   GET /api/v1/marches/{marche}/entreprises?page=   les entreprises, sans coordonnée
  * `{marche}` : l'identifiant, ou le nom en minuscules sans accents (« eleveurs-canins »).
  */
+import { urlSite } from "@/lib/adresses";
 import { NextRequest, NextResponse } from "next/server";
 
 import { contexteDepuisCle, droits } from "@/atlas/acces";
@@ -33,7 +34,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const [cle, suite, ...reste] = (await params).chemin ?? [];
   if (reste.length) return refus(404, "route inconnue");
   const marches: MarcheApi[] = nommer((await seg.listerArbre(ctx.tenantId)).segments);
-  const base = `${process.env.NEXT_PUBLIC_SITE_URL || request.nextUrl.origin}/api/v1/marches`;
+  const base = `${urlSite(request.nextUrl.origin)}/api/v1/marches`;
   if (!cle) return rendre({ marches: marches.map((m) => ({ ...m, url: `${base}/${m.chemin}` })) });
   if (cle === "openapi.json" && !suite) return rendre(cheminsOpenApi(base, marches));
 

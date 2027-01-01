@@ -534,6 +534,7 @@ model AtlasSegment {
   colonnes  Json                  @default("[]")
   versions  AtlasSegmentVersion[]
   scorings  AtlasScoringVersion[]
+  listeMail AtlasListeMail?
   createdAt DateTime              @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
   deletedAt DateTime?             @map("deleted_at") @db.Timestamptz
@@ -719,6 +720,37 @@ model AtlasEnvoi {
   @@unique([tenantId, geste, etape])
   @@index([tenantId, cible, creeLe])
   @@map("atlas_envois")
+}
+
+/// Liste de Mail reliée à un segment (src/atlas/liste-reliee.ts). `geste` : mise à jour en cours, une seule à la fois.
+model AtlasListeMail {
+  id          String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String                 @map("tenant_id") @db.Uuid
+  segmentId   String                 @unique @map("segment_id") @db.Uuid
+  segment     AtlasSegment           @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+  listeId     String                 @map("liste_id")
+  listeNom    String                 @map("liste_nom")
+  userId      String                 @map("user_id") @db.Uuid
+  creeLe      DateTime               @default(now()) @map("cree_le") @db.Timestamptz
+  majLe       DateTime?              @map("maj_le") @db.Timestamptz
+  bilan       Json?
+  geste       String?                @db.Uuid
+  gesteDepuis DateTime?              @map("geste_depuis") @db.Timestamptz
+  membres     AtlasListeMailMembre[]
+
+  @@unique([tenantId, listeId])
+  @@map("atlas_listes_mail")
+}
+
+/// Ce qu'Atlas a mis dans une liste reliée : le SIREN seul, aucune coordonnée.
+model AtlasListeMailMembre {
+  relieeId String         @map("reliee_id") @db.Uuid
+  reliee   AtlasListeMail @relation(fields: [relieeId], references: [id], onDelete: Cascade)
+  siren    String
+  ajouteLe DateTime       @default(now()) @map("ajoute_le") @db.Timestamptz
+
+  @@id([relieeId, siren])
+  @@map("atlas_listes_mail_membres")
 }
 
 /// Clé API Atlas d'un espace à accès avancé : seule l'empreinte SHA-256 est gardée, la clé n'est montrée

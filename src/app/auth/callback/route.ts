@@ -4,6 +4,7 @@
 // L'origine vient d'APP_URL, jamais de l'en-tête Host.
 import { NextResponse, type NextRequest } from "next/server";
 
+import { urlHub } from "@/lib/adresses";
 import { COOKIE_ESPACE, cookieEspace, entreeEspace, espacesDe, type EntreeEspace } from "@/lib/auth/espaces";
 import { ouvrirSession, trouverCompte } from "@/lib/auth/session-hub";
 import { poigneesOidc } from "@/lib/liaisons/hub";
@@ -47,7 +48,7 @@ export async function GET(request: NextRequest) {
     if (!compte.ok) {
       console.warn(`[oidc] entrée refusée motif=${compte.motif}`);
       if (compte.motif === "inconnu" || compte.motif === "sans_espace") {
-        const hub = process.env.NEXT_PUBLIC_HUB_URL || "https://app.veridian.site";
+        const hub = urlHub();
         return sortie(`${hub}/dashboard?app=prospection&hint=signup`);
       }
       return versLogin(compte.motif, tx.retour);

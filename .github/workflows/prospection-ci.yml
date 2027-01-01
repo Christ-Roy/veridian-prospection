@@ -144,10 +144,10 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:testpass@localhost:5432/prospection_test
         run: npx prisma db push --accept-data-loss --skip-generate
-      - name: Run integration tests (isolation entre espaces, extraction et quota)
+      - name: Run integration tests (isolation entre espaces, extraction et quota, liaisons CRM et Mail)
         env:
           DATABASE_URL: postgresql://postgres:testpass@localhost:5432/prospection_test
-        run: npx vitest run e2e/integration/atlas-isolation.test.ts e2e/integration/atlas-extraction.test.ts e2e/integration/compteurs.test.ts e2e/integration/workspace-admins.test.ts e2e/integration/pool-vivant.test.ts
+        run: npx vitest run e2e/integration/atlas-isolation.test.ts e2e/integration/atlas-extraction.test.ts e2e/integration/compteurs.test.ts e2e/integration/workspace-admins.test.ts e2e/integration/pool-vivant.test.ts e2e/integration/liaisons.test.ts
 
   # ── Image de prod : construction, Trivy bloquant AVANT publication, essai, publication (action commune) ──
   # Le lancement manuel sans image construit et déploie : c'est ainsi que la fusion automatique des PR Dependabot
@@ -307,3 +307,34 @@ jobs:
             echo "/api/health -> $CODE"; [ "$CODE" = 200 ] && exit 0; sleep 10
           done
           echo "::error::/api/health en échec"; exit 1
+
+  # ── Préproduction : la MÊME image que la production, une fois celle-ci servie ──
+  # Argo CD (`prospection-staging`) suit deploy/k8s/valeurs-staging.yaml. Aucune attente ici : elle dort, et n'est pas joignable d'ici.
+  deploy-staging:
+    name: Préproduction (tag de la production)
+    needs: [deploy-prod, docker]
+    if: always() && needs.deploy-prod.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      IMAGE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.image_existante != '' && inputs.image_existante || needs.docker.outputs.sha7 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - name: Committer le tag
+        run: |
+          set -euo pipefail
+          F=deploy/k8s/valeurs-staging.yaml
+          [[ "$IMAGE_TAG" =~ ^[0-9a-f]{7}$ ]] || { echo "::error::tag attendu : un sha7, reçu « $IMAGE_TAG »"; exit 1; }
+          sed -i -E "s/^(image: \{ tag: \")[^\"]*(\")/\1${IMAGE_TAG}\2/" "$F"
+          grep -q "^image: { tag: \"${IMAGE_TAG}\" }" "$F" || { echo "::error::image.tag introuvable dans $F"; exit 1; }
+          git diff --quiet && { echo "déjà en place"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$F"
+          git commit -q -m "préproduction : ${IMAGE_TAG} [skip ci]"
+          for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
+          echo "::error::push du tag de préproduction refusé trois fois"; exit 1

@@ -1,5 +1,6 @@
 "use client";
 
+import { urlHub } from "@/lib/adresses";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -9,7 +10,7 @@ import {
   type BilanCrm, type BilanMail, type EtatLiaisons, type ListeMail, type PageCrm, type PageMail, type Reprise, type ResultatFicheCrm,
 } from "./liaisons-logique";
 
-const HUB = process.env.NEXT_PUBLIC_HUB_URL || "https://app.veridian.site";
+const HUB = urlHub();
 /** Page du Hub où un propriétaire allume ou coupe une liaison, sans IA. */
 const HUB_LIAISONS = `${HUB}/dashboard/liaisons`;
 /** Ouvrir une application (CRM, Mail) dans son organisation. */
@@ -17,7 +18,7 @@ const HUB_APPS = `${HUB}/dashboard`;
 const geste = () => crypto.randomUUID();
 
 /** Erreur lisible ; `rebond` repasse une fois par le Hub, puis l'écran rouvre ce qu'on faisait. */
-function useErreur(reprise: Reprise) {
+export function useErreur(reprise: Reprise) {
   const t = useTranslations("atlasEnvois.erreur");
   const plan = useMemo(() => new ErreurLiaison(t("plan"), "plan"), [t]);
   const [erreur, setErreur] = useState<ErreurLiaison | null>(null);
@@ -40,7 +41,7 @@ function useErreur(reprise: Reprise) {
   return { erreur, setErreur, traiter, plan };
 }
 
-function MessageErreur({ erreur }: { erreur: ErreurLiaison | null }) {
+export function MessageErreur({ erreur }: { erreur: ErreurLiaison | null }) {
   const t = useTranslations("atlasEnvois.erreur");
   if (!erreur) return null;
   const lien = erreur.code === "plan" ? { href: `${HUB}/dashboard/billing`, texte: t("voirPlans") } : erreur.code === "paire_eteinte" ? { href: HUB_LIAISONS, texte: t("ouvrirLiaisons") } : ["cible_non_reliee", "cible_non_membre", "rebond_echoue", "autre_espace"].includes(erreur.code) ? { href: `${HUB}/dashboard`, texte: t("ouvrirVeridian") } : null;
@@ -145,7 +146,7 @@ export function EnvoisFiche({ siren, nom, etat }: { siren: string; nom: string; 
 
 // ---------------------------------------------------------------- cadre de dialogue
 
-function Cadre({ titre, occupe, onFermer, children }: { titre: string; occupe: boolean; onFermer: () => void; children: ReactNode }) {
+export function Cadre({ titre, occupe, onFermer, children }: { titre: string; occupe: boolean; onFermer: () => void; children: ReactNode }) {
   const boite = useRef<HTMLDivElement>(null);
   const fermer = useRef(onFermer);
   const enCours = useRef(occupe);

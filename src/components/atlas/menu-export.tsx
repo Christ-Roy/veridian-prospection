@@ -1,5 +1,6 @@
 "use client";
 
+import { urlHub } from "@/lib/adresses";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
@@ -8,7 +9,7 @@ import { LiaisonsEteintes } from "./envois";
 import { Icone } from "./icones";
 import type { EtatLiaisons } from "./liaisons-logique";
 
-const HUB = process.env.NEXT_PUBLIC_HUB_URL || "https://app.veridian.site";
+const HUB = urlHub();
 
 /** Exporter le segment : Excel, CSV, et les applications reliées. Téléchargement par fetch pour lire un refus. */
 export function MenuExport({
@@ -19,7 +20,7 @@ export function MenuExport({
 }: {
   segmentId: string;
   liaisons: EtatLiaisons;
-  onEnvoi: (cible: "crm" | "notifuse") => void;
+  onEnvoi: (cible: "crm" | "notifuse" | "reliee") => void;
   notifier: (texte: string, ko?: boolean) => void;
 }) {
   const t = useTranslations("atlasApp.menuExport");
@@ -92,6 +93,11 @@ export function MenuExport({
           {liaisons.notifuse && (
             <button type="button" role="menuitem" onClick={() => (setOuvert(false), onEnvoi("notifuse"))}>
               {t("sendMail")}
+            </button>
+          )}
+          {liaisons.notifuse && liaisons.listeReliee && (
+            <button type="button" role="menuitem" onClick={() => (setOuvert(false), onEnvoi("reliee"))}>
+              {t("linkList")}
             </button>
           )}
           <LiaisonsEteintes etat={liaisons} />

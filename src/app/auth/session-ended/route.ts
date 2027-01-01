@@ -8,12 +8,13 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-config";
+import { urlSite } from "@/lib/adresses";
 import { safeReturnPath } from "@/lib/auth/auto-bounce";
 import { effacerCookiesSession } from "@/lib/auth/session-hub";
 
 
 export async function GET(request: NextRequest) {
-  const origin = process.env.NEXT_PUBLIC_SITE_URL || request.nextUrl.origin;
+  const origin = urlSite(request.nextUrl.origin);
   const path = safeReturnPath(request.nextUrl.searchParams.get("next"), origin) ?? "/";
   const response = NextResponse.redirect(new URL(path, origin));
 

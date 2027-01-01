@@ -39,7 +39,8 @@
     "sendMail": "Envoyer vers Mail",
     "hintPaid": "5 000 entreprises au plus, classées par la priorité.",
     "hintFree": "Réservé aux plans payants.",
-    "seePlans": "Voir les plans"
+    "seePlans": "Voir les plans",
+    "linkList": "Relier une liste de Mail"
   },
   "brancherIa": {
     "title": "Bienvenue dans Atlas",

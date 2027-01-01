@@ -12,6 +12,7 @@ import {
   isFullNavigation,
   safeReturnPath,
 } from "@/lib/auth/auto-bounce";
+import { urlSite } from "@/lib/adresses";
 import { isPublicPath } from "@/lib/auth/chemins-publics";
 import { isLocalAuthEnabled } from "@/lib/auth/local-auth";
 import { oidcActif, urlConnexion } from "@/lib/oidc/config";
@@ -27,7 +28,7 @@ function canAutoBounce(request: NextRequest): boolean {
 }
 
 function siteOrigin(request: NextRequest): string {
-  return process.env.NEXT_PUBLIC_SITE_URL || request.nextUrl.origin;
+  return urlSite(request.nextUrl.origin);
 }
 
 /**

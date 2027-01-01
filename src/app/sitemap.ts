@@ -1,3 +1,4 @@
+import { urlSite } from "@/lib/adresses";
 import type { MetadataRoute } from "next";
 
 import { cheminMarche, marchesPublics } from "@/atlas/marches-publics";
@@ -7,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   if (process.env.ATLAS_PUBLIC_INDEX !== "1") return [];
-  const site = process.env.NEXT_PUBLIC_SITE_URL || "https://prospection.app.veridian.site";
+  const site = urlSite();
   const marches = await marchesPublics().catch((e) => {
     console.error("[sitemap] marchés illisibles", e instanceof Error ? e.message : e);
     return [];

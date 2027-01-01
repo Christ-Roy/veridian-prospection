@@ -387,6 +387,9 @@
 .atlas .sugg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .atlas .sugg .chip { font-size: 12px; border: 1px dashed var(--border); border-radius: 999px; padding: 3px 10px; background: var(--bg); color: var(--fg2); cursor: pointer; }
 .atlas .sugg .chip:hover { border-style: solid; color: var(--fg); }
+.atlas .banner.reliee { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.atlas .banner.reliee p { margin: 0; }
+.atlas .banner.reliee .row { display: flex; gap: 8px; }
 .atlas .mexport { position: relative; }
 .atlas .mexport .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 240px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.1); padding: 6px; display: flex; flex-direction: column; gap: 2px; }
 .atlas .mexport .menu button { text-align: left; font-size: 13px; padding: 8px 10px; border-radius: 6px; background: transparent; border: 0; color: var(--fg); cursor: pointer; font-family: inherit; }

@@ -9,11 +9,11 @@
  * déconnexion, retrait, pages publiques, connexion) sans aucune violation ; contrôle positif (gestionnaire inline injecté)
  * signalé. Revenir à `false` remet le seul signalement.
  */
+import { urlHub } from "@/lib/adresses";
+
 export const CHEMIN_RAPPORT = "/api/csp";
 export const APPLIQUEE = true;
 export const ENTETE = APPLIQUEE ? "Content-Security-Policy" : "Content-Security-Policy-Report-Only";
-
-const HUB = process.env.NEXT_PUBLIC_HUB_URL || "https://app.veridian.site";
 
 export function politique(nonce: string, dev = process.env.NODE_ENV === "development"): string {
   return [
@@ -25,12 +25,12 @@ export function politique(nonce: string, dev = process.env.NODE_ENV === "develop
     "img-src 'self' data: blob:",
     "connect-src 'self'",
     // La fenêtre « Mon IA » (VER-203, CONTRAT-HUB §5.24) est servie par le Hub : seul cadre permis.
-    `frame-src ${HUB}`,
+    `frame-src ${urlHub()}`,
     "worker-src 'self' blob:",
     "object-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'self'",
-    `form-action 'self' ${HUB}`,
+    `form-action 'self' ${urlHub()}`,
     ...(dev ? [] : ["upgrade-insecure-requests"]),
     // `report-uri` seul : avec `report-to`, Chrome passe par la Reporting API, groupe et diffère ses envois, et le contrôle
     // positif du 26/11 n'en a reçu aucun en 90 s ; `report-uri` part tout de suite, et Firefox ne connaît que lui.

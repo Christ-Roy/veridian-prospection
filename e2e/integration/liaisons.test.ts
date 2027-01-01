@@ -16,7 +16,7 @@ vi.hoisted(() => {
   process.env.ATLAS_LIAISONS = "crm=*;notifuse=*";
 });
 
-const odh = vi.hoisted(() => ({ n: 0, bloques: new Set<string>() }));
+const odh = vi.hoisted(() => ({ n: 0, bloques: new Set<string>(), horsFiltre: new Set<string>() }));
 vi.mock("@/atlas/source", async (o) => {
   const ligne = (siren: string) => ({
     siren, email: `contact@e${siren}.invalid`, domaine: `e${siren}.invalid`, raison_sociale: `SOCIETE ${siren}`, dirigeant: "CAROLE GABARROCA", role_dirigeant: "Gérant",
@@ -26,7 +26,11 @@ vi.mock("@/atlas/source", async (o) => {
   return {
     ...(await o<typeof import("@/atlas/source")>()),
     sourceMarche: () => ({
-      sirensEnvoyables: async (_f: unknown, _s: unknown, max: number) => ({ sirens: tous().slice(0, max), total: odh.n, version: "R1" }),
+      sirensEnvoyables: async (_f: unknown, _s: unknown, max: number) => {
+        const l = tous().filter((x) => !odh.horsFiltre.has(x));
+        return { sirens: l.slice(0, max), total: l.length, version: "R1" };
+      },
+      encoreEnvoyables: async (s: string[]) => s.filter((x) => tous().includes(x) && !odh.bloques.has(x)),
       extraire: async (s: string[]) => s.filter((x) => tous().includes(x) && !odh.bloques.has(x)).map(ligne),
       pourCrm: async (s: string) => (odh.bloques.has(s) ? null : ligne(s)),
     }),
@@ -41,6 +45,7 @@ import { sessionId } from "@/lib/liaisons/session";
 import { poigneeDe } from "@/lib/liaisons/poignee";
 import { prisma } from "@/lib/prisma";
 import * as li from "@/atlas/liaisons";
+import * as lr from "@/atlas/liste-reliee";
 import * as seg from "@/atlas/segments";
 
 const SECRET = process.env.HUB_API_SECRET!;
@@ -191,6 +196,9 @@ beforeEach(async () => {
   Object.assign(mail, { contacts: new Map(), listes: new Map([["reserve", "Réserve"]]), appels: [], desinscrits: new Set(), sequence: new Set(), sautePage: 0, ment: "" });
   odh.n = 45;
   odh.bloques.clear();
+  odh.horsFiltre.clear();
+  await prisma.atlasListeMail.deleteMany({ where: { tenantId: { in: tenants() } } });
+  process.env.ATLAS_LISTE_RELIEE = "1";
   process.env.ATLAS_LIAISONS = "crm=*;notifuse=*";
 });
 afterAll(async () => {
@@ -610,5 +618,139 @@ describe("vers Mail", () => {
     await simuler(a, randomUUID(), await segment());
     const brut = JSON.stringify(await prisma.atlasEnvoi.findMany({ where: { tenantId: T.paye.t } }));
     expect(brut).not.toMatch(/@|0400000000/);
+  });
+});
+
+describe("liste de Mail reliée à un segment (VER-323)", () => {
+  const maj = async (a: li.Appel, segmentId: string, geste = randomUUID()) => {
+    for (let page = 0; ; page++) {
+      const r = await lr.mettreAJourListe(a, { geste, page, segmentId });
+      if (!r.reste) return r;
+    }
+  };
+  const imports = () => mail.appels.filter((x) => x.outil === "contacts.importer");
+  const relie = async () => {
+    const a = await appel();
+    const s = await segment();
+    await lr.relierListe(a, { segmentId: s, listeId: "reserve" });
+    return { a, s };
+  };
+
+  test("relier n'écrit rien chez Mail ; un clic ajoute tout ; affiner puis recliquer n'ajoute que les nouvelles", async () => {
+    const { a, s } = await relie();
+    expect(imports()).toHaveLength(0);
+    expect((await lr.etatListe(a, { segmentId: s })).reliee).toMatchObject({ liste: { id: "reserve", nom: "Réserve" }, maj_le: null, a_ajouter: 45, a_sortir: 0 });
+    expect(await maj(a, s)).toMatchObject({ entres: 45, reste: 0 });
+    odh.n = 50;
+    expect((await lr.etatListe(a, { segmentId: s })).reliee).toMatchObject({ a_ajouter: 5, membres: 45 });
+    expect(await maj(a, s)).toMatchObject({ entres: 5 });
+    expect(imports().map((x) => (x.args.contacts as unknown[]).length)).toEqual([45, 5]);
+    for (const x of imports()) expect(Object.keys(x.args).sort()).toEqual(["contacts", "dry_run", "list_ids"]);
+    expect(await lignesTracees()).toBe(50);
+    const e = (await lr.etatListe(a, { segmentId: s })).reliee!;
+    expect(e).toMatchObject({ a_ajouter: 0, en_cours: false, derniere: { entres: 5, ecartes: {} } });
+    expect(Date.parse(e.maj_le!)).toBeGreaterThan(Date.now() - 60_000);
+  });
+
+  test("les sorties se comptent, celles qui ne se prospectent plus à part (radiée), et rien n'est retiré ; revenue, elle n'est ni renvoyée ni recomptée", async () => {
+    const { a, s } = await relie();
+    await maj(a, s);
+    odh.horsFiltre = new Set(["100000001", "100000002", "100000003"]);
+    odh.bloques.add("100000003");
+    expect((await lr.etatListe(a, { segmentId: s })).reliee).toMatchObject({ a_ajouter: 0, a_sortir: 3, dont_non_prospectables: 1, sorties_appliquees: false });
+    await maj(a, s);
+    expect(mail.contacts.size).toBe(45);
+    odh.horsFiltre.clear();
+    expect((await lr.etatListe(a, { segmentId: s })).reliee).toMatchObject({ a_ajouter: 0, a_sortir: 0 });
+    expect(await lignesTracees()).toBe(45);
+  });
+
+  test("un désinscrit est écarté par Mail, compté, et pas reproposé à chaque mise à jour", async () => {
+    mail.desinscrits.add("contact@e100000004.invalid");
+    const { a, s } = await relie();
+    expect(await maj(a, s)).toMatchObject({ entres: 44, ecartes: { desinscrit: 1 } });
+    expect((await lr.etatListe(a, { segmentId: s })).reliee).toMatchObject({ a_ajouter: 0 });
+  });
+
+  test("deux personnes cliquent en même temps : une seule mise à jour, rien en double", async () => {
+    const { a, s } = await relie();
+    const b = await appel();
+    const r = await Promise.allSettled([maj(a, s), maj(b, s)]);
+    expect(r.filter((x) => x.status === "fulfilled").length).toBeGreaterThanOrEqual(1);
+    for (const x of r) if (x.status === "rejected") expect(x.reason).toEqual(refus("en_cours"));
+    expect(imports()).toHaveLength(1);
+    expect(await lignesTracees()).toBe(45);
+  });
+
+  test("verrou tenu par un collègue : refus dit, pas d'import ; abandonné depuis sept minutes, il se reprend", async () => {
+    const { a, s } = await relie();
+    await prisma.atlasListeMail.update({ where: { segmentId: s }, data: { geste: randomUUID(), gesteDepuis: new Date() } });
+    await expect(maj(a, s)).rejects.toEqual(refus("en_cours"));
+    expect((await lr.etatListe(a, { segmentId: s })).reliee).toMatchObject({ en_cours: true });
+    await expect(lr.delierListe(a, { segmentId: s })).rejects.toEqual(refus("en_cours"));
+    expect(imports()).toHaveLength(0);
+    await prisma.atlasListeMail.update({ where: { segmentId: s }, data: { gesteDepuis: new Date(Date.now() - 500_000) } });
+    expect(await maj(a, s)).toMatchObject({ entres: 45 });
+  });
+
+  test("par pages de 1 000 ; une panne à la deuxième ne perd ni ne double rien, et rend la main", async () => {
+    odh.n = 2300;
+    const { a, s } = await relie();
+    mail.sautePage = 2;
+    await expect(maj(a, s)).rejects.toBeTruthy();
+    expect((await lr.etatListe(a, { segmentId: s })).reliee).toMatchObject({ membres: 1000, a_ajouter: 1300, en_cours: false });
+    expect(await maj(await appel(), s)).toMatchObject({ entres: 1300, reste: 0 });
+    expect(mail.contacts.size).toBe(2300);
+    expect(await lignesTracees()).toBe(2300);
+  });
+
+  test("quota du jour : la mise à jour s'arrête à 5 000, et le reste attend", async () => {
+    odh.n = 5200;
+    const { a, s } = await relie();
+    await expect(maj(a, s)).rejects.toThrow(/Quota du jour/);
+    expect((await lr.etatListe(a, { segmentId: s })).reliee).toMatchObject({ membres: 5000, a_ajouter: 200, en_cours: false });
+    expect(await lignesTracees()).toBe(5000);
+  });
+
+  test("refus : liste qui démarre une séquence, liste inconnue, segment trop grand, déjà reliée, plan gratuit, réglage éteint", async () => {
+    const a = await appel();
+    const s = await segment();
+    await expect(lr.relierListe(a, { segmentId: s, listeId: "absente" })).rejects.toEqual(refus("liste_inconnue"));
+    mail.sequence.add("reserve");
+    await expect(lr.relierListe(a, { segmentId: s, listeId: "reserve" })).rejects.toEqual(refus("sequence"));
+    mail.sequence.clear();
+    odh.n = lr.LISTE_MAX + 1;
+    await expect(lr.relierListe(a, { segmentId: s, listeId: "reserve" })).rejects.toEqual(refus("segment_trop_grand"));
+    odh.n = 45;
+    mail.listes.set("autre", "Autre");
+    await lr.relierListe(a, { segmentId: s, listeId: "reserve" });
+    await lr.relierListe(a, { segmentId: s, listeId: "reserve" }); // réponse perdue : la même liaison passe
+    await expect(lr.relierListe(a, { segmentId: s, listeId: "autre" })).rejects.toEqual(refus("deja_reliee"));
+    await expect(lr.relierListe(a, { segmentId: await segment(), listeId: "reserve" })).rejects.toEqual(refus("deja_reliee"));
+    await expect(lr.relierListe(await appel("gratuit"), { segmentId: await segment("gratuit"), listeId: "reserve" })).rejects.toEqual(refus("plan"));
+    process.env.ATLAS_LISTE_RELIEE = "";
+    await expect(lr.etatListe(a, { segmentId: s })).rejects.toEqual(refus("eteinte"));
+    expect(await li.etatLiaisons(a)).not.toHaveProperty("listeReliee");
+  });
+
+  test("la séquence posée APRÈS la liaison bloque la mise à jour : rien n'est écrit, rien n'est compté", async () => {
+    const { a, s } = await relie();
+    mail.sequence.add("reserve");
+    await expect(maj(a, s)).rejects.toEqual(refus("sequence"));
+    expect(mail.contacts.size).toBe(0);
+    expect(await lignesTracees()).toBe(0);
+  });
+
+  test("un autre espace ne voit ni ne touche la liaison ; segment supprimé : la liste redevient libre ; aucune coordonnée en base", async () => {
+    const { a, s } = await relie();
+    await maj(a, s);
+    const autre = await appel("autre");
+    await expect(lr.etatListe(autre, { segmentId: s })).rejects.toBeTruthy();
+    await lr.delierListe(autre, { segmentId: s });
+    const l = await prisma.atlasListeMail.findUniqueOrThrow({ where: { segmentId: s }, include: { membres: true } });
+    expect(JSON.stringify(l)).not.toMatch(/@|0400000000|GABARROCA/);
+    await seg.supprimerSegment(T.paye.t, s);
+    expect(await prisma.atlasListeMailMembre.count({ where: { relieeId: l.id } })).toBe(0);
+    await lr.relierListe(a, { segmentId: await segment(), listeId: "reserve" });
   });
 });

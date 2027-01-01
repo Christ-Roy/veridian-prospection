@@ -39,7 +39,8 @@
     "sendMail": "Send to Mail",
     "hintPaid": "Up to 5,000 companies, ranked by priority.",
     "hintFree": "Paid plans only.",
-    "seePlans": "See plans"
+    "seePlans": "See plans",
+    "linkList": "Link a Mail list"
   },
   "brancherIa": {
     "title": "Welcome to Atlas",

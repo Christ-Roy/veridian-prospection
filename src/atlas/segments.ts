@@ -256,6 +256,8 @@ export async function supprimerSegment(tenantId: string, segmentId: string, avec
     throw new Refus(`« ${s.nom} » a ${descendants.length} cible${descendants.length > 1 ? "s" : ""} : confirmez la suppression avec ses cibles (avec_cibles).`);
   }
   const quand = new Date();
+  // Le lien vers Mail part avec le segment : sa liste redevient libre. Chez Mail, rien ne bouge.
+  await prisma.atlasListeMail.deleteMany({ where: { tenantId, segmentId: { in: [...descendants, s.id] } } });
   for (const id of [...descendants, s.id]) await prisma.atlasSegment.update({ where: { id }, data: { deletedAt: quand } });
   return { id: s.id, supprime: true, cibles_supprimees: descendants.length };
 }

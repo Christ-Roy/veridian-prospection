@@ -16,6 +16,7 @@ import { LIAISONS_ETEINTES, lireEtat, lireReprise, type EtatLiaisons } from "./l
 import { MenuCompte } from "./menu-compte";
 import { BoutonMonIA, FenetreMonIA } from "./mon-ia";
 import type { AffichageMonIA } from "@/lib/hub/ia-etat";
+import { BandeListeReliee, DialogueRelier } from "./liste-reliee";
 import { MenuExport } from "./menu-export";
 import { DialogueCreation, type Creation } from "./dialogues";
 import { montrerAccueil, type LiensIA } from "./ia";
@@ -147,7 +148,8 @@ export function AtlasApp() {
 
   // ---- liaisons vers le CRM et Mail : éteintes tant que le serveur ne dit pas le contraire
   const [liaisons, setLiaisons] = useState<EtatLiaisons>(LIAISONS_ETEINTES);
-  const [envoiSegment, setEnvoiSegment] = useState<{ cible: "crm" | "notifuse"; id: string; nom: string } | null>(null);
+  const [envoiSegment, setEnvoiSegment] = useState<{ cible: "crm" | "notifuse" | "reliee"; id: string; nom: string } | null>(null);
+  const [liaisonsFaites, setLiaisonsFaites] = useState(0);
   useEffect(() => {
     const ctl = new AbortController();
     void lireEtat(ctl.signal).then((e) => !ctl.signal.aborted && setLiaisons(e));
@@ -602,7 +604,7 @@ export function AtlasApp() {
     const s = r?.type === "segment" ? arbre.segments.find((x) => x.id === r.segmentId) : null;
     if (r?.type === "segment" && s) {
       choisir(s.id);
-      setEnvoiSegment({ cible: r.cible, id: s.id, nom: s.nom });
+      if (r.cible !== "ouvrir") setEnvoiSegment({ cible: r.cible, id: s.id, nom: s.nom });
     }
   }, [arbre, liaisons.connexion, choisir]);
 
@@ -804,6 +806,7 @@ export function AtlasApp() {
         <main className="page">
           {simulee && <p className="banner">{t("simulated")}</p>}
           {selection && !peutEcrire && <p className="banner">{t("readOnly")}</p>}
+          {segment && peutEcrire && liaisons.notifuse && liaisons.listeReliee && <BandeListeReliee segmentId={segment.id} signal={`${detail?.version ?? segment.version}:${rechargeDetail}:${liaisonsFaites}`} />}
 
           <ol className="flux" aria-label={t("stepsLabel")}>
             {etapes.map((e, i) => (
@@ -1036,6 +1039,7 @@ export function AtlasApp() {
       )}
       {envoiSegment?.cible === "crm" && <DialogueCrm segmentId={envoiSegment.id} nom={envoiSegment.nom} payant={liaisons.payant} onFermer={() => setEnvoiSegment(null)} />}
       {envoiSegment?.cible === "notifuse" && <DialogueMail objet={{ type: "segment", segmentId: envoiSegment.id, nom: envoiSegment.nom, payant: liaisons.payant }} onFermer={() => setEnvoiSegment(null)} />}
+      {envoiSegment?.cible === "reliee" && <DialogueRelier segmentId={envoiSegment.id} nom={envoiSegment.nom} payant={liaisons.payant} onReliee={() => setLiaisonsFaites((n) => n + 1)} onFermer={() => setEnvoiSegment(null)} />}
       {monIA && <FenetreMonIA affichage={affichageMonIA} hub={HUB} organisationHub={organisationHub} liens={liensIA} retour={typeof window === "undefined" ? "" : window.location.href} onFermer={() => setMonIA(false)} />}
       {accueil && !monIA && !creation && (
         <Accueil

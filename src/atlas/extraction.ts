@@ -146,7 +146,7 @@ export async function reserverFiche(a: Appelant, format: string, envoiId: string
 }
 
 /**
- * Réserve les lignes d'un export d'écran AVANT de lire ODH : sous le verrou de l'espace, la trace est posée avec
+ * Réserve les lignes d'un export d'écran (ou d'une mise à jour de liste, canal « liaison ») AVANT de lire ODH : sous le verrou de l'espace, la trace est posée avec
  * le plafond accordé (le reste du jour, 5 000 au plus), donc deux exports simultanés ne dépassent pas le quota.
  * `ajuster` ramène la trace au nombre de lignes servies ; `annuler` la retire si l'export échoue.
  */
@@ -160,7 +160,7 @@ export async function reserverExport(
     const taille = Math.min(plafond, reste);
     if (taille <= 0) throw new RefusExtraction(messageQuota);
     const t = await tx.atlasExport.create({
-      data: { tenantId: a.tenantId, userId: a.userId, client: a.client, canal: "ecran", format: a.format, segmentId: a.segmentId, segmentVersion: a.segmentVersion, lignes: taille },
+      data: { tenantId: a.tenantId, userId: a.userId, client: a.client, canal: a.canal ?? "ecran", format: a.format, segmentId: a.segmentId, segmentVersion: a.segmentVersion, lignes: taille },
     });
     return { id: t.id, taille, reste };
   });
