@@ -36,8 +36,17 @@ Robert : « peaufiner dans prospection des segments » pour envoyer depuis Mail.
 - **Atlas retient les SIREN** mis dans la liste (`atlas_listes_mail`, `_membres`), aucune coordonnée. Écartés par Mail compris : jamais reproposés.
 - **Un segment, une liste** ; 20 000 entreprises au plus ; liste qui démarre une séquence refusée. Mêmes 5 000 lignes par jour.
 - **Une mise à jour à la fois** : verrou sur la liste, repris après 420 s, ou 30 s si l'écran s'est fermé entre deux pages.
-- **Sorties** : comptées, pas appliquées tant que Mail ne sert pas `listes.retirer` (fiche 126 de Notifuse). 🔴 Ne pas ouvrir en production avant :
+- **Sorties** (`ATLAS_LISTE_RETRAIT=1`, sinon comptées seulement) : action `listes.retirer` de Mail, portée et jeton à part (`notifuse:listes.retirer`).
+  « Ne correspond plus au segment » attend le clic ; « ne se prospecte plus » se retire seule à l'ouverture, une fois, et l'écran dit combien.
+  Mail décide et garde avec un motif, retenu dans `garde` : séquence en cours ou mail en file, redemandé au clic suivant ; tout autre, jamais.
+  Retirée, l'entreprise est oubliée ici et reviendra si elle revient dans le segment. Vider la liste se confirme. Lien de retrait coupé : les ajouts passent.
+- 🔴 **Ne pas ouvrir `ATLAS_LISTE_RELIEE` en production** avant que Mail serve `listes.retirer` (fiche 126 de Notifuse) :
   Mail ne retire que ce dont il a noté l'origine, les contacts versés plus tôt resteraient dans la liste.
+
+## Le sort de chaque action remonte au Hub (contrat §5.19.5 bis, 01/01/2027)
+
+`src/lib/liaisons/resultat.ts`, appelé par `appelerMail` et `appelerCrm` : `jti`, `statut`, `code`, en arrière-plan. « Réussi » veut dire RANGÉ :
+une lecture ou une simulation acceptée est `lu`, un lot tout écarté est un refus. Sans `jti`, rien ne part.
 
 ## Sens inverse : les autres apps vers Atlas (`/api/veridian/actions/{action}`)
 

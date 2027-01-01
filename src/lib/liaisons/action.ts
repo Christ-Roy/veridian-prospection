@@ -4,6 +4,7 @@
  */
 import { NOM_CIBLE, refusDuHub, RefusLiaison, type Cible } from "./erreurs";
 import type { JetonAction } from "./hub";
+import { rendreResultat, sortDuRefus, type Sort } from "./resultat";
 
 const REPONSE_MAX = 2_000_000;
 type Opts = { fetchImpl?: typeof fetch; delaiMs?: number };
@@ -60,13 +61,45 @@ async function poster(url: string, jeton: string, cible: Cible, corps: unknown, 
   }
 }
 
+/** Requête dont l'absence de réponse se rend aussi au Hub. */
+async function posterSuivi(a: JetonAction, url: string, cible: Cible, corps: unknown, cle: string, o: Opts) {
+  try {
+    return await poster(url, a.jeton, cible, corps, cle, o);
+  } catch (e) {
+    rendreResultat(a, e instanceof RefusLiaison && e.code === "reponse_invalide" ? { statut: "refuse", code: "reponse_trop_longue" } : { statut: "panne", code: "injoignable" }, o);
+    throw e;
+  }
+}
+
+const REUSSI: Sort = { statut: "reussi", code: "ok" };
+const entier = (v: unknown) => (typeof v === "number" && v > 0 ? v : 0);
+/**
+ * « Réussi » veut dire RANGÉ : une lecture ou une simulation acceptée est « lue » (la porte est ouverte, rien n'a été rangé ; accord du Hub,
+ * 01/01/2027) ; un lot dont tout est écarté est un refus.
+ */
+function sortDeMail(action: string, corps: Record<string, unknown>, r: Record<string, unknown>): Sort {
+  if (corps.dry_run === true || action === "listes.lister") return { statut: "lu", code: "ok" };
+  if (action === "contacts.importer" && entier(r.received) && !(entier(r.created) + entier(r.updated) + entier(r.existing))) return { statut: "refuse", code: "tout_ecarte" };
+  return REUSSI;
+}
+function sortDuCrm(r: Record<string, unknown>): Sort {
+  const un = (x: Record<string, unknown> | null): Sort => (x?.ok === false ? sortDuRefus(200, typeof x.erreur === "string" ? x.erreur : "refuse") : REUSSI);
+  if (!Array.isArray(r.resultats)) return un(r);
+  const sorts = r.resultats.map((x) => un(objet(x)));
+  return sorts.find((s) => s.statut === "reussi") ?? sorts[0] ?? { statut: "refuse", code: "reponse_illisible" };
+}
+
 /** Action de Mail. Rend `resultat`. */
 export async function appelerMail(a: JetonAction, action: string, corps: Record<string, unknown>, cle: string, o: Opts = {}): Promise<Record<string, unknown>> {
-  const { res, texte } = await poster(`${a.url.replace(/\/+$/, "")}/${action}`, a.jeton, "notifuse", corps, cle, o);
+  const { res, texte } = await posterSuivi(a, `${a.url.replace(/\/+$/, "")}/${action}`, "notifuse", corps, cle, o);
   const r = analyser(texte);
   const sortie = objet(r?.resultat);
-  if (res.ok && sortie) return sortie;
+  if (res.ok && sortie) {
+    rendreResultat(a, sortDeMail(action, corps, sortie), o);
+    return sortie;
+  }
   const code = codeRefus(r);
+  rendreResultat(a, sortDuRefus(res.status, code), o);
   console.warn(`[liaisons] action refusée cible=notifuse action=${action} http=${res.status} code=${code.slice(0, 60)}`);
   throw traduireRefus("notifuse", res.status, code, JSON.stringify(r?.detail ?? ""), Number(res.headers.get("retry-after")));
 }
@@ -82,12 +115,13 @@ function codeRefus(r: Record<string, unknown> | null): string {
 /** Outil du CRM. Rend l'objet produit par l'outil. Lève `RefusLiaison` ; les codes d'espace du contrat MCP deviennent des messages. */
 export async function appelerCrm(a: JetonAction, outil: string, args: Record<string, unknown>, cle: string, o: Opts = {}): Promise<Record<string, unknown>> {
   const cible: Cible = "crm";
-  const { res, texte } = await poster(a.url, a.jeton, cible, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: outil, arguments: args } }, cle, o);
+  const { res, texte } = await posterSuivi(a, a.url, cible, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: outil, arguments: args } }, cle, o);
   const r = analyser(texte);
   const code = codeRefus(r);
   const resultat = objet(r?.result);
   if (!res.ok || !resultat || r?.error) {
     console.warn(`[liaisons] action refusée cible=${cible} outil=${outil} http=${res.status} code=${code.slice(0, 60)}`);
+    rendreResultat(a, sortDuRefus(res.status, code), o);
     throw traduireRefus(cible, res.status, code, JSON.stringify(r?.error ?? ""), Number(res.headers.get("retry-after")));
   }
   const brut = Array.isArray(resultat.content) ? objet(resultat.content[0])?.text : undefined;
@@ -102,9 +136,12 @@ export async function appelerCrm(a: JetonAction, outil: string, args: Record<str
   if (resultat.isError === true || !sortie) {
     const c = typeof sortie?.code === "string" ? sortie.code : "";
     console.warn(`[liaisons] outil en erreur cible=${cible} outil=${outil} code=${c}`);
+    rendreResultat(a, sortDuRefus(200, c), o);
     throw traduireRefus(cible, 200, c, typeof brut === "string" ? brut : "", NaN);
   }
-  return objet(sortie.result) ?? sortie;
+  const rendu = objet(sortie.result) ?? sortie;
+  rendreResultat(a, sortDuCrm(rendu), o);
+  return rendu;
 }
 
 function traduireRefus(cible: Cible, http: number, code: string, texte: string, attendre: number): RefusLiaison {
@@ -121,6 +158,7 @@ function traduireRefus(cible: Cible, http: number, code: string, texte: string, 
   if (dit("app_uninstalled")) return new RefusLiaison("cible_absente", "La liaison a été désinstallée de votre CRM : un administrateur peut la réinstaller dans Paramètres > Applications.", 409);
   if (dit("app_not_available")) return new RefusLiaison("cible_absente", "La liaison n'est pas encore disponible dans votre CRM.", 409);
   if (dit("would_trigger")) return new RefusLiaison("sequence", "Cette liste démarre une séquence d'envoi : choisissez une liste sans séquence. Rien n'a été écrit.", 409);
+  if (dit("viderait_la_liste")) return new RefusLiaison("viderait", "Cette mise à jour viderait la liste : rien n'a été retiré.", 409);
   if (dit("action_inconnue") || /not found|unknown tool|outil inconnu/i.test(texte)) return new RefusLiaison("cible_absente", `${nom === "Mail" ? "Mail" : "Votre CRM"} ne sait pas encore recevoir cet envoi : la liaison n'y est pas installée.`, 409);
   return new RefusLiaison("cible_refus", `${nom === "Mail" ? "Mail" : "Le CRM"} n'a pas accepté cet envoi. Vous pouvez réessayer, rien ne sera créé deux fois.`, 502);
 }
