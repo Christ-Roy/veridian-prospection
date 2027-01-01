@@ -15,9 +15,11 @@ import { RefusLiaison, type Cible } from "@/lib/liaisons/erreurs";
 import { demanderJeton, etatDesPaires, PORTEE_RETRAIT } from "@/lib/liaisons/hub";
 import { oublierPoignee, poigneeDe } from "@/lib/liaisons/poignee";
 import { prisma } from "@/lib/prisma";
+import { formesEntreprise } from "@veridian/shared/texte/nom-entreprise";
 
 import { peutExporter } from "./export";
 import { decoderCurseur, extraireSegment, reserverFiche } from "./extraction";
+import { nomAffiche } from "./nom-affiche";
 import * as seg from "./segments";
 import { sourceMarche, type LigneCrm, type LigneExtraite } from "./source";
 
@@ -120,11 +122,27 @@ export function envoiCrm(l: LigneCrm | LigneExtraite): Record<string, unknown> {
   };
 }
 
-export function contactMail(l: LigneExtraite, origine: string): Record<string, unknown> {
+/** Le nom à écrire dans un mail, par SIREN. Base maître muette : aucun nom, l'envoi passe quand même. */
+export async function nomsAffiches(lignes: readonly LigneExtraite[]): Promise<Map<string, string | null>> {
+  const e = await sourceMarche().enseignes(lignes.map((l) => l.siren)).catch(() => {
+    console.warn("[liaisons] enseignes non lues");
+    return null;
+  });
+  return new Map(lignes.map((l) => [l.siren, nomAffiche({ raison: l.raison_sociale, ...e?.get(l.siren) })]));
+}
+
+/** `nom_affiche`, et ses formes dans une phrase : « le Garage du Centre », « du Garage du Centre » (règle commune avec le Hub). Sans nom, aucun des trois. */
+function nomsPhrase(nom: string | null | undefined) {
+  if (!nom) return {};
+  const { entreprise, de_entreprise } = formesEntreprise(nom);
+  return { nom_affiche: nom, entreprise, de_entreprise };
+}
+
+export function contactMail(l: LigneExtraite, origine: string, noms?: Map<string, string | null>): Record<string, unknown> {
   const p = personne(l.dirigeant);
   return sansVides({
     email: l.email, first_name: p.prenom, last_name: p.nom, phone: telephoneInternational(l.telephone) ?? l.telephone, job_title: p.nom ? l.role_dirigeant : null,
-    siren: l.siren, domaine: l.domaine, raison_sociale: l.raison_sociale, activite: l.activite, naf: l.naf,
+    siren: l.siren, domaine: l.domaine, raison_sociale: l.raison_sociale, ...nomsPhrase(noms?.get(l.siren)), activite: l.activite, naf: l.naf,
     code_postal: l.code_postal, ville: l.commune, departement: l.departement, source: "Veridian Atlas", segment_atlas: origine,
   });
 }
@@ -271,7 +289,7 @@ export async function ficheVersMail(a: Appel, e: { geste: string; siren: string;
     if (!l) throw new RefusLiaison("sans_email", "Cette entreprise n'a pas d'adresse email utilisable.", 409);
     // La simulation d'une fiche ne sort rien de plus que son import : comptée à l'import seulement.
     if (!e.simulation) await reserverFiche({ tenantId: a.ctx.tenantId, userId: a.ctx.userId, client: null, canal: "liaison" }, "notifuse", id);
-    const r = await importer(p, [contactMail(l, "fiche")], e.listeId, e.simulation, "bouton.envoyer_vers_mail", `${e.geste}:${etape}`);
+    const r = await importer(p, [contactMail(l, "fiche", await nomsAffiches([l]))], e.listeId, e.simulation, "bouton.envoyer_vers_mail", `${e.geste}:${etape}`);
     return { ...r, total: 1, retirees: 0, curseur_suivant: null as string | null };
   });
 }
@@ -289,8 +307,9 @@ export async function segmentVersMail(a: Appel, e: { geste: string; segmentId: s
   }
   return uneFois({ tenantId: a.ctx.tenantId, userId: a.ctx.userId, geste: e.geste, etape, cible: "notifuse", reference: `${e.segmentId}:${e.listeId}` }, async () => {
     const page = await extraireSegment({ tenantId: a.ctx.tenantId, userId: a.ctx.userId, client: null, canal: "liaison" }, { segmentId: e.segmentId, curseur: e.curseur, limite: PAGE_MAIL });
+    const noms = await nomsAffiches(page.lignes);
     const r = page.lignes.length
-      ? await importer(p, page.lignes.map((l) => contactMail(l, s.nom)), e.listeId, e.simulation, "segment.envoyer_vers_mail", `${e.geste}:${etape}`)
+      ? await importer(p, page.lignes.map((l) => contactMail(l, s.nom, noms)), e.listeId, e.simulation, "segment.envoyer_vers_mail", `${e.geste}:${etape}`)
       : { recus: 0, crees: 0, existants: 0, inscrits: 0, ecartes: {}, declenche: false };
     return { ...r, total: page.total, retirees: page.retires.length, curseur_page: page.curseur_page, curseur_suivant: page.curseur_suivant, quota_restant_aujourdhui: page.quota_restant_aujourdhui };
   });

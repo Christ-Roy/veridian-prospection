@@ -29,7 +29,7 @@ import { prisma } from "@/lib/prisma";
 
 import { peutExporter } from "./export";
 import { extractionCourante, QUOTA_EXTRACTION_JOUR, RefusExtraction, reserverExport, resteAujourdhui } from "./extraction";
-import { contactMail, PAGE_MAIL } from "./liaisons";
+import { contactMail, nomsAffiches, PAGE_MAIL } from "./liaisons";
 import { NAF_LIBELLES } from "./naf";
 import { sansCoordonnees } from "./proposer-segments";
 import * as seg from "./segments";
@@ -199,9 +199,10 @@ export async function confirmer(c: ContexteOutil, segmentId: string, figee: stri
         const total = { recus: 0, crees: 0, existants: 0, ecartes: {} as Record<string, number> };
         for (let i = 0; i < contacts.length; i += PAGE_MAIL) {
           const page = contacts.slice(i, i + PAGE_MAIL);
+          const noms = await nomsAffiches(page);
           // Ni `allow_triggers` ni `existing` : Mail les fixe, un envoi depuis Atlas ne démarre aucune séquence.
           const r = await uneFois({ ...geste, etape: `onboarding:${i}`, reference: listeId }, async () => {
-            const x = await mail(await jetonNeuf(), "contacts.importer", { contacts: page.map((l) => contactMail(l, s.nom)), list_ids: [listeId], dry_run: false }, `${e.id}:${i}`);
+            const x = await mail(await jetonNeuf(), "contacts.importer", { contacts: page.map((l) => contactMail(l, s.nom, noms)), list_ids: [listeId], dry_run: false }, `${e.id}:${i}`);
             if (x.dry_run !== false) throw new RefusLiaison("reponse_invalide", "Réponse inattendue de Mail : vérifiez la liste avant de recommencer.", 502);
             const ecartes = Object.fromEntries(Object.entries((x.skipped ?? {}) as Record<string, unknown>).map(([k, v]) => [k.slice(0, 60), nombre(v)]).filter(([, v]) => v));
             return { recus: nombre(x.received), crees: nombre(x.created), existants: nombre(x.existing) + nombre(x.updated), ecartes };

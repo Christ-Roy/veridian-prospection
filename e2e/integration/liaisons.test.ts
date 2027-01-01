@@ -31,6 +31,7 @@ vi.mock("@/atlas/source", async (o) => {
         return { sirens: l.slice(0, max), total: l.length, version: "R1" };
       },
       encoreEnvoyables: async (s: string[]) => s.filter((x) => tous().includes(x) && !odh.bloques.has(x)),
+      enseignes: async (s: string[]) => new Map(s.slice(0, 1).map((x) => [x, { enseigne: "AU BON ACCUEIL", forme: "5710" }])),
       extraire: async (s: string[]) => s.filter((x) => tous().includes(x) && !odh.bloques.has(x)).map(ligne),
       pourCrm: async (s: string) => (odh.bloques.has(s) ? null : ligne(s)),
     }),
@@ -660,6 +661,10 @@ describe("liste de Mail reliée à un segment (VER-323)", () => {
     expect(await maj(a, s)).toMatchObject({ entres: 5 });
     expect(imports().map((x) => (x.args.contacts as unknown[]).length)).toEqual([45, 5]);
     for (const x of imports()) expect(Object.keys(x.args).sort()).toEqual(["contacts", "dry_run", "list_ids"]);
+    const noms = (imports()[0].args.contacts as Record<string, string>[]).map((x) => x.nom_affiche);
+    expect(noms[0]).toBe("Au Bon Accueil");
+    // Inconnues de la base maître : aucun nom plutôt qu'un nom douteux.
+    expect(noms.slice(1).every((n) => n === undefined)).toBe(true);
     expect(await lignesTracees()).toBe(50);
     const e = (await lr.etatListe(a, { segmentId: s })).reliee!;
     expect(e).toMatchObject({ a_ajouter: 0, en_cours: false, derniere: { entres: 5, ecartes: {} } });

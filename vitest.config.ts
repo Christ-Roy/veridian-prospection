@@ -19,6 +19,8 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "src"),
+      // Le plus précis d'abord : l'alias du dessous remplacerait le début du chemin.
+      "@veridian/shared/texte": path.resolve(__dirname, "./shared/shared/texte"),
       "@veridian/shared": path.resolve(__dirname, "./shared/shared/index.ts"),
     },
   },

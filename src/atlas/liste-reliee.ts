@@ -20,7 +20,7 @@ import { RefusLiaison } from "@/lib/liaisons/erreurs";
 import { prisma } from "@/lib/prisma";
 
 import { reserverExport } from "./extraction";
-import { contactMail, importer, listesMail, PAGE_MAIL, preparer, retirer, type Appel, type Pret } from "./liaisons";
+import { contactMail, importer, listesMail, nomsAffiches, PAGE_MAIL, preparer, retirer, type Appel, type Pret } from "./liaisons";
 import * as seg from "./segments";
 import { sourceMarche } from "./source";
 
@@ -244,7 +244,8 @@ export async function mettreAJourListe(a: Appel, e: { geste: string; page: numbe
           if (lues.length) {
             // La clé suit le contenu : une reprise du même lot est sans effet chez Mail, un lot différent n'est pas refusé.
             const cle = `${e.geste}:liste:${createHash("sha256").update(lues.map((l) => l.siren).join()).digest("hex").slice(0, 16)}`;
-            const m = await importer(p, lues.map((l) => contactMail(l, s.nom)), r.listeId, false, "segment.mettre_a_jour_liste", cle);
+            const noms = await nomsAffiches(lues);
+            const m = await importer(p, lues.map((l) => contactMail(l, s.nom, noms)), r.listeId, false, "segment.mettre_a_jour_liste", cle);
             ecartes = m.ecartes;
             ajoutes = Math.max(0, lues.length - Object.values(ecartes).reduce((x, n) => x + n, 0));
             // Écartés compris : ce que Mail a refusé (désinscrit, adresse morte) ne se repropose pas à chaque mise à jour.

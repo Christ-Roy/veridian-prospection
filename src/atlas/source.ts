@@ -126,6 +126,8 @@ export interface SourceMarche {
   sirensEnvoyables(filtre: unknown, scoring: unknown, plafond: number): Promise<{ sirens: string[]; total: number; version: string }>;
   /** Coordonnées de ces SIREN, relues maintenant : ceux qui ne sont plus envoyables n'y sont pas. */
   extraire(sirens: readonly string[]): Promise<LigneExtraite[]>;
+  /** Enseigne et forme juridique de ces SIREN (base maître), pour écrire leur nom dans un mail. */
+  enseignes(sirens: readonly string[]): Promise<Map<string, { enseigne: string | null; forme: string | null }>>;
   /** Parmi ces SIREN, ceux encore envoyables maintenant, sans lire aucune coordonnée (liste reliée). */
   encoreEnvoyables(sirens: readonly string[]): Promise<string[]>;
   /** Fiche prospectable pour le CRM, null sinon. Sans email utilisable, elle reste envoyable (appel à froid). */
@@ -585,6 +587,12 @@ export class SourceClickHouse implements SourceMarche {
     }));
   }
 
+  async enseignes(sirens: readonly string[]) {
+    if (!sirens.length) return new Map<string, { enseigne: string | null; forme: string | null }>();
+    const r = await this.requete<{ siren: string; trade_name: string; legal_form: string }>(`SELECT siren, trade_name, toString(legal_form) AS legal_form FROM ${TABLE_MAITRE} WHERE siren IN {s:Array(String)}`, { s: { type: "Array(String)", valeur: [...sirens] } });
+    return new Map(r.map((l) => [String(l.siren), { enseigne: l.trade_name || null, forme: l.legal_form || null }]));
+  }
+
   async encoreEnvoyables(sirens: readonly string[]): Promise<string[]> {
     if (!sirens.length) return [];
     const r = await this.requete<{ siren: string }>(
@@ -1006,6 +1014,10 @@ export class SourceSimulee implements SourceMarche {
         siren: String(l.siren), email: String(l.email), domaine: l.site ? String(l.site) : null, raison_sociale: String(l.nom), dirigeant: null, role_dirigeant: null,
         activite: null, naf: String(l.naf), code_postal: String(l.code_postal), commune: String(l.commune), departement: String(l.departement), telephone: l.telephone ? String(l.telephone) : null,
       }));
+  }
+
+  async enseignes() {
+    return new Map<string, { enseigne: string | null; forme: string | null }>();
   }
 
   async encoreEnvoyables(sirens: readonly string[]): Promise<string[]> {

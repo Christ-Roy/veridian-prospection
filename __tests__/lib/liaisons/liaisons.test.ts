@@ -110,6 +110,9 @@ test("sans dirigeant ni email : société seule ; aucun champ vide envoyé ; le 
   expect(JSON.stringify(envoiCrm({ ...LIGNE, email: null, telephone: "0400000000" }))).toContain("Téléphone : 0400000000");
   expect(Object.values(contactMail(LIGNE, "S")).every((v) => v !== null && v !== "")).toBe(true);
   expect(contactMail(LIGNE, "S")).not.toHaveProperty("job_title");
+  expect(contactMail(LIGNE, "S")).not.toHaveProperty("nom_affiche");
+  expect(contactMail(LIGNE, "S", new Map([[LIGNE.siren, "Garage du Centre"]]))).toMatchObject({ raison_sociale: LIGNE.raison_sociale, nom_affiche: "Garage du Centre", entreprise: "le Garage du Centre", de_entreprise: "du Garage du Centre" });
+  for (const k of ["entreprise", "de_entreprise"]) expect(contactMail(LIGNE, "S", new Map([[LIGNE.siren, null]]))).not.toHaveProperty(k);
 });
 
 describe("route", () => {

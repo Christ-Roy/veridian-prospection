@@ -36,6 +36,7 @@ const nextConfig: NextConfig = {
   turbopack: {
     resolveAlias: {
       "@veridian/shared": "./shared/shared/index.ts",
+      "@veridian/shared/texte/nom-entreprise": "./shared/shared/texte/nom-entreprise.ts",
     },
   },
 };
