@@ -10,6 +10,11 @@ const s = vi.hoisted(() => ({ user: null as null | { id: string; email: string }
 vi.mock("@/lib/auth-config", () => ({ auth: async () => (s.user ? { user: s.user } : null) }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: (n: string) => (n === "veridian-espace" && s.cookie ? { value: s.cookie } : undefined) }) }));
 
+const jeton = vi.hoisted(() => ({ hubUserId: "", tenantId: null as string | null }));
+vi.mock("@/lib/mcp/jeton-hub", async (vrai) => ({ ...(await vrai<object>()), audienceAnnoncee: () => [], verifierJetonHub: async () => ({ ...jeton, email: "x@exemple.invalid", clientId: null, clientNom: null }) }));
+vi.mock("@/atlas/liste-reliee", async (vrai) => ({ ...(await vrai<object>()), listesAMettreAJour: async (t: string) => [{ segmentId: t, segmentNom: "Témoin", nombre: 1 }] }));
+
+import { POST as mcp } from "@/app/api/mcp/route";
 import { GET, POST } from "@/app/api/espaces/route";
 import { espacesDe } from "@/lib/auth/espaces";
 import { getUserContext, invalidateAllUserContexts, invalidateUserContext } from "@/lib/auth/user-context";
@@ -19,6 +24,7 @@ import * as seg from "@/atlas/segments";
 const id = randomUUID().slice(0, 8);
 const U: Record<string, { id: string; email: string }> = {}, T: Record<string, string> = {}, W: Record<string, string> = {};
 beforeAll(async () => {
+  process.env.ATLAS_SIMULE = "1"; // sans source ODH, les outils Atlas sont cachés
   for (const n of ["patron", "membre", "etranger"]) {
     const email = `esp-${n}-${id}@exemple.invalid`;
     const u = await prisma.user.create({ data: { email } });
@@ -44,7 +50,7 @@ const choisir = (espace: unknown, h: Record<string, string> = {}) => POST(new Ne
 
 test("un membre invité voit les deux organisations, avec son rôle et le nombre de membres", async () => {
   expect(await (await GET()).json()).toEqual({ courant: T.membre, espaces: expect.arrayContaining([
-    { id: T.patron, nom: "Espace patron", role: "viewer", membres: 2 }, { id: T.membre, nom: "Espace membre", role: "owner", membres: 1 }]) });
+    { id: T.patron, nom: "Espace patron", role: "viewer", membres: 2, hubTenantId: null }, { id: T.membre, nom: "Espace membre", role: "owner", membres: 1, hubTenantId: null }]) });
   expect((await espacesDe(U.etranger.id)).map((e) => e.id)).toEqual([T.etranger]);
 });
 test("il choisit l'organisation : ses segments, son rôle, et pas ses droits d'ailleurs", async () => {
@@ -58,6 +64,33 @@ test("il choisit l'organisation : ses segments, son rôle, et pas ses droits d'a
   expect(JSON.stringify(await seg.listerArbre(ctx.tenantId))).toContain("Marché commun");
   s.cookie = T.membre;
   expect((await getUserContext())!.isAdmin).toBe(true);
+});
+test("apercu_espace répond pour l'organisation signée par le Hub, avec les droits de la personne LÀ, jamais pour son espace par défaut", async () => {
+  const hub = { patron: randomUUID(), etranger: randomUUID() };
+  await prisma.tenant.update({ where: { id: T.patron }, data: { hubTenantId: hub.patron } });
+  await prisma.tenant.update({ where: { id: T.etranger }, data: { hubTenantId: hub.etranger } });
+  jeton.hubUserId = randomUUID();
+  await prisma.user.update({ where: { id: U.membre.id }, data: { hubUserId: jeton.hubUserId } });
+  const appeler = async (tenantId: string | null) => {
+    jeton.tenantId = tenantId;
+    const r = await mcp(new NextRequest("https://x/api/mcp", { method: "POST", headers: { authorization: "Bearer a.b.c", "content-type": "application/json", "x-veridian-mcp-appel": "programme" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "apercu_espace", arguments: {} } }) }));
+    return { s: r.status, j: await r.json() };
+  };
+  const lu = async (tenantId: string | null) => (await appeler(tenantId)).j.result.structuredContent as { indicateurs: { valeur: number }[]; elements: { titre: string }[]; a_faire: { chemin: string }[] };
+  const chezLui = await lu(null);
+  expect([chezLui.indicateurs[0].valeur, chezLui.a_faire.map((x) => x.chemin)]).toEqual([0, [`/?segment=${T.membre}`]]);
+  // Lecteur chez le patron : ses segments, et aucun geste à faire.
+  const invite = await lu(hub.patron);
+  expect([invite.elements.map((x) => x.titre), invite.a_faire]).toEqual([["Marché commun"], []]);
+  const role = (r: string) => prisma.workspaceMember.update({ where: { workspaceId_userId: { workspaceId: W.patron, userId: U.membre.id } }, data: { role: r } });
+  await role("member");
+  invalidateAllUserContexts();
+  expect((await lu(hub.patron)).a_faire.map((x) => x.chemin)).toEqual([`/?segment=${T.patron}`]);
+  await role("viewer");
+  for (const [t, code] of [[hub.etranger, "tenant_forbidden"], [randomUUID(), "tenant_not_linked"]] as const) {
+    const r = await appeler(t);
+    expect([r.s, JSON.stringify(r.j).includes(code)]).toEqual([403, true]);
+  }
 });
 test("qui a fait quoi : le nom de la personne, à défaut le début de son adresse ; une IA garde son libellé", async () => {
   const g = await seg.creerSegment(T.patron, { nom: "Auteurs", filtre: { conditions: [{ champ: "departement", op: "dans", valeur: ["42"] }] } }, { id: U.patron.id, via: "interface" });

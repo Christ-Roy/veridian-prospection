@@ -4,9 +4,12 @@
  */
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-const db = vi.hoisted(() => ({ segments: [] as { id: string; tenantId: string; nom: string; updatedAt: Date; deletedAt: Date | null }[], comptes: 0 }));
+const db = vi.hoisted(() => ({ segments: [] as { id: string; tenantId: string; nom: string; updatedAt: Date; deletedAt: Date | null }[], comptes: 0, plan: "pro" }));
+const listes = vi.hoisted(() => ({ lire: (async () => []) as (t: string) => Promise<{ segmentId: string; segmentNom: string; nombre: number }[] | null> }));
+vi.mock("@/atlas/liste-reliee", async (vrai) => ({ ...(await vrai<object>()), listesAMettreAJour: (t: string) => listes.lire(t) }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    tenant: { findUnique: async () => ({ plan: db.plan }) },
     atlasSegment: {
       findMany: async ({ where }: { where: { tenantId: string; deletedAt: null } }) =>
         db.segments
@@ -28,6 +31,7 @@ vi.mock("@/atlas/source", () => ({
 }));
 
 import { APERCU_TTL_MS, apercuEspace, viderApercu } from "@/atlas/apercu";
+import { cheminSegment, segmentDemande } from "@/atlas/lien-segment";
 import { OUTILS_ATLAS } from "@/atlas/outils-mcp";
 
 const T = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -38,6 +42,8 @@ const ajoute = (tenantId: string, id: string, nom: string, minutes: number, dele
 beforeEach(() => {
   db.segments.length = 0;
   db.comptes = 0;
+  db.plan = "pro";
+  listes.lire = async () => [];
   viderApercu();
 });
 
@@ -50,7 +56,7 @@ describe("apercu_espace", () => {
 
   test("espace vide : un indicateur à 0 et la phrase `vide`, aucune requête ODH", async () => {
     const r = await apercuEspace(T);
-    expect(r).toEqual({ indicateurs: [{ libelle: "Segments", valeur: 0 }], elements: [], vide: "Aucun segment pour l'instant : créez votre première cible." });
+    expect(r).toEqual({ indicateurs: [{ libelle: "Segments", valeur: 0 }], elements: [], vide: "Aucun segment pour l'instant : créez votre première cible.", a_faire: [] });
     expect(db.comptes).toBe(0);
   });
 
@@ -102,5 +108,51 @@ describe("apercu_espace", () => {
     const r = await apercuEspace(T);
     expect(r.elements.find((e) => e.titre === "Filtre cassé")?.detail).toBe("compte indisponible pour l'instant");
     expect(r.indicateurs[1].valeur).toBe(1001);
+  });
+});
+
+describe("a_faire : ce qui attend un geste de la personne (01/01/2027)", () => {
+  const ID = "3f2a1b4c-0000-4000-8000-00000000000a";
+  const ligne = (nombre: number, segmentNom = "Vétérinaires du Rhône") => ({ segmentId: ID, segmentNom, nombre });
+
+  test("3 lignes au plus, dans la forme du contrat du Hub : libellé de 80 caractères sans le nombre, entier, chemin relatif", async () => {
+    listes.lire = async () => [ligne(12, `Vétérinaires\n${"x".repeat(120)}`), ligne(4), ligne(3), ligne(2)];
+    const l = (await apercuEspace(T, Date.now(), true)).a_faire!;
+    expect(l.map((x) => x.nombre)).toEqual([12, 4, 3]);
+    for (const x of l) {
+      expect(Object.keys(x).sort()).toEqual(["chemin", "libelle", "nombre"]);
+      expect(x.libelle.length).toBeLessThanOrEqual(80);
+      expect(x.libelle).not.toMatch(/[\n\r]/);
+      expect(x.chemin).toMatch(/^\/(?!\/)[^\s]{0,199}$/);
+      expect(x.chemin).not.toContain("..");
+    }
+    expect(l[1].libelle).toBe("Liste Mail à mettre à jour : Vétérinaires du Rhône");
+    // Un nom trop long se coupe entre deux mots.
+    listes.lire = async () => [ligne(1, "Cabinets vétérinaires et cliniques animalières de la région Auvergne")];
+    expect((await apercuEspace(T, Date.now(), true)).a_faire![0].libelle).toBe("Liste Mail à mettre à jour : Cabinets vétérinaires et cliniques animalières de…");
+  });
+
+  test("le lien produit est celui que l'écran ouvre ; toute autre valeur est ignorée", () => {
+    expect(segmentDemande(new URL(cheminSegment(ID), "https://x.invalid").search)).toBe(ID);
+    for (const q of ["", "?segment=", "?segment=1", "?segment=//evil.fr", `?segment=${ID}x`, "?siren=123456789"]) expect(segmentDemande(q), q).toBeNull();
+  });
+
+  test("lecture ratée, trop longue, ou trop de listes : champ absent, jamais une liste vide ; le reste de l'aperçu sort", async () => {
+    ajoute(T, "s1", "Plombiers", 1);
+    for (const lire of [async () => Promise.reject(new Error("ODH")), async () => null, () => new Promise<never>(() => {})]) {
+      listes.lire = lire;
+      const r = await apercuEspace(T, Date.now(), true);
+      expect(r).not.toHaveProperty("a_faire");
+      expect(r.elements).toHaveLength(1);
+    }
+  });
+
+  test("qui ne peut pas mettre à jour n'a rien à faire : lecteur (rien n'est même lu), plan sans envoi", async () => {
+    let lues = 0;
+    listes.lire = async () => (lues++, [ligne(4)]);
+    expect((await apercuEspace(T)).a_faire).toEqual([]);
+    expect(lues).toBe(0);
+    db.plan = "freemium";
+    expect((await apercuEspace(T, Date.now(), true)).a_faire).toEqual([]);
   });
 });

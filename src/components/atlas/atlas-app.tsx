@@ -16,6 +16,8 @@ import { LIAISONS_ETEINTES, lireEtat, lireReprise, type EtatLiaisons } from "./l
 import { MenuCompte } from "./menu-compte";
 import { BoutonMonIA, FenetreMonIA } from "./mon-ia";
 import type { AffichageMonIA } from "@/lib/hub/ia-etat";
+import { segmentDemande } from "@/atlas/lien-segment";
+
 import { BandeListeReliee, DialogueRelier } from "./liste-reliee";
 import { MenuExport } from "./menu-export";
 import { DialogueCreation, type Creation } from "./dialogues";
@@ -594,6 +596,16 @@ export function AtlasApp() {
     setVolet({ type: "fiche", siren, nom: t("sirenName", { siren }) });
     window.history.replaceState(null, "", "/");
   }, [t]);
+  // Lien du tableau de bord du Hub vers un segment : /?segment=… Inconnu ici (supprimé, autre espace) : l'accueil, sans rien ouvrir.
+  const lienLu = useRef(false);
+  useEffect(() => {
+    if (lienLu.current || !arbre) return;
+    lienLu.current = true;
+    const id = segmentDemande(window.location.search);
+    if (!id) return;
+    window.history.replaceState(null, "", "/");
+    if (arbre.segments.some((s) => s.id === id)) choisir(id);
+  }, [arbre, choisir]);
   // Retour d'un rebond par le Hub : on rouvre ce que l'utilisateur faisait, il confirme lui-même l'envoi.
   const repris = useRef(false);
   useEffect(() => {

@@ -53,8 +53,8 @@ const id = randomUUID().slice(0, 8);
 
 // ---------------------------------------------------------------- les simulés
 
-type Etat = { poignees: Map<string, { user: string; tenant: string }>; nonces: Set<string>; jetons: Map<string, { tenant: string; cible: string; scope: string }>; paire: Record<string, boolean>; forcer: null | { status: number; corps: unknown }; tenantRendu: string | null; etats: Record<string, string> | "panne"; demandes: { cible: string; motif: string; headers: IncomingMessage["headers"] }[] };
-const hub: Etat = { poignees: new Map(), nonces: new Set(), jetons: new Map(), paire: {}, forcer: null, tenantRendu: null, etats: {}, demandes: [] };
+type Etat = { poignees: Map<string, { user: string; tenant: string }>; nonces: Set<string>; jetons: Map<string, { tenant: string; cible: string; scope: string }>; paire: Record<string, boolean>; plafond: string | null; forcer: null | { status: number; corps: unknown }; tenantRendu: string | null; etats: Record<string, string> | "panne"; demandes: { cible: string; motif: string; headers: IncomingMessage["headers"] }[] };
+const hub: Etat = { poignees: new Map(), nonces: new Set(), jetons: new Map(), paire: {}, plafond: null, forcer: null, tenantRendu: null, etats: {}, demandes: [] };
 const crm = { fiches: new Map<string, string>(), appels: 0, corbeille: new Set<string>(), tenants: new Set<string>(), panne: 0, lenteur: 0, refus: [] as [number, string][], echecs: new Map<string, string>(), oubli: false, droits: false, cles: [] as string[], sse: false };
 const mail = { contacts: new Map<string, Record<string, unknown>>(), listes: new Map<string, string>(), appels: [] as { outil: string; args: Record<string, unknown>; cle: string }[], mails: 0, desinscrits: new Set<string>(), sequence: new Set<string>(), sautePage: 0, ment: "" as "" | "dry_run" | "http", garde: new Map<string, string>(), tenants: new Set<string>() };
 
@@ -179,6 +179,7 @@ beforeAll(async () => {
     if (hub.forcer) return { status: hub.forcer.status, corps: hub.forcer.corps, entetes: { "Retry-After": "30" } };
     const p = hub.poignees.get(d.subject_grant);
     if (!p) return { status: 403, corps: { error: "grant_invalid" } };
+    if (hub.plafond === d.scope) return { status: 429, corps: { error: "rate_limited" }, entetes: { "Retry-After": "60" } };
     if (hub.paire[d.scope] === false) return { status: 403, corps: { error: "integration_off" } };
     if (hub.paire[d.audience] === false) return { status: 403, corps: { error: "integration_off" } };
     if (d.audience === "crm" ? d.scope !== "crm:societe.ecrire crm:tache.ecrire" : !["notifuse:contacts.ecrire", "notifuse:listes.retirer"].includes(d.scope)) return { status: 403, corps: { error: "pair_not_allowed" } };
@@ -202,7 +203,7 @@ beforeEach(async () => {
   await prisma.atlasExtraction.deleteMany({ where: { tenantId: { in: tenants() } } });
   await prisma.sessionDelegation.deleteMany({ where: { userId: { in: Object.values(T).map((x) => x.u) } } });
   await prisma.compteur.deleteMany({ where: { cle: { in: Object.values(T).map((x) => `sso:issue-magic-link:${x.hubUser}`) } } });
-  Object.assign(hub, { poignees: new Map(), jetons: new Map(), paire: {}, forcer: null, tenantRendu: null, etats: {}, demandes: [] });
+  Object.assign(hub, { poignees: new Map(), jetons: new Map(), paire: {}, plafond: null, forcer: null, tenantRendu: null, etats: {}, demandes: [] });
   Object.assign(crm, { fiches: new Map(), appels: 0, corbeille: new Set(), tenants: new Set(Object.values(T).map((x) => x.hub)), panne: 0, lenteur: 0, refus: [], echecs: new Map(), oubli: false, droits: false, cles: [], sse: false });
   Object.assign(mail, { contacts: new Map(), listes: new Map([["reserve", "Réserve"]]), appels: [], desinscrits: new Set(), sequence: new Set(), sautePage: 0, ment: "", garde: new Map() });
   process.env.ATLAS_LISTE_RETRAIT = "";
@@ -392,6 +393,7 @@ describe("fiche vers le CRM", () => {
     ["not_member", 403, "membre_requis"],
     ["tenant_suspended", 403, "tenant_suspendu"],
     ["app_not_open", 403, "app_non_ouverte"],
+    ["organisation_fournisseur", 403, "fournisseur_requis"],
     ["rate_limited", 429, "plafond"],
     ["invalid_signature", 401, "hub_refus"],
     ["inconnu", 500, "hub_refus"],
@@ -753,6 +755,26 @@ describe("liste de Mail reliée à un segment (VER-323)", () => {
     expect(await lignesTracees()).toBe(0);
   });
 
+  test("ce qui attend un clic, pour le tableau de bord du Hub : le nombre que l'écran montre, sans rien écrire ni retirer", async () => {
+    const { a, s } = await relie();
+    const lire = () => lr.listesAMettreAJour(a.ctx.tenantId);
+    expect(await lire()).toEqual([{ segmentId: s, segmentNom: (await prisma.atlasSegment.findUniqueOrThrow({ where: { id: s } })).nom, nombre: 45 }]);
+    await maj(a, s);
+    expect(await lire()).toEqual([]);
+    // Retrait éteint : un clic n'y ferait rien, rien n'attend. Allumé : il attend le clic.
+    odh.horsFiltre = new Set(["100000001", "100000002"]);
+    odh.bloques.add("100000002");
+    expect(await lire()).toEqual([]);
+    process.env.ATLAS_LISTE_RETRAIT = "1";
+    const avant = mail.appels.length;
+    expect(await lire()).toMatchObject([{ nombre: 2 }]);
+    expect(mail.appels).toHaveLength(avant);
+    expect(mail.contacts.size).toBe(45);
+    expect(await lr.listesAMettreAJour(randomUUID())).toEqual([]);
+    process.env.ATLAS_LISTE_RELIEE = "";
+    expect(await lire()).toEqual([]);
+  });
+
   describe("sorties (ATLAS_LISTE_RETRAIT)", () => {
     const retraits = () => mail.appels.filter((x) => x.outil === "listes.retirer").map((x) => x.args.sirens as string[]);
     const nettoyer = (a: li.Appel, segmentId: string) => lr.nettoyerListe(a, { geste: randomUUID(), segmentId });
@@ -827,6 +849,17 @@ describe("liste de Mail reliée à un segment (VER-323)", () => {
       mail.ment = "dry_run";
       await expect(maj(x.a, x.s)).rejects.toEqual(refus("reponse_invalide"));
       expect(await etat(x)).toMatchObject({ membres: 50, a_sortir: 1 });
+    });
+
+    test("trop de demandes au Hub en plein retrait : « patientez », pas « non autorisé » ; les ajouts restent, le clic suivant finit", async () => {
+      const x = await pleine();
+      odh.horsFiltre = new Set(["100000001"]);
+      odh.n = 50;
+      hub.plafond = "notifuse:listes.retirer";
+      await expect(maj(x.a, x.s)).rejects.toEqual(refus("plafond"));
+      expect(await etat(x)).toMatchObject({ a_ajouter: 0, a_sortir: 1, membres: 50, en_cours: false });
+      hub.plafond = null;
+      expect(await maj(x.a, x.s)).toMatchObject({ entres: 0, sortis: 1, retrait_refuse: false });
     });
 
     test("réglage éteint : rien ne part, ni au clic ni à l'ouverture", async () => {

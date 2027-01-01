@@ -270,10 +270,11 @@ const OUTILS_BRUTS: Outil[] = [
     title: "Aperçu de l'espace",
     description:
       "Aperçu court pour le tableau de bord du Hub : nombre de segments, entreprises contactables, et les 5 segments les plus récents avec leur compte. " +
-      "Sans argument, lecture seule, sans aucune coordonnée. Mis en cache 60 s.",
+      "Sans argument, lecture seule, sans aucune coordonnée. Mis en cache 60 s.\n" +
+      "`a_faire` : ce qui attend un geste de la personne (libellé, nombre, lien) ; vide = rien à faire, absent = inconnu.",
     input: z.object({}),
     annotations: LECTURE,
-    run: lisible(async (_a, c) => apercuEspace(c.ctx.tenantId)),
+    run: lisible(async (_a, c) => apercuEspace(c.ctx.tenantId, Date.now(), peutEcrire(c))),
   },
   {
     name: "societe_chercher",

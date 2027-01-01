@@ -118,6 +118,31 @@ export async function etatListe(a: Appel, e: { segmentId: string }) {
   };
 }
 
+/** Au-delà, l'aperçu se tait plutôt que de lire tout l'espace. */
+const LISTES_APERCU_MAX = 8;
+/**
+ * Les listes qui attendent un clic, avec ce que ce clic changerait (`apercu_espace`, tableau de bord du Hub). Lecture seule : rien n'est
+ * retiré, même ce qui partirait à l'ouverture du segment. Une mise à jour en cours ou un segment trop grand n'attendent aucun clic.
+ * null : trop de listes pour le dire. Une lecture ratée lève : l'appelant dit « je ne sais pas », jamais « rien à faire ».
+ */
+export async function listesAMettreAJour(tenantId: string): Promise<{ segmentId: string; segmentNom: string; nombre: number }[] | null> {
+  if (!listeRelieeOuverte()) return [];
+  const listes = await prisma.atlasListeMail.findMany({ where: { tenantId, segment: { deletedAt: null } }, include: { segment: { select: { nom: true } } }, take: LISTES_APERCU_MAX + 1 });
+  if (listes.length > LISTES_APERCU_MAX) return null;
+  const lues = await Promise.all(
+    listes
+      .filter((r) => !occupee(r))
+      .map(async (r) => {
+        const x = await ecart(tenantId, r).catch((err) => {
+          if (err instanceof RefusLiaison && err.code === "segment_trop_grand") return null;
+          throw err;
+        });
+        return { segmentId: r.segmentId, segmentNom: r.segment.nom, nombre: x ? x.entrants.length + (retraitOuvert() ? x.sortants.length : 0) : 0 };
+      }),
+  );
+  return lues.filter((l) => l.nombre > 0).sort((a, b) => b.nombre - a.nombre);
+}
+
 export async function relierListe(a: Appel, e: { segmentId: string; listeId: string }) {
   ouvrir();
   await preparer(a, "notifuse");

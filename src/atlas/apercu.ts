@@ -7,9 +7,15 @@
  * aussitôt, quel que soit le conteneur qui répond (25/12 : un cache par espace montrait « aucun segment » juste après une
  * création, et deux pods rendaient deux réponses). Seuls les comptes d'ODH sont gardés 60 s, par segment ET par date de
  * modification : un segment modifié est recompté tout de suite.
+ * `a_faire` (01/01/2027, demande de la parente) : ce qui attend un geste de CETTE personne, 3 lignes au plus. Liste vide : rien à faire.
+ * Champ absent : on ne sait pas (lecture ratée ou trop longue), jamais un 0 à la place.
  */
 import { prisma } from "@/lib/prisma";
 
+import { peutExporter } from "@/atlas/export";
+
+import { cheminSegment } from "./lien-segment";
+import { listesAMettreAJour } from "./liste-reliee";
 import * as seg from "./segments";
 import { sourceMarche } from "./source";
 
@@ -22,15 +28,51 @@ export type Apercu = {
   indicateurs: { libelle: string; valeur: number; detail?: string }[];
   elements: { titre: string; detail: string }[];
   vide?: string;
+  a_faire?: LigneAFaire[];
 };
+
+/** `libelle` sans le nombre, 80 caractères au plus ; `chemin` relatif à l'app. */
+export type LigneAFaire = { libelle: string; nombre: number; chemin: string };
+const A_FAIRE_MAX = 3;
+/** L'aperçu entier tient en une seconde : au-delà, il part sans `a_faire`. */
+export const A_FAIRE_MS = 900;
 
 const fr = (n: number) => n.toLocaleString("fr-FR").replace(/ | /g, " ");
 const borne = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
+/** Coupe entre deux mots, sauf si un seul mot occupe presque tout. */
+const couper = (s: string, n: number) => {
+  if (s.length <= n) return s;
+  const debut = s.slice(0, n - 1), espace = debut.lastIndexOf(" ");
+  return `${(s[n - 1] === " " || espace < n * 0.6 ? debut : debut.slice(0, espace)).replace(/[\s,;:.(-]+$/, "")}…`;
+};
+
 /** Pour les tests : vide le cache. */
 export const viderApercu = () => comptesEnCache.clear();
 
-export async function apercuEspace(tenantId: string, maintenant = Date.now()): Promise<Apercu> {
+/** Seule attente réelle aujourd'hui : une liste Mail reliée dont le segment a bougé. `peutAgir` : la personne peut écrire ici. */
+async function aFaire(tenantId: string, peutAgir: boolean): Promise<LigneAFaire[] | undefined> {
+  if (!peutAgir) return [];
+  const lire = async () => {
+    const listes = await listesAMettreAJour(tenantId);
+    if (!listes) return undefined;
+    if (!listes.length) return [];
+    // Sans plan payant, la mise à jour est refusée : rien n'attend cette personne.
+    const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { plan: true } });
+    if (!peutExporter(t?.plan)) return [];
+    return listes.slice(0, A_FAIRE_MAX).map((l) => ({ libelle: couper(`Liste Mail à mettre à jour : ${l.segmentNom.replace(/\s+/g, " ").trim()}`, 80), nombre: l.nombre, chemin: cheminSegment(l.segmentId) }));
+  };
+  let minuteur: ReturnType<typeof setTimeout> | undefined;
+  const trop = new Promise<undefined>((r) => (minuteur = setTimeout(() => r(undefined), A_FAIRE_MS)));
+  try {
+    return await Promise.race([lire().catch(() => undefined), trop]);
+  } finally {
+    clearTimeout(minuteur);
+  }
+}
+
+export async function apercuEspace(tenantId: string, maintenant = Date.now(), peutAgir = false): Promise<Apercu> {
+  const attente = aFaire(tenantId, peutAgir);
   // Une seule lecture : un espace a peu de segments (quelques dizaines), le nombre et les 5 plus récents en sortent.
   const tous = await prisma.atlasSegment.findMany({ where: { tenantId, deletedAt: null }, orderBy: { updatedAt: "desc" }, select: { id: true, nom: true, updatedAt: true } });
   const nombre = tous.length;
@@ -72,5 +114,6 @@ export async function apercuEspace(tenantId: string, maintenant = Date.now()): P
       })),
     };
   }
-  return valeur;
+  const lignes = await attente;
+  return lignes ? { ...valeur, a_faire: lignes } : valeur;
 }
