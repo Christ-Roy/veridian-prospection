@@ -127,8 +127,10 @@ export function BandeListeReliee({ segmentId, signal }: { segmentId: string; sig
   const occupe = avancement !== null;
   const gardes = Object.values(r.derniere?.gardes ?? {}).reduce((a, n) => a + n, 0);
   const sortir = r.sorties_appliquees ? r.a_sortir : 0;
+  /** Un clic changerait quelque chose : seule raison d'accentuer la ligne et de montrer le bouton. */
+  const aFaire = occupe || (!r.trop_grand && r.a_ajouter + sortir > 0);
   return (
-    <section className="banner reliee" aria-label={t("titre")}>
+    <section className={aFaire || r.trop_grand ? "banner reliee" : "banner reliee calme"} aria-label={t("titre")}>
       <div>
         <p>
           {t.rich("liste", { nom: r.liste.nom, b: (c) => <b>{c}</b> })} {date ? t("majLe", { date }) : t("jamais")}
@@ -137,7 +139,7 @@ export function BandeListeReliee({ segmentId, signal }: { segmentId: string; sig
           {r.derniere && gardes > 0 && ` ${t("gardees", { n: gardes })}`}
         </p>
         <p role="status">
-          {occupe ? t("avancement", { n: avancement.entres, sortis: avancement.sortis }) : r.trop_grand ? t("tropGrand") : r.a_ajouter ? t("aAjouter", { n: r.a_ajouter }) : t("rienAAjouter")}
+          {occupe ? t("avancement", { n: avancement.entres, sortis: avancement.sortis }) : r.trop_grand ? t("tropGrand") : r.a_ajouter ? t("aAjouter", { n: r.a_ajouter }) : r.a_sortir ? "" : t("aJour")}
           {!occupe && r.a_sortir > 0 && ` ${t(r.sorties_appliquees ? "aRetirer" : "aSortir", { n: r.a_sortir })}`}
           {!occupe && r.dont_non_prospectables > 0 && ` ${t("nonProspectables", { n: r.dont_non_prospectables })}`}
           {!occupe && r.en_envoi > 0 && ` ${t("enEnvoi", { n: r.en_envoi })}`}
@@ -150,9 +152,11 @@ export function BandeListeReliee({ segmentId, signal }: { segmentId: string; sig
         <button type="button" className="btn ghost" disabled={occupe} onClick={() => void delier()}>
           {t("delier")}
         </button>
-        <button type="button" className="btn pri" disabled={occupe || r.trop_grand || !(r.a_ajouter + sortir)} onClick={() => void mettreAJour()}>
-          {occupe ? t("miseAJour") : t("mettreAJour")}
-        </button>
+        {aFaire && (
+          <button type="button" className="btn pri" disabled={occupe} onClick={() => void mettreAJour()}>
+            {occupe ? t("miseAJour") : t("mettreAJour")}
+          </button>
+        )}
       </div>
     </section>
   );

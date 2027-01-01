@@ -58,7 +58,7 @@
     "avancement": "Updating: {n, plural, one {# added} other {# added}}{sortis, plural, =0 {} other {, # removed}}…",
     "tropGrand": "This segment has more than 20,000 contactable companies: narrow it to update the list.",
     "aAjouter": "{n, plural, one {# company to add.} other {# companies to add.}}",
-    "rienAAjouter": "Nothing to add.",
+    "aJour": "The list is up to date.",
     "aSortir": "{n, plural, one {# to remove, not applied yet: it stays in the list.} other {# to remove, not applied yet: they stay in the list.}}",
     "nonProspectables": "{n, plural, one {Including # that can no longer be contacted (closed or unusable address).} other {Including # that can no longer be contacted (closed or unusable address).}}",
     "mettreAJour": "Update the list",

@@ -58,7 +58,7 @@
     "avancement": "Mise à jour en cours : {n, plural, one {# ajoutée} other {# ajoutées}}{sortis, plural, =0 {} one {, # retirée} other {, # retirées}}…",
     "tropGrand": "Ce segment dépasse 20 000 entreprises contactables : resserrez-le pour mettre la liste à jour.",
     "aAjouter": "{n, plural, one {# entreprise à ajouter.} other {# entreprises à ajouter.}}",
-    "rienAAjouter": "Rien à ajouter.",
+    "aJour": "La liste est à jour.",
     "aSortir": "{n, plural, one {# à sortir, pas encore appliqué : elle reste dans la liste.} other {# à sortir, pas encore appliqué : elles restent dans la liste.}}",
     "nonProspectables": "{n, plural, one {Dont # qui ne se prospecte plus (fermée ou adresse inutilisable).} other {Dont # qui ne se prospectent plus (fermées ou adresse inutilisable).}}",
     "mettreAJour": "Mettre à jour la liste",
