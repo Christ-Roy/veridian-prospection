@@ -139,7 +139,7 @@ jobs:
       - name: Upload SARIF to GitHub Security tab
         if: always() && steps.build.outcome == 'success'
         continue-on-error: true  # repo privé peut bloquer l'upload, scan reste autoritaire
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: 'trivy-results.sarif'
           category: 'trivy-prospection'
