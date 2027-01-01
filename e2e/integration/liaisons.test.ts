@@ -174,7 +174,11 @@ beforeAll(async () => {
       const p = hub.poignees.get(d.subject_grant);
       if (!p) return { status: 403, corps: { error: "grant_invalid" } };
       if (hub.etats === "panne") return { status: 500, corps: {} };
-      return { status: 200, corps: { tenant_id: hub.tenantRendu ?? p.tenant, paires: Object.entries(hub.etats).map(([audience, etat]) => ({ audience, etat, portees: [] })) } };
+      return { status: 200, corps: { tenant_id: hub.tenantRendu ?? p.tenant, paires: [
+        ...Object.entries(hub.etats).map(([audience, etat]) => ({ audience, etat, portees: audience === "crm" ? ["crm:societe.ecrire", "crm:tache.ecrire"] : ["notifuse:contacts.ecrire"] })),
+        // Comme le vrai Hub : le lien de retrait, éteint par défaut, vient après celui de l'ajout.
+        { audience: "notifuse", etat: "eteinte", portees: ["notifuse:listes.retirer"] },
+      ] } };
     }
     hub.demandes.push({ cible: d.audience, motif: d.motif, headers: h });
     if (hub.forcer) return { status: hub.forcer.status, corps: hub.forcer.corps, entetes: { "Retry-After": "30" } };

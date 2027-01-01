@@ -98,8 +98,12 @@ export async function etatDesPaires(poignee: string, hubTenantId: string, o: Opt
     if (res.status === 403 && r?.error === "grant_invalid") return null;
     if (!res.ok || !memeEspace(r?.tenant_id, hubTenantId) || !Array.isArray(r?.paires)) return etats;
     for (const p of r.paires as Record<string, unknown>[]) {
-      const etat = p?.etat;
-      if ((p?.audience === "crm" || p?.audience === "notifuse") && (etat === "allumee" || etat === "eteinte" || etat === "indisponible")) etats[p.audience] = etat;
+      const { audience, etat } = p ?? {};
+      if ((audience !== "crm" && audience !== "notifuse") || (etat !== "allumee" && etat !== "eteinte" && etat !== "indisponible")) continue;
+      // Une app peut porter plusieurs liens (ajout, retrait, d'autres demain) : seul celui de l'action principale décide du bouton
+      // (01/01/2027). Une ligne sans portées (ancien Hub) ne compte que si rien de mieux n'est connu.
+      const portees = Array.isArray(p.portees) ? p.portees : [];
+      if (portees.length ? PORTEES[audience].split(" ").some((x) => portees.includes(x)) : etats[audience] === "inconnu") etats[audience] = etat;
     }
   } catch {
     // Hub injoignable : inconnu.
