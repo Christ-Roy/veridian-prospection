@@ -31,7 +31,9 @@ describe("table officielle", () => {
   });
   test("tout code servi par ODH a un libellé, à l'écran comme dans les comptes", () => {
     expect(SERVIS.length).toBeGreaterThan(700);
+    expect([libelleCube("naf", "0000Z"), libelleValeur("naf", "0000Z")]).toEqual(["Activité non renseignée", "Activité non renseignée"]);
     for (const c of [...SERVIS, ...SERVIS.flatMap(correspondancesNaf)]) {
+      if (c === "0000Z") continue;
       expect(LIBELLES_NAF[c], c).toBeTruthy();
       expect(libelleCube("naf", c), c).not.toBe(c);
       expect(libelleValeur("naf", c), c).toBe(`${c} · ${LIBELLES_NAF[c]}`);
@@ -65,6 +67,10 @@ describe("même recherche par l'ancien et le nouveau code", () => {
     expect(f("4322A", "4322G")).toEqual(["4322G"]);
     expect(f("4322G", "4322A")).toEqual(["4322A"]);
     expect(f("4322A", "4321G")).toEqual([]);
+    // 47.52A et 47.52B partagent 47.53Y : deux métiers quand même.
+    const partage = (a: string, b: string) => correspondancesNaf(a).some((x) => correspondancesNaf(b).includes(x));
+    expect(partage("4752A", "4752B")).toBe(true);
+    expect(f("4752A", "4752B")).toEqual([]);
   });
 });
 

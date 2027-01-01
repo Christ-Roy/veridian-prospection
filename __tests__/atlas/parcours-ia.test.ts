@@ -57,6 +57,9 @@ describe("chaque refus conduit à l'étape suivante", () => {
 });
 
 test("« 78.10Z » vaut 7810Z : un segment ne se crée plus vide en silence", () => {
-  expect(compilerFiltre({ conditions: [{ champ: "naf", op: "dans", valeur: ["78.10Z", "75.00z", "0149Z"] }] }).params.p0.valeur).toEqual(["7810Z", "7500Z", "0149Z"]);
+  expect(compilerFiltre({ conditions: [{ champ: "naf", op: "dans", valeur: ["78.10Z", "75.00z", "0149Z"] }] }).params.p0.valeur).toEqual([
+    "7810Z", "7500Z", "0149Z", // demandés, normalisés
+    "7810Y", "7500Y", "0147Y", "0148G", "0148H", "0148J", // leurs successeurs NAF 2025
+  ]);
   expect(compilerFiltre({ conditions: [{ champ: "departement", op: "dans", valeur: ["2A"] }] }).params.p0.valeur).toEqual(["2A"]);
 });

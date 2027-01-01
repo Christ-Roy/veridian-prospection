@@ -759,6 +759,10 @@ for (const [a, l] of VERS_2025) for (const n of l) VERS_REV2.set(n, [...(VERS_RE
 /** Les codes de l'autre nomenclature qui recouvrent celui-ci ; aucun pour un code inconnu. */
 export const correspondancesNaf = (code: string): readonly string[] => VERS_2025.get(code) ?? VERS_REV2.get(code) ?? [];
 
+/** Activité inconnue : le code bouche-trou d'ODH (93 891 entreprises le 01/01/2027). Il se lit dans les comptes, jamais dans une recherche. */
+export const NAF_INCONNU = "0000Z";
+export const LIBELLE_NAF_INCONNU = "Activité non renseignée";
+
 const nets = (codes: readonly string[]) => [...new Set(codes.map((c) => c.replace(/[.\s]/g, "").toUpperCase()))];
 
 /** Pour `naf_code IN (…)` : les codes demandés et leurs correspondances. */

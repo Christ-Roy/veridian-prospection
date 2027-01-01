@@ -15,7 +15,7 @@ import { conditionNom, TABLE_MAITRE } from "./maitre";
 import { FiltreInvalide, FiltreSchema, type Condition, type SqlParam } from "./filtres";
 import { DEPARTMENT_NAMES } from "@/components/dashboard/france-map-data";
 
-import { codesNaf, LIBELLES_NAF, normaliserNaf, SQL_NAF_ACTUEL } from "./naf";
+import { codesNaf, correspondancesNaf, LIBELLE_NAF_INCONNU, LIBELLES_NAF, NAF_INCONNU, normaliserNaf, SQL_NAF_ACTUEL } from "./naf";
 
 export const TABLE_CUBE = "odh.market_cube_current";
 
@@ -150,7 +150,7 @@ export const MOTS: Record<string, string> = {
 
 /** Libellé lisible d'une valeur d'axe (la forme juridique est nommée par la source, qui connaît les codes). */
 export function libelleCube(axe: AxeCube, cle: string): string {
-  if (axe === "naf") return LIBELLES_NAF[cle] ?? cle;
+  if (axe === "naf") return cle === NAF_INCONNU ? LIBELLE_NAF_INCONNU : LIBELLES_NAF[cle] ?? cle;
   if (axe === "departement") return cle === "" ? "Département inconnu (adresse non diffusée)" : cle === "99" ? "Étranger" : (DEPARTMENT_NAMES[cle] ?? cle);
   if (axe === "effectif") return TRANCHES[cle] ?? cle;
   if (MOTS[cle]) return MOTS[cle];
@@ -171,8 +171,9 @@ export function entreeDepuisFiltre(brut: unknown): { entree: EntreeCube; ignoree
   // Un marché enregistré en rév. 2 et sa cible en NAF 2025 (ou l'inverse) se recoupent par correspondance, pas par égalité du code.
   const intersecterNaf = (a: string[] | undefined, b: string[]) => {
     if (!a) return b;
-    const permis = new Set(codesNaf(a));
-    return codesNaf(b).some((x) => permis.has(x)) ? b.filter((x) => codesNaf([x]).some((y) => permis.has(y))) : [];
+    // Même code, ou correspondance directe. Deux anciens codes qui partagent un nouveau restent deux métiers.
+    const net = (x: string) => x.replace(/[.\s]/g, "").toUpperCase();
+    return b.filter((x) => a.some((y) => net(y) === net(x) || correspondancesNaf(net(y)).includes(net(x))));
   };
   for (const c of f.conditions) {
     const v = valeurs(c);

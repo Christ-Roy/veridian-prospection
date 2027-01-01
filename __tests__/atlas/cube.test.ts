@@ -9,7 +9,7 @@ import { CHAMPS } from "@/atlas/champs";
 import { COLONNES_MESURES, mesures, compilerCube, entreeDepuisFiltre, libelleCube } from "@/atlas/cube";
 import { KPIS_MARCHE } from "@/components/atlas/flux";
 import { FiltreInvalide } from "@/atlas/filtres";
-import { NAF_LIBELLES, normaliserNaf } from "@/atlas/naf";
+import { codesNaf, NAF_LIBELLES, normaliserNaf } from "@/atlas/naf";
 import { SourceClickHouse, SourceSimulee } from "@/atlas/source";
 
 const ELEVEURS = ["0141Z", "0142Z", "0143Z", "0145Z", "0146Z", "0147Z", "0149Z", "0150Z"];
@@ -17,7 +17,7 @@ const ELEVEURS = ["0141Z", "0142Z", "0143Z", "0145Z", "0146Z", "0147Z", "0149Z",
 describe("compilerCube", () => {
   test("codes NAF en liste paramétrée, NAF rév. 2 seulement, actifs par défaut", () => {
     const c = compilerCube({ naf: ["01.49Z", "0142z"] });
-    expect(c.params.naf.valeur).toEqual(["0149Z", "0142Z"]);
+    expect(c.params.naf.valeur).toEqual(codesNaf(["0149Z", "0142Z"]));
     expect(c.total).toContain("length(naf_code) = 5");
     expect(c.total).toContain("naf_code IN {naf:Array(String)}");
     expect(c.total).not.toMatch(/BETWEEN|<=|>=/);
@@ -120,7 +120,7 @@ describe("source ClickHouse : marche()", () => {
     const corps: string[] = [];
     const fetchImpl = (async (url: URL, init: RequestInit) => {
       corps.push(String(init.body));
-      expect(url.searchParams.get("param_naf")).toBe("['0149Z']");
+      expect(url.searchParams.get("param_naf")).toBe(`[${codesNaf(["0149Z"]).map((c) => `'${c}'`).join(",")}]`);
       const total = { entreprises: "77822", email_connu: "3043", email_envoyable: "2367", cube_version: "1794260052", calcule_le: "2026-11-09 21:35:22", version_prospection: "20261109018" };
       const rep = [{ cle: "", entreprises: "14530", email_connu: "7" }, { cle: "59", entreprises: "1716", email_connu: "86" }];
       return new Response(JSON.stringify({ data: String(init.body).includes("GROUP BY") ? rep : [total] }));

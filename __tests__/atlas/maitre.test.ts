@@ -8,6 +8,7 @@ import { describe, expect, test } from "vitest";
 import { compilerMaitre } from "@/atlas/maitre";
 import { FiltreInvalide } from "@/atlas/filtres";
 import { SourceClickHouse } from "@/atlas/source";
+import { codesNaf } from "@/atlas/naf";
 
 describe("compilerMaitre", () => {
   test("champs traduits, valeurs en paramètres, entreprises actives par défaut", () => {
@@ -20,7 +21,7 @@ describe("compilerMaitre", () => {
       ],
     });
     expect(c.where).toBe("administrative_status = 'A' AND naf_code IN {q0:Array(String)} AND department IN {q1:Array(String)} AND has_email = 1 AND creation_date >= {q2:Date}");
-    expect(c.params.q0.valeur).toEqual(["9319Z"]);
+    expect(c.params.q0.valeur).toEqual(codesNaf(["9319Z"]));
     expect(c.ignorees).toEqual([]);
     expect(c.filtre).toBe(true);
   });

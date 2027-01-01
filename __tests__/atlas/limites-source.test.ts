@@ -125,7 +125,7 @@ describe("recherche par nom : NAF et département restreignent la base maître",
     ]);
     expect(dedans).toMatch(/naf_code IN/);
     const valeurs = Object.values(params).map((p) => p.valeur);
-    expect(valeurs).toContainEqual(["1071C"]);
+    expect(valeurs).toContainEqual(["1071C", "1071H"]); // l'ancien code et son successeur NAF 2025
     expect(valeurs).toContainEqual(["2A", "20", "98", "987", "988"]);
   });
 
