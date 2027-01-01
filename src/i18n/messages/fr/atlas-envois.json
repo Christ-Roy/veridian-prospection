@@ -92,6 +92,7 @@
     "pqCible": "Cible",
     "pqMarche": "Marché",
     "rienReconnu": "Rien de reconnu : précisez un métier, une zone, une taille ou un moyen de contact.",
+    "aChoisir": "« {texte} » peut désigner plusieurs activités. Lesquelles visez-vous ?",
     "nonCompris": "Non compris : {liste}. Vous pourrez l'ajouter à la main.",
     "surMarcheEntier": " sur {n} au marché entier",
     "resume": "<b>{nombre}</b> {n, plural, one {entreprise contactable} other {entreprises contactables}}{suite}. Modifiable à la main après création ; votre IA reliée peut aussi l'affiner.",

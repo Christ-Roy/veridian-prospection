@@ -35,6 +35,8 @@ export type Sortie = {
   segments: SegmentPropose[];
   entreprise_du_client?: IdentiteClient | null;
   non_compris: string[];
+  /** Phrases au métier incertain : aucun segment proposé, l'utilisateur choisit parmi ces activités. */
+  a_choisir?: { phrase: string; activites: { naf: string; libelle: string }[] }[];
   notes: string[];
   suite: string;
 };
@@ -122,6 +124,14 @@ export async function proposerSegments(s: SourceMarche, e: Entree): Promise<Sort
   const notes: string[] = [];
   const non_compris: string[] = [];
   const segments: SegmentPropose[] = [];
+  const aChoisir: NonNullable<Sortie["a_choisir"]> = [];
+  /** Un métier incertain ne fait pas de segment : sans lui, il couvrirait toute la zone. */
+  const incertain = (phrase: string, p: Proposition) => {
+    if (!p.a_choisir) return false;
+    aChoisir.push({ phrase, activites: p.a_choisir.activites });
+    notes.push(`« ${phrase} » : métier incertain, segment non proposé. Choisissez parmi les activités de a_choisir.`);
+    return true;
+  };
   let client: IdentiteClient | null | undefined;
 
   if (e.siren !== undefined) {
@@ -141,16 +151,18 @@ export async function proposerSegments(s: SourceMarche, e: Entree): Promise<Sort
     const retenues = e.cibles.slice(0, SEGMENTS_MAX);
     for (const extra of e.cibles.slice(SEGMENTS_MAX)) non_compris.push(`« ${extra} » : au-delà de ${SEGMENTS_MAX} segments, non traitée`);
     const props = await Promise.all(retenues.map((c) => proposerVue(c, chercher)));
-    const faits = await Promise.all(props.map((p) => chiffrer(s, p.nom_propose, p)));
+    const faits = await Promise.all(props.map((p) => (p.a_choisir ? null : chiffrer(s, p.nom_propose, p))));
     props.forEach((p, i) => {
-      if (!p.marche.length) notes.push(`« ${retenues[i]} » : aucun métier, zone ni taille reconnus, segment non proposé.`);
-      else segments.push(faits[i]);
+      if (incertain(retenues[i], p)) void 0;
+      else if (!p.marche.length) notes.push(`« ${retenues[i]} » : aucun métier, zone ni taille reconnus, segment non proposé.`);
+      else segments.push(faits[i]!);
       for (const n of p.non_compris) non_compris.push(`« ${retenues[i]} » : ${n}`);
     });
   } else if (e.description !== undefined) {
     const base = await proposerVue(e.description, chercher);
     for (const n of base.non_compris) non_compris.push(n);
-    if (!base.marche.length) notes.push("Rien de reconnu dans cette description : précisez un métier, une zone ou une taille, ou passez des `cibles`.");
+    if (incertain(e.description, base)) void 0;
+    else if (!base.marche.length) notes.push("Rien de reconnu dans cette description : précisez un métier, une zone ou une taille, ou passez des `cibles`.");
     else {
       const vs = await variantes(s, base);
       const choisis = [{ libelle: base.nom_propose, p: base }, ...vs].slice(0, SEGMENTS_MAX);
@@ -162,9 +174,12 @@ export async function proposerSegments(s: SourceMarche, e: Entree): Promise<Sort
     segments: segments.slice(0, SEGMENTS_MAX),
     ...(client !== undefined ? { entreprise_du_client: client } : {}),
     non_compris,
+    ...(aChoisir.length ? { a_choisir: aChoisir } : {}),
     notes,
     suite: segments.length
       ? "Le client en garde un ou plusieurs : creer_segment avec `libelle` comme nom et `filtre` tel quel. Rien n'est créé par cet outil."
+      : aChoisir.length
+        ? "Demandez au client lesquelles des activités d'`a_choisir` il vise, puis creer_segment avec un filtre { champ: \"naf\", op: \"dans\", valeur: [codes] }, sa zone et sa taille."
       : e.site !== undefined || e.siren !== undefined
         ? "Déduisez des cibles de l'identité de son entreprise, écrivez-les en phrases, puis rappelez segments_proposer avec `cibles`."
         : "Reformulez, ou rappelez avec `cibles` (1 à 5 phrases : métier, zone, taille).",

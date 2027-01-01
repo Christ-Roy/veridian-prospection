@@ -195,4 +195,4 @@ les droits de l'espace et la portée du jeton (lecture seule sans `apps:ecriture
 | `supprimer_segment` | tous | oui | Supprime un marché ou une cible de l'espace (récupérable en base). Un marché qui a des cibles n'est supprimé avec elles que si avec_cibles = true : demandez d'abord à l'utilisateur. |
 | `tournee_maps` | tous | non | Ordonne des entreprises en tournée et rend les liens Google Maps à ouvrir (10 arrêts par lien, sans clé ni coût). Par défaut celles du dossier de travail,  |
 | `verifier_entreprises` | tous | non | Vérifie une liste de SIREN ou SIRET (200 au plus) : nom, active ou cessée, lieu, NAF, site web, email envoyable, téléphone, logiciels vus,  |
-| `vue_depuis_phrase` | tous | non | Propose un filtre d'après une phrase (« plombiers de 10 à 49 salariés en Isère joignables par email ») : métier en NAF, zone, taille, création,  |
+| `vue_depuis_phrase` | tous | non | Propose un filtre d'après une phrase (« plombiers de 10 à 49 salariés en Isère joignables par email ») : métier, zone, taille,  |

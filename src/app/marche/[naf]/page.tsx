@@ -19,11 +19,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const naf = lireNaf((await params).naf);
   const t = await getTranslations("pages.marche");
   if (!naf) return { title: t("introuvable"), robots: { index: false } };
+  // Comptes illisibles ou marché vide : la page répond, mais Google ne doit pas garder une page sans contenu.
+  const m = await marchePublic(naf).catch(() => null);
+  const indexer = INDEXER && !!m && m.total.entreprises > 0;
   return {
     title: t("titreMeta", { libelle: LIBELLES_NAF[naf] }),
     description: t("descriptionMeta", { libelle: LIBELLES_NAF[naf], naf }),
     alternates: { canonical: `${SITE}${cheminMarche(naf)}` },
-    robots: { index: INDEXER, follow: INDEXER },
+    robots: { index: indexer, follow: INDEXER },
   };
 }
 

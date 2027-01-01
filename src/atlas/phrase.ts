@@ -9,9 +9,12 @@
  * Deux paquets, comme le flux d'Atlas : `marche` (champs du cube, tout le marché : métier, zone, taille, création) et
  * `cible` (joignabilité et signaux, sur les fiches prospectables), pour créer un marché puis sa cible.
  */
-import { codesParLibelle, motsCles, normaliser } from "./activites";
+import { normaliser } from "./activites";
 import type { Condition } from "./filtres";
+import { codesMetier, type ChercheActivites } from "./metier";
 import { LIBELLES_NAF } from "./naf";
+
+export { codesMetier, type ChercheActivites };
 
 export type Compris = { texte: string; libelle: string; condition: Condition; paquet: "marche" | "cible" };
 export type Analyse = { compris: Compris[]; metier: string[]; ignores: string[] };
@@ -272,9 +275,6 @@ export function analyserPhrase(phrase: string, aujourdhui = new Date()): Analyse
   return { compris, metier, ignores };
 }
 
-/** Recherche des codes NAF par l'usage réel (noms d'entreprises), fournie par la source ClickHouse. */
-export type ChercheActivites = (radicaux: readonly string[], codesLibelle: readonly string[], limite: number) => Promise<{ naf: string; par_nom: number; signaux: readonly string[]; entreprises_actives?: number }[]>;
-
 export type Proposition = {
   nom_propose: string;
   filtre: { conditions: Condition[] };
@@ -282,42 +282,9 @@ export type Proposition = {
   cible: Condition[];
   compris: { texte: string; libelle: string; paquet: "marche" | "cible" }[];
   non_compris: string[];
+  /** Métier incertain : rien n'est retenu dans le filtre, l'utilisateur (ou son IA) choisit parmi ces activités. */
+  a_choisir?: { texte: string; activites: { naf: string; libelle: string }[] };
 };
-
-/**
- * Le métier en codes NAF. L'usage réel d'abord (les codes que portent les entreprises dont le nom contient les mots :
- * ceux qui en font 90 %, 8 au plus, sans la traîne), car le libellé seul trompe : « plombiers » y trouve la
- * métallurgie du plomb (2443Z) quand les plombiers sont en 4322A. Sans source ou sans fiche, les libellés officiels.
- */
-export async function codesMetier(mots: string[], chercher?: ChercheActivites): Promise<{ codes: string[]; source: "libelle" | "usage" | null; mots: string[] }> {
-  const radicaux = motsCles(mots.join(" "));
-  if (!radicaux.length) return { codes: [], source: null, mots: [] };
-  const tous = codesParLibelle(radicaux);
-  if (chercher) {
-    let usage = await chercher(radicaux, tous.slice(0, 12), 20);
-    if (!usage.some((c) => c.par_nom > 0) && radicaux.length > 1) usage = await chercher(radicaux.slice(0, 1), codesParLibelle(radicaux.slice(0, 1)).slice(0, 12), 20);
-    usage = usage.filter((c) => c.par_nom > 0).sort((a, b) => b.par_nom - a.par_nom);
-    // Part du code qui porte le mot (25/12, première visite) : « plombiers » gardait 4321A (électricité), où les noms
-    // « plomberie électricité » sont nombreux en VALEUR mais rares en PART (le code compte surtout des électriciens),
-    // et ce code faisait 52 % du marché. Un code dont la part vaut moins du quart de celle du meilleur code est écarté.
-    const part = (c: (typeof usage)[number]) => (c.entreprises_actives ? c.par_nom / Math.max(c.entreprises_actives, c.par_nom) : null);
-    const meilleure = Math.max(0, ...usage.map((c) => part(c) ?? 0));
-    if (meilleure > 0) usage = usage.filter((c) => part(c) === null || part(c)! >= meilleure / 4);
-    const somme = usage.reduce((s, c) => s + c.par_nom, 0);
-    const garde: string[] = [];
-    let cumul = 0;
-    for (const c of usage) {
-      if (garde.length >= 8 || (garde.length && cumul >= 0.9 * somme)) break;
-      if (c.par_nom < Math.max(3, somme * 0.02)) break;
-      garde.push(c.naf);
-      cumul += c.par_nom;
-    }
-    if (garde.length) return { codes: garde, source: "usage", mots: radicaux };
-  }
-  if (tous.length && tous.length <= 12) return { codes: tous, source: "libelle", mots: radicaux };
-  const parMot = [...new Set(radicaux.flatMap((r) => codesParLibelle([r])))];
-  return parMot.length && parMot.length <= 12 ? { codes: parMot, source: "libelle", mots: radicaux } : { codes: [], source: null, mots: radicaux };
-}
 
 const majuscule = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -327,20 +294,25 @@ export async function proposerVue(phrase: string, chercher?: ChercheActivites, a
   const compris = [...a.compris];
   const non_compris = [...a.ignores];
   let titre = "";
+  let a_choisir: Proposition["a_choisir"];
   if (a.metier.length) {
     const m = await codesMetier(a.metier, chercher);
     if (m.codes.length) {
-      const libelles = m.codes.slice(0, 3).map((c) => `${LIBELLES_NAF[c] ?? c} (${c})`);
+      // Toutes les activités retenues, en clair : un segment faux se voit à leur nom, pas à son nombre d'entreprises.
       compris.unshift({
         texte: a.metier.join(" "),
-        libelle: `métier : ${libelles.join(", ")}${m.codes.length > 3 ? ` et ${m.codes.length - 3} autre${m.codes.length > 4 ? "s" : ""}` : ""}${m.source === "usage" ? ", d'après le nom des entreprises" : ""}`,
+        libelle: `métier : ${m.codes.map((c) => `${LIBELLES_NAF[c] ?? c} (${c})`).join(", ")}${m.source === "usage" ? ", d'après le nom des entreprises" : ""}`,
         condition: { champ: "naf", op: "dans", valeur: m.codes },
         paquet: "marche",
       });
-      const originaux = phrase.split(/[^\p{L}\p{N}'-]+/u).filter((w) => a.metier.includes(cle(w)));
-      titre = majuscule(originaux.join(" ") || a.metier.join(" "));
+    } else if (m.choix.length) {
+      a_choisir = { texte: a.metier.join(" "), activites: m.choix.map((naf) => ({ naf, libelle: LIBELLES_NAF[naf] ?? naf })) };
     } else {
       non_compris.unshift(...a.metier);
+    }
+    if (m.codes.length || m.choix.length) {
+      const originaux = phrase.split(/[^\p{L}\p{N}'-]+/u).filter((w) => a.metier.includes(cle(w)));
+      titre = majuscule(originaux.join(" ") || a.metier.join(" "));
     }
   }
   const zone = compris.find((c) => c.condition.champ === "departement");
@@ -355,5 +327,6 @@ export async function proposerVue(phrase: string, chercher?: ChercheActivites, a
     cible,
     compris: compris.map(({ texte, libelle, paquet }) => ({ texte, libelle, paquet })),
     non_compris: [...new Set(non_compris)],
+    ...(a_choisir ? { a_choisir } : {}),
   };
 }
