@@ -101,4 +101,6 @@ Contrat : `veridian-hub/docs/ONBOARDING-IA.md`. Le Hub appelle ces deux outils p
     `src/lib/fetch-sur.ts` : https:443, repli http:80 si https ne répond pas ; même domaine registrable ; 3 redirections revérifiées ; DNS résolu ici, toute IP
     privée, loopback, link-local, CGNAT 100.64/10, métadonnées, ULA refusée, connexion à l'IP vérifiée ; 4 s par page, 10 s au total, 1 Mo coupé, text/html ;
     robots.txt (`VeridianAtlas`, sinon `*`) ; User-Agent `VeridianAtlas/1.0 (+https://prospection.app.veridian.site)` ; cache 24 h par domaine en mémoire
-    (10 min pour un échec). Échec : `pages: []` et `pages_statut` (`site_injoignable`, `refuse_robots`, `aucun_site`, `delai_depasse`), jamais une erreur.
+    (10 min pour un échec). Échec : `pages: []` et `pages_statut` (`site_injoignable`, `refuse` : 401 ou 403, `refuse_robots`, `aucun_site`, `delai_depasse`), jamais une erreur.
+    L'adresse nue muette (réseau, certificat, nom), `www.` est essayé. Un accueil qui redirige vers un autre domaine est suivi UNE fois, avec le robots.txt
+    du nouveau ; `domaine_lu` dit le domaine réellement lu, et n'ouvre aucune coordonnée (01/01/2027, 2 sites sur 20 étaient perdus).

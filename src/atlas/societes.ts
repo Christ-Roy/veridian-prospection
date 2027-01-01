@@ -12,7 +12,7 @@ import type { ContexteOutil } from "@/lib/mcp/outils";
 
 import { chercherEntreprises, RefusAction } from "./actions";
 import { NAF_LIBELLES } from "./naf";
-import { lirePagesSite } from "./pages-societe";
+import { lirePagesSite, type Lecture } from "./pages-societe";
 import { libelleTranche } from "./phrase";
 import { sourceMarche } from "./source";
 
@@ -118,7 +118,7 @@ export async function profilSociete(c: ContexteOutil, siren: string) {
   };
   const concorde = domaineConcorde(c.ctx.email, domaines);
   // Les pages du site public (jusqu'à 5), lues maintenant ; tout échec rend pages: [] et un statut, jamais une erreur.
-  const lecture = await lirePagesSite(site).catch(() => ({ pages: [], statut: "site_injoignable" as const }));
+  const lecture = await lirePagesSite(site).catch((): Lecture => ({ pages: [], statut: "site_injoignable" }));
   const aDesCoordonnees = !!(email || telephone || site);
   return {
     identite,
@@ -131,5 +131,7 @@ export async function profilSociete(c: ContexteOutil, siren: string) {
     // ODH n'a pas le texte des pages : Atlas lit le site lui-même (pages-societe.ts), 5 pages au plus, 1 500 caractères chacune.
     pages: lecture.pages,
     pages_statut: lecture.statut,
+    // Parfois un autre domaine que le site déclaré (la société a déménagé). Il n'ouvre aucune coordonnée : elles suivent le domaine d'ODH.
+    domaine_lu: lecture.domaine_lu ?? null,
   };
 }
