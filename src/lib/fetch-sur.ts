@@ -15,6 +15,8 @@ import { request as httpsRequest, type RequestOptions } from "node:https";
 import { BlockList, isIP } from "node:net";
 
 export class ErreurFetch extends Error {
+  /** Code « domaine » sur une redirection : l'hôte visé, jamais contacté ici. À l'appelant de décider s'il le lit, avec tous les contrôles. */
+  vers?: string;
   constructor(readonly code: "protocole" | "port" | "identifiants" | "ip_litterale" | "domaine" | "ip_interdite" | "dns" | "redirections" | "type" | "delai" | "reseau", message?: string) {
     super(message ?? code);
   }
@@ -151,7 +153,15 @@ export async function lireUrlSure(depart: string, o: OptionsLecture): Promise<Re
     const r = await requete(u, adresses[0], { delaiMs: o.delaiMs, octetsMax: o.octetsMax, accept: o.types.join(", "), userAgent: o.userAgent });
     if ([301, 302, 303, 307, 308].includes(r.status) && r.headers.location) {
       if (saut >= (o.redirectionsMax ?? 3)) throw new ErreurFetch("redirections");
-      u = verifierUrl(new URL(r.headers.location, u), domaine, o.http); // chaque saut est revérifié en entier
+      let cible: URL | null = null;
+      try {
+        cible = new URL(r.headers.location, u);
+        u = verifierUrl(cible, domaine, o.http); // chaque saut est revérifié en entier
+      } catch (e) {
+        if (!(e instanceof ErreurFetch)) throw new ErreurFetch("protocole");
+        if (e.code === "domaine" && cible) e.vers = cible.hostname;
+        throw e;
+      }
       continue;
     }
     if (r.status >= 200 && r.status < 300 && !o.types.some((t) => (r.headers["content-type"] ?? "").toLowerCase().startsWith(t))) throw new ErreurFetch("type");

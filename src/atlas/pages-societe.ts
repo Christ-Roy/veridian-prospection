@@ -3,7 +3,8 @@
  * moment de l'appel, jusqu'à 5 pages du site déclaré (accueil, services, à propos), trouvées par les liens de l'accueil puis par
  * /sitemap.xml. C'est une sortie réseau vers une adresse qui vient d'un tiers : tout passe par `lireUrlSure` (src/lib/fetch-sur.ts :
  * https:443, http:80 en repli, même domaine, 3 redirections revérifiées, DNS résolu ici, IP publique vérifiée, 4 s par page, 1 Mo,
- * text/html). robots.txt respecté pour VeridianAtlas ou *. Cache de 24 h par domaine. Tout échec rend `pages: []` et un statut :
+ * text/html). L'adresse nue muette, `www.` est essayé. Un accueil qui redirige vers un autre domaine (la société a changé d'adresse) est suivi UNE
+ * fois, repris à zéro avec le robots.txt du nouveau domaine, et `domaine_lu` dit lequel a été lu. robots.txt respecté pour VeridianAtlas ou *. Cache de 24 h par domaine. Tout échec rend `pages: []` et un statut :
  * jamais une erreur.
  */
 import { domaineDe } from "./actions";
@@ -20,8 +21,9 @@ const CACHE_ECHEC_MS = 10 * 60 * 1000;
 const CACHE_TAILLE = 500;
 
 export type Page = { url: string; titre: string; description: string; texte: string };
-export type StatutPages = "ok" | "aucun_site" | "site_injoignable" | "refuse_robots" | "delai_depasse";
-export type Lecture = { pages: Page[]; statut: StatutPages };
+export type StatutPages = "ok" | "aucun_site" | "site_injoignable" | "refuse_robots" | "refuse" | "delai_depasse";
+/** `domaine_lu` : le domaine réellement lu, sans `www.` ; présent si `statut` est « ok », et parfois différent du site déclaré. */
+export type Lecture = { pages: Page[]; statut: StatutPages; domaine_lu?: string };
 export type Lecteur = (url: string, o: OptionsLecture) => Promise<Reponse>;
 export type Deps = { lire?: Lecteur; maintenant?: () => number; cache?: Map<string, { jusqua: number; lecture: Lecture }>; options?: Partial<OptionsLecture> };
 
@@ -244,43 +246,69 @@ export async function lirePagesSite(site: string | null | undefined, d: Deps = {
   const connu = cache.get(domaine);
   if (connu && connu.jusqua > maintenant()) return connu.lecture;
 
-  const lire = d.lire ?? lireUrlSure;
   const fin = maintenant() + DELAI_TOTAL_MS;
+  let lecture = await lireDomaine(domaine, fin, d);
+  // Une seule fois : un second changement de domaine n'est pas suivi.
+  if (lecture.ailleurs) lecture = await lireDomaine(lecture.ailleurs, fin, d);
+  const { ailleurs: _ailleurs, ...rendue } = lecture;
+  if (cache.size >= CACHE_TAILLE) cache.delete(cache.keys().next().value!);
+  cache.set(domaine, { jusqua: maintenant() + (rendue.statut === "ok" || rendue.statut === "refuse_robots" ? CACHE_MS : CACHE_ECHEC_MS), lecture: rendue });
+  return rendue;
+}
+
+const sansWww = (h: string) => h.toLowerCase().replace(/^www\./, "");
+
+/** Un domaine, de son robots.txt à ses pages. `ailleurs` : son accueil redirige vers cet autre domaine, rien n'a été lu. */
+async function lireDomaine(domaine: string, fin: number, d: Deps): Promise<Lecture & { ailleurs?: string }> {
+  const maintenant = d.maintenant ?? Date.now;
+  const lire = d.lire ?? lireUrlSure;
+  let hote = domaine;
   let schema: "https" | "http" = "https";
+  let trouve = false;
   const dansDomaine = (h: string) => h.toLowerCase().replace(/^www\./, "") === domaine.replace(/^www\./, "") || h.toLowerCase().endsWith(`.${domaine.replace(/^www\./, "")}`) || domaineSimple(h) === domaineSimple(domaine);
 
   async function obtenir(chemin: string, types: string[]): Promise<Reponse> {
-    const essayer = async (s: "https" | "http") => {
+    const essayer = async (h: string, s: "https" | "http") => {
       const restant = fin - maintenant();
       if (restant <= 0) throw new Fin("delai_depasse");
       try {
-        return await lire(`${s}://${domaine}${chemin}`, { delaiMs: Math.min(DELAI_PAGE_MS, restant), octetsMax: OCTETS_MAX, types, userAgent: USER_AGENT, http: true, ...d.options });
+        return await lire(`${s}://${h}${chemin}`, { delaiMs: Math.min(DELAI_PAGE_MS, restant), octetsMax: OCTETS_MAX, types, userAgent: USER_AGENT, http: true, ...d.options });
       } catch (e) {
         if (e instanceof ErreurFetch && e.code === "delai" && fin - maintenant() <= 0) throw new Fin("delai_depasse");
         throw e;
       }
     };
-    try {
-      return await essayer(schema);
-    } catch (e) {
-      // Repli http:80 quand https ne répond pas ; jamais pour un refus de sécurité (IP interdite, domaine, DNS).
-      if (schema === "https" && e instanceof ErreurFetch && (e.code === "reseau" || e.code === "delai")) {
-        const r = await essayer("http");
-        schema = "http";
-        return r;
-      }
-      throw e;
+    // Replis tant que rien n'a répondu : http:80, puis `www.` (un certificat ou un nom qui ne couvre que lui). Jamais pour un refus de
+    // sécurité (IP interdite, autre domaine). Une fois une adresse trouvée, on n'en change plus.
+    const essais: [string, "https" | "http"][] = [[hote, schema]];
+    if (!trouve) {
+      essais.push([hote, "http"]);
+      if (!/^www\./i.test(hote)) essais.push([`www.${hote}`, "https"], [`www.${hote}`, "http"]);
     }
+    let derniere: unknown;
+    for (const [h, s] of essais) {
+      // Un nom inconnu l'est aussi en http.
+      if (derniere instanceof ErreurFetch && derniere.code === "dns" && h === hote) continue;
+      try {
+        const r = await essayer(h, s);
+        [hote, schema, trouve] = [h, s, true];
+        return r;
+      } catch (e) {
+        if (!(e instanceof ErreurFetch) || !["reseau", "delai", "dns"].includes(e.code)) {
+          // Il a répondu (autre type de contenu, redirection refusée) : c'est la bonne adresse.
+          if (e instanceof ErreurFetch && e.code === "type") [hote, schema, trouve] = [h, s, true];
+          throw e;
+        }
+        derniere = e;
+      }
+    }
+    throw derniere;
   }
-  const memoriser = (lecture: Lecture, ms: number) => {
-    if (cache.size >= CACHE_TAILLE) cache.delete(cache.keys().next().value!);
-    cache.set(domaine, { jusqua: maintenant() + ms, lecture });
-    return lecture;
-  };
 
   try {
     // robots.txt : 4xx = tout permis, 5xx ou site muet = injoignable.
     let robots = "";
+    let robotsAilleurs = false;
     try {
       const r = await obtenir("/robots.txt", ["text/"]);
       if (r.status >= 500) throw new Fin("site_injoignable");
@@ -288,14 +316,19 @@ export async function lirePagesSite(site: string | null | undefined, d: Deps = {
     } catch (e) {
       if (e instanceof Fin) throw e;
       if (e instanceof ErreurFetch && e.code === "type") robots = ""; // une page HTML à la place : pas de règles
+      else if (e instanceof ErreurFetch && e.vers) robotsAilleurs = true; // tout le site a sans doute déménagé : l'accueil le dira
       else throw new Fin("site_injoignable");
     }
-    if (!robotsAutorise(robots, "/")) return memoriser({ pages: [], statut: "refuse_robots" }, CACHE_MS);
+    if (!robotsAutorise(robots, "/")) return { pages: [], statut: "refuse_robots" };
 
     const accueil = await obtenir("/", ["text/html"]).catch((e) => {
-      if (e instanceof Fin) throw e;
-      throw new Fin("site_injoignable");
+      if (e instanceof ErreurFetch && e.vers) return { ailleurs: sansWww(e.vers) };
+      throw e instanceof Fin ? e : new Fin("site_injoignable");
     });
+    if ("ailleurs" in accueil) return { pages: [], statut: "site_injoignable", ailleurs: accueil.ailleurs };
+    // Ses règles sont ailleurs, pas son accueil : sans elles, on ne lit pas.
+    if (robotsAilleurs) throw new Fin("site_injoignable");
+    if (accueil.status === 401 || accueil.status === 403) throw new Fin("refuse");
     if (accueil.status < 200 || accueil.status >= 300) throw new Fin("site_injoignable");
     const racine = new URL(accueil.url);
     const pages: Page[] = [extrairePage(accueil.corps.toString("utf8"), accueil.url)];
@@ -321,10 +354,9 @@ export async function lirePagesSite(site: string | null | undefined, d: Deps = {
     } catch (e) {
       if (!(e instanceof Fin)) throw e; // le délai total est épuisé : on garde ce qui est lu
     }
-    return memoriser({ pages, statut: "ok" }, CACHE_MS);
+    return { pages, statut: "ok", domaine_lu: sansWww(racine.hostname) };
   } catch (e) {
-    const statut = e instanceof Fin ? e.statut : "site_injoignable";
-    return memoriser({ pages: [], statut }, statut === "refuse_robots" ? CACHE_MS : CACHE_ECHEC_MS);
+    return { pages: [], statut: e instanceof Fin ? e.statut : "site_injoignable" };
   }
 }
 

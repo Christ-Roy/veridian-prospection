@@ -748,6 +748,9 @@ model AtlasListeMailMembre {
   reliee   AtlasListeMail @relation(fields: [relieeId], references: [id], onDelete: Cascade)
   siren    String
   ajouteLe DateTime       @default(now()) @map("ajoute_le") @db.Timestamptz
+  /// Sorti du segment mais gardé par Mail : son motif (séquence en cours, désinscrit, remis par quelqu'un…).
+  garde      String?
+  gardeGeste String?      @map("garde_geste") @db.Uuid
 
   @@id([relieeId, siren])
   @@map("atlas_listes_mail_membres")

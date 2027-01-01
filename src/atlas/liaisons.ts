@@ -12,7 +12,7 @@ import { appelerCrm, appelerMail } from "@/lib/liaisons/action";
 import { liaisonOuverte } from "@/lib/liaisons/drapeau";
 import { uneFois } from "@/lib/liaisons/envois";
 import { RefusLiaison, type Cible } from "@/lib/liaisons/erreurs";
-import { demanderJeton, etatDesPaires } from "@/lib/liaisons/hub";
+import { demanderJeton, etatDesPaires, PORTEE_RETRAIT } from "@/lib/liaisons/hub";
 import { oublierPoignee, poigneeDe } from "@/lib/liaisons/poignee";
 import { prisma } from "@/lib/prisma";
 
@@ -55,7 +55,7 @@ export async function etatLiaisons(a: Appel) {
     eteintes: ouvertes.filter((c) => etat(c) === "eteinte"),
     payant: a.payant,
     connexion: !!etats,
-    ...(process.env.ATLAS_LISTE_RELIEE === "1" ? { listeReliee: true } : {}),
+    ...(process.env.ATLAS_LISTE_RELIEE === "1" ? { listeReliee: true, listeRetrait: process.env.ATLAS_LISTE_RETRAIT === "1" } : {}),
   };
 }
 
@@ -69,9 +69,9 @@ export async function preparer(a: Appel, cible: Cible): Promise<Pret> {
   return { hubTenantId: a.hubTenantId!, poignee, sessionId: a.sessionId };
 }
 
-async function jeton(p: Pret, cible: Cible, motif: string) {
+async function jeton(p: Pret, cible: Cible, motif: string, portee?: string) {
   try {
-    return await demanderJeton({ poignee: p.poignee, hubTenantId: p.hubTenantId, cible, motif });
+    return await demanderJeton({ poignee: p.poignee, hubTenantId: p.hubTenantId, cible, motif, portee });
   } catch (e) {
     if (e instanceof RefusLiaison && e.code === "rebond" && p.sessionId) await oublierPoignee(p.sessionId, p.hubTenantId).catch(() => undefined);
     throw e;
@@ -247,6 +247,20 @@ export async function importer(p: Pret, contacts: Record<string, unknown>[], lis
   if (r.dry_run !== simulation) throw new RefusLiaison("reponse_invalide", "Réponse inattendue de Mail : vérifiez la liste avant de recommencer.", 502);
   const ecartes = Object.fromEntries(Object.entries((r.skipped ?? {}) as Record<string, unknown>).map(([k, v]) => [k.slice(0, 60), nombre(v)]).filter(([, v]) => v));
   return { recus: nombre(r.received), crees: nombre(r.created), existants: nombre(r.existing) + nombre(r.updated), inscrits: nombre(r.subscribed), ecartes, declenche: Array.isArray(r.triggers) && r.triggers.length > 0 };
+}
+
+/** Retire d'une liste ce qu'Atlas y avait mis. Mail décide pour chacun : retiré, ou gardé avec un motif. */
+export async function retirer(p: Pret, listeId: string, sirens: readonly string[], vider: boolean, motif: string, cle: string) {
+  const r = await appelerMail(await jeton(p, "notifuse", motif, PORTEE_RETRAIT), "listes.retirer", { list_id: listeId, sirens, vider_autorise: vider, dry_run: false }, cle);
+  const demandes = new Set(sirens);
+  const retires = Array.isArray(r.retires) ? r.retires.filter((s): s is string => typeof s === "string" && demandes.has(s)) : [];
+  const gardes = (Array.isArray(r.details) ? (r.details as Record<string, unknown>[]) : [])
+    .filter((d) => typeof d?.siren === "string" && demandes.has(d.siren) && typeof d.motif === "string")
+    .map((d) => ({ siren: String(d.siren), motif: String(d.motif).slice(0, 60) }));
+  // Chaque SIREN demandé a un sort, et un seul : sinon Atlas oublierait un contact resté dans la liste.
+  if (r.dry_run !== false || new Set([...retires, ...gardes.map((g) => g.siren)]).size !== demandes.size || retires.length + gardes.length !== demandes.size)
+    throw new RefusLiaison("reponse_invalide", "Réponse inattendue de Mail : vérifiez la liste avant de recommencer.", 502);
+  return { retires, gardes };
 }
 
 export async function ficheVersMail(a: Appel, e: { geste: string; siren: string; listeId: string; simulation: boolean }) {

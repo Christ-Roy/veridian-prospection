@@ -33,7 +33,8 @@ const ACTIONS: Record<string, { schema: z.ZodType; run: (a: li.Appel, e: never) 
   "mail-liste-etat": { schema: z.object({ segmentId: ID }).strict(), run: lr.etatListe },
   "mail-liste-relier": { schema: z.object({ segmentId: ID, listeId: LISTE }).strict(), run: lr.relierListe },
   "mail-liste-delier": { schema: z.object({ segmentId: ID }).strict(), run: lr.delierListe },
-  "mail-liste-maj": { schema: z.object({ geste: ID, page: z.number().int().min(0).max(50), segmentId: ID }).strict(), run: lr.mettreAJourListe },
+  "mail-liste-maj": { schema: z.object({ geste: ID, page: z.number().int().min(0).max(80), segmentId: ID, vider: z.boolean().optional() }).strict(), run: lr.mettreAJourListe },
+  "mail-liste-nettoyer": { schema: z.object({ geste: ID, segmentId: ID }).strict(), run: lr.nettoyerListe },
 };
 
 const rendre = (corps: unknown, status = 200, entetes: Record<string, string> = {}) => NextResponse.json(corps, { status, headers: { "Cache-Control": "no-store", ...entetes } });

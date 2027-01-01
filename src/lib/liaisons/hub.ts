@@ -9,7 +9,13 @@ import { secretCourant } from "@/lib/hub/secrets";
 
 export const PORTEES: Record<Cible, string> = { crm: "crm:societe.ecrire crm:tache.ecrire", notifuse: "notifuse:contacts.ecrire" };
 
-export type JetonAction = { jeton: string; url: string };
+/** Retirer d'une liste : une portée et un lien à part au Hub (accord du 01/01/2027), donc un jeton à part. */
+export const PORTEE_RETRAIT = "notifuse:listes.retirer";
+
+/** `jti` : à rendre au Hub avec le sort de l'action (resultat.ts) ; absent tant que le Hub ne le donne pas. */
+export type JetonAction = { jeton: string; url: string; jti?: string };
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const avecJti = (r: Record<string, unknown>) => (typeof r.jti === "string" && UUID.test(r.jti) ? { jti: r.jti } : {});
 export type Opts = { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; maintenant?: () => number };
 
 const DELAI_MS = 8000;
@@ -102,13 +108,13 @@ export async function etatDesPaires(poignee: string, hubTenantId: string, o: Opt
 }
 
 export async function demanderJeton(
-  d: { poignee: string; cible: Cible; hubTenantId: string; motif: string },
+  d: { poignee: string; cible: Cible; hubTenantId: string; motif: string; portee?: string },
   o: Opts = {},
 ): Promise<JetonAction> {
   const env = o.env ?? process.env;
   const { res, r } = await appelerHub(
     "/api/delegation/jeton",
-    { grant_type: "urn:ietf:params:oauth:grant-type:token-exchange", subject_grant: d.poignee, audience: d.cible, scope: PORTEES[d.cible], motif: d.motif },
+    { grant_type: "urn:ietf:params:oauth:grant-type:token-exchange", subject_grant: d.poignee, audience: d.cible, scope: d.portee ?? PORTEES[d.cible], motif: d.motif },
     o,
     DELAI_MS,
   );
@@ -128,7 +134,7 @@ export async function demanderJeton(
     console.error(`[liaisons] confusion d'espace refusée cible=${d.cible}`);
     throw new RefusLiaison("autre_espace", "Votre connexion Veridian vise une autre organisation : rouvrez Atlas depuis la bonne.", 403);
   }
-  return { jeton: r.access_token, url };
+  return { jeton: r.access_token, url, ...avecJti(r) };
 }
 
 /**
@@ -163,5 +169,5 @@ export async function jetonMailPourMcp(subjectGrant: string, hubTenantId: string
     console.error("[liaisons] confusion d'espace refusée onboarding");
     throw new RefusLiaison("autre_espace", "Votre connexion Veridian vise une autre organisation : aucun envoi.", 403);
   }
-  return { jeton: r.access_token, url };
+  return { jeton: r.access_token, url, ...avecJti(r) };
 }

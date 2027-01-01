@@ -55,10 +55,10 @@
     "majLe": "Updated {date}.",
     "jamais": "Not updated yet.",
     "derniere": "Last time: {entres, plural, =0 {none added} other {# added}}{ecartes, plural, =0 {} other {, # left out by Mail}}.",
-    "avancement": "Updating: {n, plural, other {# added}}…",
+    "avancement": "Updating: {n, plural, one {# added} other {# added}}{sortis, plural, =0 {} other {, # removed}}…",
     "tropGrand": "This segment has more than 20,000 contactable companies: narrow it to update the list.",
     "aAjouter": "{n, plural, one {# company to add.} other {# companies to add.}}",
-    "rienAAjouter": "Nothing to add.",
+    "aJour": "The list is up to date.",
     "aSortir": "{n, plural, one {# to remove, not applied yet: it stays in the list.} other {# to remove, not applied yet: they stay in the list.}}",
     "nonProspectables": "{n, plural, one {Including # that can no longer be contacted (closed or unusable address).} other {Including # that can no longer be contacted (closed or unusable address).}}",
     "mettreAJour": "Update the list",
@@ -66,9 +66,17 @@
     "delier": "Unlink",
     "confirmerDelier": "Unlink the list \"{nom}\"? It stays in Mail with its contacts.",
     "relierTitre": "Link a Mail list",
-    "relierIntro": "When you refine \"{nom}\", Atlas shows what changes and you update the list in one click. <b>No email is sent.</b> For now, updating adds new companies; those leaving the segment stay in the list.",
+    "relierIntro": "When you refine \"{nom}\", Atlas shows what changes and you update the list in one click. <b>No email is sent.</b> Contacts removed from the list keep their record and history in Mail.",
     "relier": "Link",
-    "liaison": "Linking…"
+    "liaison": "Linking…",
+    "relierIntroEntrees": "When you refine \"{nom}\", Atlas shows what changes and you update the list in one click. <b>No email is sent.</b> For now, updating adds new companies; those leaving the segment stay in the list.",
+    "aRetirer": "{n, plural, one {# to remove: it no longer matches the segment.} other {# to remove: they no longer match the segment.}}",
+    "sorties": "{n, plural, other {# removed.}}",
+    "gardees": "{n, plural, other {# kept by Mail (sending in progress, unsubscribed, or added by someone else).}}",
+    "enEnvoi": "{n, plural, one {# that left the segment stays until its current sending ends.} other {# that left the segment stay until their current sending ends.}}",
+    "retirees": "{n, plural, one {# removed: closed company or unusable address.} other {# removed: closed companies or unusable addresses.}}",
+    "retraitRefuse": "Removals are not enabled in your organization: nothing was removed.",
+    "confirmerVider": "No company from this segment is left in the list \"{nom}\": updating would empty it. Empty the list?"
   },
   "creation": {
     "dossier": {

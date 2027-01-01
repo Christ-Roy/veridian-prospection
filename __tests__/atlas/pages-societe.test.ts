@@ -182,6 +182,68 @@ describe("lecture d'un site", () => {
     expect(interdit).toHaveBeenCalledTimes(1);
   });
 
+  describe("adresse qui a changé (relevé du Hub, 01/01/2027)", () => {
+    /** Plusieurs hôtes : « schéma://hôte » → ses pages ; un hôte absent ne répond pas ; `vers` redirige hors du domaine. */
+    const sites = (h: Record<string, Record<string, { corps?: string; type?: string; status?: number; vers?: string }>>) => {
+      const appels: string[] = [];
+      const lecteur: Lecteur = async (url) => {
+        appels.push(url);
+        const u = new URL(url);
+        const pages = h[u.origin];
+        if (!pages) throw new ErreurFetch("reseau");
+        const p = pages[u.pathname] ?? pages["*"];
+        if (p?.vers) throw Object.assign(new ErreurFetch("domaine"), { vers: p.vers });
+        return p ? rep(url, p.corps ?? "", p.type, p.status) : rep(url, "x", "text/html", 404);
+      };
+      return { lecteur, appels };
+    };
+    const ACCUEIL = { "/": { corps: page("Accueil", "Nous fabriquons", '<a href="/services">Services</a>') }, "/services": { corps: page("Services", "s") } };
+
+    test("certificat valable pour www. seulement : www. est lu, et les pages suivantes n'essaient plus que lui", async () => {
+      const s = sites({ "https://www.exemple.fr": ACCUEIL });
+      const r = await lire("exemple.fr", s.lecteur);
+      expect(r).toMatchObject({ statut: "ok", domaine_lu: "exemple.fr" });
+      expect(r.pages.map((p) => p.url)).toEqual(["https://www.exemple.fr/", "https://www.exemple.fr/services"]);
+      expect(s.appels.slice(0, 4)).toEqual(["https://exemple.fr/robots.txt", "http://exemple.fr/robots.txt", "https://www.exemple.fr/robots.txt", "https://www.exemple.fr/"]);
+      expect(s.appels.filter((u) => !u.startsWith("https://www."))).toHaveLength(2);
+    });
+    test("www. vers le réseau interne : jamais contacté", async () => {
+      const requete = vi.fn<Requeteur>(async () => { throw new ErreurFetch("reseau"); });
+      const resoudre = async (h: string) => [{ address: h.startsWith("www.") ? "10.0.0.1" : "93.184.216.34", family: 4 }];
+      expect(await lirePagesSite("exemple.fr", { cache: cache(), options: { resoudre, requete } })).toEqual({ pages: [], statut: "site_injoignable" });
+      expect(requete.mock.calls.every(([u]) => u.hostname === "exemple.fr")).toBe(true);
+    });
+    test("l'accueil redirige vers un autre domaine : suivi une fois, domaine_lu le dit ; un second déménagement, non", async () => {
+      const s = sites({ "https://ancien.fr": { "*": { vers: "www.nouveau.com" } }, "https://nouveau.com": ACCUEIL });
+      const r = await lire("ancien.fr", s.lecteur);
+      expect(r).toMatchObject({ statut: "ok", domaine_lu: "nouveau.com" });
+      expect(r.pages).toHaveLength(2);
+      expect(s.appels).toContain("https://nouveau.com/robots.txt");
+      const deux = sites({ "https://ancien.fr": { "*": { vers: "milieu.fr" } }, "https://milieu.fr": { "*": { vers: "dernier.fr" } }, "https://dernier.fr": ACCUEIL });
+      expect(await lire("ancien.fr", deux.lecteur)).toEqual({ pages: [], statut: "site_injoignable" });
+      expect(deux.appels.some((u) => u.includes("dernier.fr"))).toBe(false);
+    });
+    test("le robots.txt du nouveau domaine s'applique ; des règles parties ailleurs sans l'accueil : on ne lit pas", async () => {
+      const interdit = sites({ "https://ancien.fr": { "*": { vers: "nouveau.com" } }, "https://nouveau.com": { ...ACCUEIL, "/robots.txt": { corps: "User-agent: *\nDisallow: /", type: "text/plain" } } });
+      expect(await lire("ancien.fr", interdit.lecteur)).toEqual({ pages: [], statut: "refuse_robots" });
+      const regles = sites({ "https://exemple.fr": { ...ACCUEIL, "/robots.txt": { vers: "cdn.example" } } });
+      expect(await lire("exemple.fr", regles.lecteur)).toEqual({ pages: [], statut: "site_injoignable" });
+    });
+    test("de bout en bout : la redirection vers un domaine public est suivie, vers un nom du réseau interne jamais contactée", async () => {
+      const requete = vi.fn<Requeteur>(async (u): Promise<Omit<Reponse, "url">> =>
+        u.hostname === "nouveau.example"
+          ? { status: u.pathname === "/" ? 200 : 404, headers: { "content-type": "text/html" }, corps: Buffer.from(page("Neuf", "ok")) }
+          : { status: 301, headers: { location: `https://${u.hostname === "piege.example" ? "interne" : "nouveau"}.example${u.pathname}` }, corps: Buffer.from("") });
+      const resoudre = async (h: string) => [{ address: h.endsWith("interne.example") ? "169.254.169.254" : "93.184.216.34", family: 4 }];
+      expect(await lirePagesSite("ancien.example", { cache: cache(), options: { resoudre, requete } })).toMatchObject({ statut: "ok", domaine_lu: "nouveau.example" });
+      expect(await lirePagesSite("piege.example", { cache: cache(), options: { resoudre, requete } })).toEqual({ pages: [], statut: "site_injoignable" });
+      expect(requete.mock.calls.some(([u]) => u.hostname.endsWith("interne.example"))).toBe(false);
+    });
+    test.each([401, 403])("accueil en %i : refuse, pas injoignable", async (status) => {
+      expect(await lire("exemple.fr", sites({ "https://exemple.fr": { "/": { status } } }).lecteur)).toEqual({ pages: [], statut: "refuse" });
+    });
+  });
+
   test("délai total de 10 s : delai_depasse sans page, ou ce qui était lu ; chaque appel garde ≤ 4 s et le reste du budget", async () => {
     let t = 0;
     const s = site({ "/robots.txt": { corps: "", type: "text/plain" }, "/": { corps: page("A", "x", LIENS) }, "/nos-services": { corps: page("S", "s") }, "/a-propos": { corps: page("AP", "a") } });
