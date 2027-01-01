@@ -197,8 +197,8 @@ const OUTILS_BRUTS: Outil[] = [
     name: "vue_depuis_phrase",
     title: "Proposer une vue d'après une phrase",
     description:
-      "Propose un filtre d'après une phrase (« plombiers de 10 à 49 salariés en Isère joignables par email ») : métier en NAF, zone, taille, création, " +
-      "joignabilité, avec le compte et ce qui n'est pas compris. Métier incertain : `a_choisir` propose des activités, aucune n'est retenue. N'écrit rien : corrigez, puis creer_segment.",
+      "Propose un filtre d'après une phrase (« plombiers de 10 à 49 salariés en Isère joignables par email ») : métier, zone, taille, " +
+      "joignabilité, avec le compte. Métier incertain : `a_choisir`, rien n'est retenu. N'écrit rien : corrigez, puis creer_segment.",
     input: z.object({ phrase: z.string().trim().min(3, "une phrase de 3 lettres au moins").max(300) }),
     annotations: LECTURE,
     run: lisible(async (a) => {
