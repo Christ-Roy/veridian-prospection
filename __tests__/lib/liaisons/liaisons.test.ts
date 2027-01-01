@@ -16,7 +16,7 @@ import { RefusLiaison } from "@/lib/liaisons/erreurs";
 import { liaisonOuverte } from "@/lib/liaisons/drapeau";
 import { adresseSure, demanderJeton } from "@/lib/liaisons/hub";
 import { appelerCrm, appelerMail } from "@/lib/liaisons/action";
-import { adresseRebond, BILAN_MAIL_VIDE, cumulerMail, envoisPossibles, lireReprise, MOTIFS, PAGE_MAIL, phraseEteintes, phraseFicheCrm, phrasesMail, preparerRebond, appelerLiaison, repriseReseau } from "@/components/atlas/liaisons-logique";
+import { adresseRebond, BILAN_MAIL_VIDE, cumulerMail, envoisPossibles, lireReprise, MOTIFS, PAGE_MAIL, mailAOuvrir, phraseEteintes, phraseFicheCrm, phrasesMail, preparerRebond, appelerLiaison, repriseReseau } from "@/components/atlas/liaisons-logique";
 
 const prod = { NODE_ENV: "production" } as NodeJS.ProcessEnv;
 const T = "0891ed5a-4ce1-49ff-be3c-91628b357f4f";
@@ -248,4 +248,12 @@ test("réponse perdue en route : le même geste est rejoué une fois ; deux pert
   expect(await jouer(new TypeError("perdu"), Response.json({ crees: 1 }))).toEqual([{ crees: 1 }, [JSON.stringify(corps), JSON.stringify(corps)]]);
   expect((await jouer(new TypeError("a"), new TypeError("b")))[0]).toBe("reseau");
   expect((await jouer(Response.json({ error: "non", code: "plan" }, { status: 402 })))[1]).toHaveLength(1);
+});
+
+test("Mail pas ouverte : « Ouvrir Mail » à la place du bouton, en plan payant seulement", () => {
+  const e = { crm: true, notifuse: false, eteintes: ["notifuse"] as ("crm" | "notifuse")[], payant: true, connexion: true };
+  expect(mailAOuvrir(e)).toBe(true);
+  expect(mailAOuvrir({ ...e, payant: false })).toBe(false);
+  expect(mailAOuvrir({ ...e, notifuse: true, eteintes: [] })).toBe(false);
+  expect(mailAOuvrir({ ...e, eteintes: ["crm"] })).toBe(false);
 });

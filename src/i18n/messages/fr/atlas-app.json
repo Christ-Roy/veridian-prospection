@@ -168,6 +168,8 @@
     "newTarget": "Nouvelle cible",
     "saveAsMarket": "Enregistrer comme marché",
     "sendToMailTitle": "Ajouter ce segment à une liste de Mail",
+    "openMail": "Ouvrir Mail",
+    "openMailTitle": "Pour envoyer ce segment vers Mail, ouvrez d'abord Mail dans vos applications Veridian. Si Mail y est déjà ouverte, un administrateur a coupé la liaison.",
     "simulated": "Données simulées : ces chiffres sont inventés, la base ODH n'est pas branchée sur cet environnement.",
     "readOnly": "Lecture seule : vos changements de filtres ne s'enregistrent pas sur cet espace.",
     "stepsLabel": "Étapes du marché",

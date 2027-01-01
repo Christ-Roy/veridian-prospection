@@ -11,8 +11,8 @@ import { appeler, ErreurAtlas, estAnnulation, texteErreur } from "./api";
 import { Carte } from "./carte";
 import { departementsFiltre, titreZone } from "./carte-logique";
 import { Accueil } from "./brancher-ia";
-import { DialogueCrm, DialogueMail } from "./envois";
-import { LIAISONS_ETEINTES, lireEtat, lireReprise, type EtatLiaisons } from "./liaisons-logique";
+import { DialogueCrm, DialogueMail, HUB_APPS } from "./envois";
+import { LIAISONS_ETEINTES, lireEtat, lireReprise, mailAOuvrir, type EtatLiaisons } from "./liaisons-logique";
 import { MenuCompte } from "./menu-compte";
 import { BoutonMonIA, FenetreMonIA } from "./mon-ia";
 import type { AffichageMonIA } from "@/lib/hub/ia-etat";
@@ -811,6 +811,13 @@ export function AtlasApp() {
               <Icone nom="envoi" />
               <span className="hide-s">{t("sendToMail")}</span>
             </button>
+          )}
+          {/* Plan payant, Mail pas encore ouverte : le geste qui débloque, à la place du bouton. L'état est relu au retour sur l'onglet. */}
+          {segment && mailAOuvrir(liaisons) && (
+            <a className="btn" href={HUB_APPS} target="_blank" rel="noopener noreferrer" aria-label={t("openMail")} title={t("openMailTitle")}>
+              <Icone nom="envoi" />
+              <span className="hide-s">{t("openMail")}</span>
+            </a>
           )}
           <MenuCompte />
         </header>

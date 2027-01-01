@@ -6,6 +6,9 @@ import { formaterNombre } from "./logique";
 export type EtatLiaisons = { crm: boolean; notifuse: boolean; eteintes: ("crm" | "notifuse")[]; payant: boolean; connexion: boolean; /** Relier une liste de Mail au segment (VER-323) : ouvert par le serveur. */ listeReliee?: boolean; /** Les entreprises sorties du segment se retirent aussi de la liste. */ listeRetrait?: boolean };
 export const LIAISONS_ETEINTES: EtatLiaisons = { crm: false, notifuse: false, eteintes: [], payant: false, connexion: false };
 
+/** Mail à ouvrir avant d'envoyer un segment. Plan gratuit : non, l'ouvrir n'y donnerait pas l'envoi. */
+export const mailAOuvrir = (e: EtatLiaisons) => e.payant && !e.notifuse && e.eteintes.includes("notifuse");
+
 /** Une phrase à la place d'un bouton qui refuserait. */
 export function phraseEteintes(e: EtatLiaisons, locale: Locale = "fr"): string | null {
   if (!e.eteintes.length) return null;

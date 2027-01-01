@@ -14,7 +14,7 @@ const HUB = urlHub();
 /** Page du Hub où un propriétaire allume ou coupe une liaison, sans IA. */
 const HUB_LIAISONS = `${HUB}/dashboard/liaisons`;
 /** Ouvrir une application (CRM, Mail) dans son organisation. */
-const HUB_APPS = `${HUB}/dashboard`;
+export const HUB_APPS = `${HUB}/dashboard`;
 const geste = () => crypto.randomUUID();
 
 /** Erreur lisible ; `rebond` repasse une fois par le Hub, puis l'écran rouvre ce qu'on faisait. */

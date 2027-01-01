@@ -168,6 +168,8 @@
     "newTarget": "New target",
     "saveAsMarket": "Save as market",
     "sendToMailTitle": "Add this segment to a Mail list",
+    "openMail": "Open Mail",
+    "openMailTitle": "To send this segment to Mail, first open Mail in your Veridian applications. If Mail is already open there, an administrator has cut the link.",
     "simulated": "Simulated data: these figures are made up, the ODH database is not connected to this environment.",
     "readOnly": "Read-only: your filter changes are not saved in this workspace.",
     "stepsLabel": "Market steps",
