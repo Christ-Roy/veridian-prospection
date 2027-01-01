@@ -1,0 +1,52 @@
+# Prospection, PRÉPRODUCTION (prospection.staging.veridian.site, tailnet seul). Espace `prospection-staging`, demandée le 01/01/2027.
+# Même branche (`main`) et MÊME IMAGE que la production, réglages différents : les adresses se lisent à l'exécution (src/lib/adresses.ts).
+# Aucune donnée client, aucun secret de production (SECRETS.md, « Préproduction »). `__tests__/deploy/preproduction.test.ts` refuse ici
+# toute adresse de production. Dort après 30 min sans visite (défaut de veridian-lib), se réveille à la première.
+environnement: staging
+image: { tag: "8e5f720" }                  # posé par la CI après la production (job deploy-staging). TOUJOURS entre guillemets
+
+composants:
+  prospection:
+    replicas: 1
+    priorite: veridian-staging
+    placement: { role: lot }               # rise ou node02, jamais une machine de production
+    # DNS, base non-prod, ClickHouse d'ODH, web (Hub et Mail de préproduction, sites lus par profil_societe). Rien d'autre.
+    sorties:
+      - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+        ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+      - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: bases } } }]
+        ports: [{ port: 5432, protocol: TCP }]
+      - to: [{ ipBlock: { cidr: 100.96.29.49/32 } }]
+        ports: [{ port: 28123, protocol: TCP }]
+      - to: [{ ipBlock: { cidr: 0.0.0.0/0 } }]
+        ports: [{ port: 443, protocol: TCP }, { port: 80, protocol: TCP }]
+    env:
+      DEPLOY_ENV: staging
+      NEXTAUTH_URL: https://prospection.staging.veridian.site
+      APP_URL: https://prospection.staging.veridian.site
+      NEXT_PUBLIC_SITE_URL: https://prospection.staging.veridian.site
+      HUB_PUBLIC_URL: https://hub.staging.veridian.site
+      NEXT_PUBLIC_HUB_URL: https://hub.staging.veridian.site
+      HUB_API_URL: https://hub.staging.veridian.site
+      OIDC_ISSUER: https://hub.staging.veridian.site/oidc
+      HUB_MCP_ISSUER: https://hub.staging.veridian.site
+      MCP_PUBLIC_URL: https://prospection.staging.veridian.site/api/mcp
+      LIAISON_URL_CRM: https://crm.staging.veridian.site/mcp
+      LIAISON_URL_NOTIFUSE: https://notifuse.staging.veridian.site/api/veridian/actions
+      ATLAS_PUBLIC_INDEX: ""
+      ATLAS_ONBOARDING_MAIL: ""            # « 1 » quand la session Hub le demande, pour sa recette. Jamais posé en production
+      ATLAS_LISTE_RELIEE: "1"              # VER-323 : d'abord ici, en production une fois prouvée
+      # ODH : compte à elle, 2 requêtes simultanées et 2 Go au plus (migration ODH 0220, 01/01/2027). Les 12 requêtes de la production sont
+      # propres à prospection_ro ; seule la mémoire du serveur est commune. L'app s'y limite aussi, pour attendre au lieu d'être refusée.
+      CLICKHOUSE_URL: http://100.96.29.49:28123/
+      CLICKHOUSE_USER: prospection_staging_ro
+      CLICKHOUSE_SIMULTANEES: "2"
+      # Chiffré sans vérifier l'autorité : celle de non-prod se renouvelle seule, sa copie deviendrait fausse en mars (infra). Jamais en production.
+      DATABASE_URL: "postgresql://prospection_staging:$(PG_SAAS_PASSWORD)@non-prod-rw.bases.svc:5432/prospection_staging?connection_limit=5&pool_timeout=10&sslmode=require&sslaccept=accept_invalid_certs"
+    routes:
+      - { nom: staging, hotes: [prospection.staging.veridian.site], interne: true }
+
+  migrations:
+    placement: { role: lot }
+    env:
+      DATABASE_URL: "postgresql://prospection_staging:$(PG_SAAS_PASSWORD)@non-prod-rw.bases.svc:5432/prospection_staging?connection_limit=2&sslmode=require&sslaccept=accept_invalid_certs"

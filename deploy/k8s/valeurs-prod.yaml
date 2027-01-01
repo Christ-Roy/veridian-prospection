@@ -5,6 +5,7 @@ image: { tag: "8e5f720" }                  # tag servi par Nomad au 23/12/2026 (
 composants:
   prospection:
     recharger: [prospection-app]   # Reloader : pods renouveles un par un si un de ces Secrets change (jamais pg-saas-ca)
+    fichiersSecrets: { /ac: pg-saas-ca }   # l'AC de pg-saas : en production seulement
     replicas: 2                            # deux exemplaires sur deux zones, comme count = 2 + spread meta.zone
     env:
       DEPLOY_ENV: prod
@@ -24,3 +25,5 @@ composants:
       - nom: lab
         hotes: [prospection-lab.veridian.site]
         interne: true
+  migrations:
+    fichiersSecrets: { /ac: pg-saas-ca }

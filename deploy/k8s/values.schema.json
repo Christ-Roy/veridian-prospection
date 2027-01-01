@@ -336,6 +336,10 @@
      "groupe": {
       "type": "integer"
      },
+     "classeExecution": {
+      "description": "Isolation renforcee du pod (runtimeClassName). gvisor : pour du code inconnu ; une seule machine la porte, le pod ne se replie pas ailleurs.",
+      "enum": ["gvisor"]
+     },
      "priorite": {
       "type": "string"
      },
@@ -661,6 +665,7 @@
        "type": "object",
        "additionalProperties": false,
        "properties": {
+        "avantInit": { "type": "boolean", "description": "true : l'annexe est prete AVANT les conteneurs init (base jetable que les migrations de init remplissent)" },
         "image": {
          "type": "object",
          "additionalProperties": false,
@@ -1007,24 +1012,35 @@
        "type": "object"
       }
      },
-     "echelle": {
+     "elasticite": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Nombre d'exemplaires tenu par l'autoscaler natif, a la place de replicas. cpu : % de la demande de processeur du conteneur principal (200 = deux fois la demande). requetes : par seconde et par exemplaire, lues dans Traefik (KEDA). La memoire n'est jamais une mesure d'elasticite : le VPA la tient.",
       "properties": {
-       "min": {
-        "type": "integer"
-       },
-       "max": {
-        "type": "integer"
-       },
-       "cpu": {
-        "type": "integer"
+       "min": { "type": "integer", "minimum": 1, "maximum": 4 },
+       "max": { "type": "integer", "minimum": 2, "maximum": 8 },
+       "cpu": { "type": "integer", "minimum": 30, "maximum": 1000 },
+       "requetes": { "type": "number", "exclusiveMinimum": 0 },
+       "prealables": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Les trois reponses exigees avant de grandir (docs/ELASTICITE.md du cluster). connexions : ouvertes au maximum par une copie, et limite du role PostgreSQL ; absent si l'app n'a pas de base (sansBase: true). horsHttp : ce que fait une copie en dehors des requetes, et ce qui empeche de le faire deux fois. arret : comment une copie qui s'arrete finit son travail.",
+        "properties": {
+         "connexions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "parCopie": { "type": "integer", "minimum": 1 }, "limite": { "type": "integer", "minimum": 1 } },
+          "required": ["parCopie", "limite"]
+         },
+         "sansBase": { "const": true },
+         "horsHttp": { "type": "string", "minLength": 15 },
+         "arret": { "type": "string", "minLength": 15 }
+        },
+        "required": ["horsHttp", "arret"],
+        "oneOf": [{ "required": ["connexions"] }, { "required": ["sansBase"] }]
        }
       },
-      "required": [
-       "min",
-       "max"
-      ]
+      "required": ["min", "max", "prealables"]
      },
      "placement": {
       "type": "object",
@@ -1038,6 +1054,14 @@
        },
        "zonesStrictes": {
         "type": "boolean"
+       },
+       "eviter": {
+        "type": "array",
+        "minItems": 1,
+        "description": "Machines a eviter si possible (preference souple) : elles servent encore si une autre tombe.",
+        "items": {
+         "type": "string"
+        }
        },
        "tolerances": {
         "type": "array",
@@ -1053,6 +1077,10 @@
      },
      "stableApres": {
       "type": "integer"
+     },
+     "role": {
+      "type": "string",
+      "maxLength": 200
      },
      "planification": {
       "type": "string"
@@ -1080,6 +1108,10 @@
      },
      "socle": {
       "type": "boolean"
+     },
+     "coffre": {
+      "type": "boolean",
+      "description": "L'application emprunte ses cles au coffre (docs/CLES-COURTES.md) : compte de service a elle, badge d'une heure dans COFFRE_BADGE_FICHIER, adresse dans COFFRE_PRETS_URL. Aucun droit sur le cluster."
      },
      "droits": {
       "type": "array",
@@ -1165,28 +1197,57 @@
        "maximum": 32767
       }
      },
+     "reservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Reserve memoire tenue par le VPA natif, en place. Absent : aucun VPA dans ce chart, la politique centrale du cluster s'applique. mode auto (en place) ou conseil : ce depot fait foi.",
+      "properties": {
+       "profil": { "enum": ["serre", "large", "strict"], "description": "Percentile de l'usage couvert par la reserve : serre p90 (defaut), large p95, strict p99. Plus il est serre, plus l'app repose sur la reserve commune." },
+       "mode": {
+        "enum": [
+         "auto",
+         "conseil"
+        ]
+       },
+       "min": {
+        "type": "string",
+        "pattern": "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti)$"
+       },
+       "max": {
+        "type": "string",
+        "pattern": "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti)$"
+       }
+      }
+     },
      "recuperation": {
       "type": "boolean",
       "description": "Compute recupere : etiquette veridian.site/recuperation sur le pod et priorityClassName veridian-lot (prive en premier quand un noeud manque de place)."
      },
-     "veille": {
+     "livraison": {
+      "description": "Version neuve demarree a cote sans visiteur, eprouvee, puis bascule d'un coup ; retenue sinon (Argo Rollouts, cluster : docs/LIVRAISON.md). Demande `progressive: true` dans apps/<app>-<env>.yaml.",
       "type": "object",
       "additionalProperties": false,
-      "description": "Zero exemplaire quand personne ne s'en sert (KEDA http-add-on, remplace Sablier) : la route passe par l'intercepteur.",
+      "required": ["pages"],
       "properties": {
-       "delai": {
-        "type": "integer",
-        "minimum": 30,
-        "description": "secondes sans requete avant l'arret (600)"
-       },
-       "max": {
-        "type": "integer",
-        "minimum": 1
-       },
-       "port": {
-        "type": "integer"
-       }
+       "pages": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^/" }, "description": "pages publiques qui doivent rendre 200, avec tous leurs scripts et styles" },
+       "sansScripts": { "type": "boolean", "description": "true : l'app ne sert pas de page web (API), une page sans script est normale" }
       }
+     },
+     "veille": {
+      "description": "Zero exemplaire quand personne ne s'en sert (KEDA) ; reveil a la premiere requete. Une preproduction dort PAR DEFAUT apres 30 min : `veille: false` la garde eveillee.",
+      "oneOf": [
+       { "const": false },
+       {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "delai": { "type": "integer", "minimum": 30, "description": "secondes sans requete avant l'arret (1800)" },
+         "max": { "type": "integer", "minimum": 1 },
+         "port": { "type": "integer" },
+         "hotes": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "hotes en plus de ceux des routes, generiques permis (*.app.staging.veridian.site) ; obligatoire avec HostRegexp" }
+        }
+       }
+      ]
      }
     },
     "required": [

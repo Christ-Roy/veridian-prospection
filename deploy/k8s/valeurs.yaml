@@ -41,7 +41,6 @@ composants:
       CLICKHOUSE_USER: prospection_ro
       # pg-saas en TLS vérifié (CASA, 22/12) : sslcert = l'AC qui vérifie le SERVEUR, sslaccept=strict = chaîne et nom d'hôte.
       DATABASE_URL: "postgresql://prospection:$(PG_SAAS_PASSWORD)@prospection-pg.bases.svc:5432/prospection?connection_limit=8&pool_timeout=10&sslmode=require&sslcert=/ac/ca.crt&sslaccept=strict"
-    fichiersSecrets: { /ac: pg-saas-ca }
     sondes:
       # /api/version ne touche ni la base ni ClickHouse : c'est le contrôle superficiel du HCL (check et Traefik).
       demarrage: { http: /api/version, toutesLes: 5 }
@@ -66,4 +65,3 @@ composants:
     env:
       # statement_timeout 60 s sur le rôle : une migration longue commence par `SET statement_timeout = 0;` (CLAUDE.md).
       DATABASE_URL: "postgresql://prospection:$(PG_SAAS_PASSWORD)@prospection-pg.bases.svc:5432/prospection?connection_limit=2&sslmode=require&sslcert=/ac/ca.crt&sslaccept=strict"
-    fichiersSecrets: { /ac: pg-saas-ca }
