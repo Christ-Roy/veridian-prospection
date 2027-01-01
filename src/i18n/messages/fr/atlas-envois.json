@@ -55,7 +55,7 @@
     "majLe": "Mise à jour le {date}.",
     "jamais": "Pas encore mise à jour.",
     "derniere": "Dernière fois : {entres, plural, =0 {aucun ajout} one {# ajoutée} other {# ajoutées}}{ecartes, plural, =0 {} one {, # écartée par Mail} other {, # écartées par Mail}}.",
-    "avancement": "Mise à jour en cours : {n, plural, one {# ajoutée} other {# ajoutées}}…",
+    "avancement": "Mise à jour en cours : {n, plural, one {# ajoutée} other {# ajoutées}}{sortis, plural, =0 {} one {, # retirée} other {, # retirées}}…",
     "tropGrand": "Ce segment dépasse 20 000 entreprises contactables : resserrez-le pour mettre la liste à jour.",
     "aAjouter": "{n, plural, one {# entreprise à ajouter.} other {# entreprises à ajouter.}}",
     "rienAAjouter": "Rien à ajouter.",
@@ -66,9 +66,17 @@
     "delier": "Délier",
     "confirmerDelier": "Délier la liste « {nom} » ? Elle reste dans Mail avec ses contacts.",
     "relierTitre": "Relier une liste de Mail",
-    "relierIntro": "Quand vous affinez « {nom} », Atlas montre ce qui change et vous mettez la liste à jour d'un clic. <b>Aucun mail ne part.</b> Pour l'instant, la mise à jour ajoute les nouvelles entreprises ; celles qui sortent du segment restent dans la liste.",
+    "relierIntro": "Quand vous affinez « {nom} », Atlas montre ce qui change et vous mettez la liste à jour d'un clic. <b>Aucun mail ne part.</b> Les contacts retirés de la liste gardent leur fiche et leur historique dans Mail.",
     "relier": "Relier",
-    "liaison": "Liaison…"
+    "liaison": "Liaison…",
+    "relierIntroEntrees": "Quand vous affinez « {nom} », Atlas montre ce qui change et vous mettez la liste à jour d'un clic. <b>Aucun mail ne part.</b> Pour l'instant, la mise à jour ajoute les nouvelles entreprises ; celles qui sortent du segment restent dans la liste.",
+    "aRetirer": "{n, plural, one {# à retirer : elle ne correspond plus au segment.} other {# à retirer : elles ne correspondent plus au segment.}}",
+    "sorties": "{n, plural, one {# retirée.} other {# retirées.}}",
+    "gardees": "{n, plural, one {# gardée par Mail (envoi en cours, désinscrite, ou ajoutée par quelqu’un d’autre).} other {# gardées par Mail (envoi en cours, désinscrites, ou ajoutées par quelqu’un d’autre).}}",
+    "enEnvoi": "{n, plural, one {# sortie du segment reste le temps de son envoi en cours.} other {# sorties du segment restent le temps de leur envoi en cours.}}",
+    "retirees": "{n, plural, one {# retirée : entreprise fermée ou adresse inutilisable.} other {# retirées : entreprises fermées ou adresses inutilisables.}}",
+    "retraitRefuse": "Les retraits ne sont pas ouverts dans votre organisation : rien n’a été retiré.",
+    "confirmerVider": "Plus aucune entreprise de ce segment n’est dans la liste « {nom} » : la mise à jour la viderait. Vider la liste ?"
   },
   "creation": {
     "dossier": {

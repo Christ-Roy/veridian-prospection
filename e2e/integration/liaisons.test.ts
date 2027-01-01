@@ -56,7 +56,7 @@ const id = randomUUID().slice(0, 8);
 type Etat = { poignees: Map<string, { user: string; tenant: string }>; nonces: Set<string>; jetons: Map<string, { tenant: string; cible: string; scope: string }>; paire: Record<string, boolean>; forcer: null | { status: number; corps: unknown }; tenantRendu: string | null; etats: Record<string, string> | "panne"; demandes: { cible: string; motif: string; headers: IncomingMessage["headers"] }[] };
 const hub: Etat = { poignees: new Map(), nonces: new Set(), jetons: new Map(), paire: {}, forcer: null, tenantRendu: null, etats: {}, demandes: [] };
 const crm = { fiches: new Map<string, string>(), appels: 0, corbeille: new Set<string>(), tenants: new Set<string>(), panne: 0, lenteur: 0, refus: [] as [number, string][], echecs: new Map<string, string>(), oubli: false, droits: false, cles: [] as string[], sse: false };
-const mail = { contacts: new Map<string, Record<string, unknown>>(), listes: new Map<string, string>(), appels: [] as { outil: string; args: Record<string, unknown>; cle: string }[], mails: 0, desinscrits: new Set<string>(), sequence: new Set<string>(), sautePage: 0, ment: "" as "" | "dry_run" | "http", tenants: new Set<string>() };
+const mail = { contacts: new Map<string, Record<string, unknown>>(), listes: new Map<string, string>(), appels: [] as { outil: string; args: Record<string, unknown>; cle: string }[], mails: 0, desinscrits: new Set<string>(), sequence: new Set<string>(), sautePage: 0, ment: "" as "" | "dry_run" | "http", garde: new Map<string, string>(), tenants: new Set<string>() };
 
 const lire = (r: IncomingMessage) => new Promise<string>((ok) => { let s = ""; r.on("data", (d) => (s += d)); r.on("end", () => ok(s)); });
 const serveurs: Server[] = [];
@@ -124,13 +124,23 @@ beforeAll(async () => {
     const a = JSON.parse(corps) as Record<string, unknown>;
     const cle = String(req.headers["idempotency-key"] ?? "");
     mail.appels.push({ outil: action, args: a, cle });
-    if (j.scope !== "notifuse:contacts.ecrire") return { status: 403, corps: { error: "portee_insuffisante" } };
+    if (j.scope !== (action === "listes.retirer" ? "notifuse:listes.retirer" : "notifuse:contacts.ecrire")) return { status: 403, corps: { error: "portee_insuffisante" } };
     if (!a.dry_run && (cle.length < 8 || cle.length > 128)) return { status: 400, corps: { error: "cle_requise" } };
     const fait = (resultat: unknown) => ({ status: 200, corps: { action, rejoue: false, simulation: !!a.dry_run, resultat } });
     if (action === "listes.lister") return fait(mail.ment === "http" ? { lists: null } : { lists: [...mail.listes].map(([id, name]) => ({ id, name, starts_sequence: mail.sequence.has(id) })) });
     if (action === "listes.creer") {
       mail.listes.set(String(a.id), String(a.name));
       return fait({ id: a.id, name: a.name, existait: false });
+    }
+    if (action === "listes.retirer") {
+      const sirens = a.sirens as string[];
+      if (Object.keys(a).sort().join() !== "dry_run,list_id,sirens,vider_autorise" || !sirens.length || sirens.length > 1000) return { status: 400, corps: { error: "demande_invalide" } };
+      const de = (s: string) => [...mail.contacts].find(([, c]) => c.siren === s)?.[0];
+      const sort = sirens.map((siren) => ({ siren, motif: mail.garde.get(siren) ?? (de(siren) ? "" : "origine_inconnue") }));
+      const sortent = sort.filter((x) => !x.motif);
+      if (sortent.length && sortent.length === mail.contacts.size && !a.vider_autorise) return { status: 409, corps: { error: "refus_de_l_app", detail: { code: "viderait_la_liste", error: "x" } } };
+      for (const x of sortent) mail.contacts.delete(de(x.siren)!);
+      return fait({ dry_run: false, recus: sirens.length, retires: mail.ment === "dry_run" ? [] : sortent.map((x) => x.siren), gardes: {}, details: sort.filter((x) => x.motif) });
     }
     if (action !== "contacts.importer") return { status: 404, corps: { error: "action_inconnue" } };
     if (Object.keys(a).some((k) => !["list_ids", "contacts", "dry_run"].includes(k))) return { status: 400, corps: { error: "demande_invalide" } };
@@ -169,8 +179,9 @@ beforeAll(async () => {
     if (hub.forcer) return { status: hub.forcer.status, corps: hub.forcer.corps, entetes: { "Retry-After": "30" } };
     const p = hub.poignees.get(d.subject_grant);
     if (!p) return { status: 403, corps: { error: "grant_invalid" } };
+    if (hub.paire[d.scope] === false) return { status: 403, corps: { error: "integration_off" } };
     if (hub.paire[d.audience] === false) return { status: 403, corps: { error: "integration_off" } };
-    if (d.audience === "crm" ? d.scope !== "crm:societe.ecrire crm:tache.ecrire" : d.scope !== "notifuse:contacts.ecrire") return { status: 403, corps: { error: "pair_not_allowed" } };
+    if (d.audience === "crm" ? d.scope !== "crm:societe.ecrire crm:tache.ecrire" : !["notifuse:contacts.ecrire", "notifuse:listes.retirer"].includes(d.scope)) return { status: 403, corps: { error: "pair_not_allowed" } };
     const jeton = randomBytes(24).toString("base64url");
     hub.jetons.set(jeton, { tenant: p.tenant, cible: d.audience, scope: d.scope });
     return { status: 200, corps: { access_token: jeton, expires_in: 120, tenant_id: hub.tenantRendu ?? p.tenant, url: d.audience === "crm" ? `${urlCrm}/mcp` : `${urlMail}/api/veridian/actions` } };
@@ -193,7 +204,8 @@ beforeEach(async () => {
   await prisma.compteur.deleteMany({ where: { cle: { in: Object.values(T).map((x) => `sso:issue-magic-link:${x.hubUser}`) } } });
   Object.assign(hub, { poignees: new Map(), jetons: new Map(), paire: {}, forcer: null, tenantRendu: null, etats: {}, demandes: [] });
   Object.assign(crm, { fiches: new Map(), appels: 0, corbeille: new Set(), tenants: new Set(Object.values(T).map((x) => x.hub)), panne: 0, lenteur: 0, refus: [], echecs: new Map(), oubli: false, droits: false, cles: [], sse: false });
-  Object.assign(mail, { contacts: new Map(), listes: new Map([["reserve", "Réserve"]]), appels: [], desinscrits: new Set(), sequence: new Set(), sautePage: 0, ment: "" });
+  Object.assign(mail, { contacts: new Map(), listes: new Map([["reserve", "Réserve"]]), appels: [], desinscrits: new Set(), sequence: new Set(), sautePage: 0, ment: "", garde: new Map() });
+  process.env.ATLAS_LISTE_RETRAIT = "";
   odh.n = 45;
   odh.bloques.clear();
   odh.horsFiltre.clear();
@@ -739,6 +751,93 @@ describe("liste de Mail reliée à un segment (VER-323)", () => {
     await expect(maj(a, s)).rejects.toEqual(refus("sequence"));
     expect(mail.contacts.size).toBe(0);
     expect(await lignesTracees()).toBe(0);
+  });
+
+  describe("sorties (ATLAS_LISTE_RETRAIT)", () => {
+    const retraits = () => mail.appels.filter((x) => x.outil === "listes.retirer").map((x) => x.args.sirens as string[]);
+    const nettoyer = (a: li.Appel, segmentId: string) => lr.nettoyerListe(a, { geste: randomUUID(), segmentId });
+    const pleine = async () => {
+      process.env.ATLAS_LISTE_RETRAIT = "1";
+      const x = await relie();
+      await maj(x.a, x.s);
+      return x;
+    };
+    const etat = async (x: { a: li.Appel; s: string }) => (await lr.etatListe(x.a, { segmentId: x.s })).reliee!;
+
+    test("un clic retire ce qui ne correspond plus ; revenue dans le segment, l'entreprise revient dans la liste", async () => {
+      const x = await pleine();
+      odh.horsFiltre = new Set(["100000001", "100000002"]);
+      expect(await etat(x)).toMatchObject({ a_ajouter: 0, a_sortir: 2, sorties_appliquees: true });
+      expect(await maj(x.a, x.s)).toMatchObject({ entres: 0, sortis: 2, gardes: {}, reste: 0 });
+      expect(mail.contacts.size).toBe(43);
+      expect(await etat(x)).toMatchObject({ a_sortir: 0, membres: 43, derniere: { sortis: 2 } });
+      odh.horsFiltre.clear();
+      expect(await etat(x)).toMatchObject({ a_ajouter: 2 });
+      expect(await maj(x.a, x.s)).toMatchObject({ entres: 2, sortis: 0 });
+      expect(mail.contacts.size).toBe(45);
+    });
+
+    test("à l'ouverture, seules celles qui ne se prospectent plus partent, et une seule fois", async () => {
+      const x = await pleine();
+      odh.horsFiltre = new Set(["100000001", "100000002", "100000003"]);
+      odh.bloques.add("100000003");
+      odh.bloques.add("100000002");
+      mail.garde.set("100000002", "desinscrit");
+      expect(await nettoyer(x.a, x.s)).toMatchObject({ sortis: 1, gardes: { desinscrit: 1 } });
+      expect(await nettoyer(x.a, x.s)).toMatchObject({ sortis: 0, gardes: {} });
+      expect(retraits().map((l) => l.sort())).toEqual([["100000002", "100000003"]]);
+      // Celle qui a seulement quitté le filtre attend le clic.
+      expect(await etat(x)).toMatchObject({ a_sortir: 1, dont_non_prospectables: 0 });
+    });
+
+    test("gardée pour un envoi en cours : redemandée au clic suivant, une fois par clic ; gardée pour de bon : plus jamais", async () => {
+      const x = await pleine();
+      odh.horsFiltre = new Set(["100000001", "100000002"]);
+      mail.garde.set("100000001", "sequence_en_cours");
+      mail.garde.set("100000002", "remis_par_un_autre");
+      expect(await maj(x.a, x.s)).toMatchObject({ sortis: 0, gardes: { sequence_en_cours: 1, remis_par_un_autre: 1 } });
+      expect(retraits()).toHaveLength(1);
+      expect(await etat(x)).toMatchObject({ a_sortir: 1, en_envoi: 1 });
+      mail.garde.clear();
+      expect(await maj(x.a, x.s)).toMatchObject({ sortis: 1 });
+      expect(retraits()[1]).toEqual(["100000001"]);
+      expect(await etat(x)).toMatchObject({ a_sortir: 0, en_envoi: 0 });
+    });
+
+    test("un segment vidé ne vide pas la liste sans confirmation", async () => {
+      const x = await pleine();
+      odh.horsFiltre = new Set([...mail.contacts.values()].map((c) => String(c.siren)));
+      for (const s of odh.horsFiltre) odh.bloques.add(s);
+      await expect(nettoyer(x.a, x.s)).rejects.toEqual(refus("viderait"));
+      await expect(maj(x.a, x.s)).rejects.toEqual(refus("viderait"));
+      expect(mail.contacts.size).toBe(45);
+      expect(await etat(x)).toMatchObject({ en_cours: false, membres: 45 });
+      expect(await lr.mettreAJourListe(x.a, { geste: randomUUID(), page: 0, segmentId: x.s, vider: true })).toMatchObject({ sortis: 45, reste: 0 });
+      expect(mail.contacts.size).toBe(0);
+    });
+
+    test("retrait coupé au Hub : les ajouts passent, l'écran le sait ; réponse incohérente de Mail : rien n'est oublié", async () => {
+      const x = await pleine();
+      odh.horsFiltre = new Set(["100000001"]);
+      odh.n = 50;
+      hub.paire["notifuse:listes.retirer"] = false;
+      expect(await maj(x.a, x.s)).toMatchObject({ entres: 5, sortis: 0, retrait_refuse: true, reste: 0 });
+      expect(await etat(x)).toMatchObject({ a_ajouter: 0, a_sortir: 1, en_cours: false });
+      hub.paire = {};
+      mail.ment = "dry_run";
+      await expect(maj(x.a, x.s)).rejects.toEqual(refus("reponse_invalide"));
+      expect(await etat(x)).toMatchObject({ membres: 50, a_sortir: 1 });
+    });
+
+    test("réglage éteint : rien ne part, ni au clic ni à l'ouverture", async () => {
+      const x = await relie();
+      await maj(x.a, x.s);
+      odh.horsFiltre = new Set(["100000001"]);
+      odh.bloques.add("100000001");
+      await maj(x.a, x.s);
+      expect(await nettoyer(x.a, x.s)).toMatchObject({ sortis: 0 });
+      expect(retraits()).toEqual([]);
+    });
   });
 
   test("un autre espace ne voit ni ne touche la liaison ; segment supprimé : la liste redevient libre ; aucune coordonnée en base", async () => {

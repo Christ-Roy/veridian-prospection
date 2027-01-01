@@ -35,6 +35,7 @@ composants:
       LIAISON_URL_NOTIFUSE: https://notifuse.staging.veridian.site/api/veridian/actions
       ATLAS_PUBLIC_INDEX: ""
       ATLAS_ONBOARDING_MAIL: ""            # « 1 » quand la session Hub le demande, pour sa recette. Jamais posé en production
+      ATLAS_LISTE_RETRAIT: ""              # « 1 » quand Mail sert `listes.retirer` et que le Hub ouvre le lien de retrait
       ATLAS_LISTE_RELIEE: "1"              # VER-323 : d'abord ici, en production une fois prouvée
       # ODH : compte à elle, 2 requêtes simultanées et 2 Go au plus (migration ODH 0220, 01/01/2027). Les 12 requêtes de la production sont
       # propres à prospection_ro ; seule la mémoire du serveur est commune. L'app s'y limite aussi, pour attendre au lieu d'être refusée.

@@ -3,7 +3,7 @@ import { fmt, plur, TL } from "@/i18n/logique";
 
 import { formaterNombre } from "./logique";
 
-export type EtatLiaisons = { crm: boolean; notifuse: boolean; eteintes: ("crm" | "notifuse")[]; payant: boolean; connexion: boolean; /** Relier une liste de Mail au segment (VER-323) : ouvert par le serveur. */ listeReliee?: boolean };
+export type EtatLiaisons = { crm: boolean; notifuse: boolean; eteintes: ("crm" | "notifuse")[]; payant: boolean; connexion: boolean; /** Relier une liste de Mail au segment (VER-323) : ouvert par le serveur. */ listeReliee?: boolean; /** Les entreprises sorties du segment se retirent aussi de la liste. */ listeRetrait?: boolean };
 export const LIAISONS_ETEINTES: EtatLiaisons = { crm: false, notifuse: false, eteintes: [], payant: false, connexion: false };
 
 /** Une phrase à la place d'un bouton qui refuserait. */

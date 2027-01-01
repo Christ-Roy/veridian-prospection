@@ -3,7 +3,11 @@
  * qu'il a mis dans la liste ; l'écart avec le segment se calcule à la lecture (segment affiné ou données d'ODH changées), et un clic
  * l'applique. Ni tâche planifiée, ni mise à jour automatique : chaque clic sur un filtre enregistre une version du segment.
  *
- * ENTRÉES seulement pour l'instant : Mail n'offre pas encore de retrait, l'écran le dit (`sorties_appliquees: false`).
+ * SORTIES (réglage `ATLAS_LISTE_RETRAIT=1`, sinon elles se comptent seulement et l'écran le dit) :
+ *  - « ne correspond plus aux filtres » attend le clic, comme les entrées ;
+ *  - « ne se prospecte plus » (fermée, radiée, adresse morte) se retire seule à l'ouverture du segment (`nettoyerListe`), une fois.
+ * Mail décide au moment du retrait et garde ce qui doit l'être (séquence en cours, désinscrit, mis ou remis par quelqu'un d'autre) : le motif est
+ * retenu ici, pour ne pas le redemander sans fin. Une liste ne se vide jamais sans confirmation.
  * Aucun envoi ne part : même import que « Envoyer vers Mail », mêmes exclusions chez Mail, même quota de 5 000 lignes par jour.
  * Un segment n'a qu'une liste et une liste qu'un segment : à deux, chacun retirerait les contacts de l'autre.
  */
@@ -16,7 +20,7 @@ import { RefusLiaison } from "@/lib/liaisons/erreurs";
 import { prisma } from "@/lib/prisma";
 
 import { reserverExport } from "./extraction";
-import { contactMail, importer, listesMail, PAGE_MAIL, preparer, type Appel } from "./liaisons";
+import { contactMail, importer, listesMail, PAGE_MAIL, preparer, retirer, type Appel, type Pret } from "./liaisons";
 import * as seg from "./segments";
 import { sourceMarche } from "./source";
 
@@ -27,7 +31,11 @@ const ENTRE_PAGES_MS = 30_000;
 
 export const listeRelieeOuverte = (env: NodeJS.ProcessEnv = process.env) => env.ATLAS_LISTE_RELIEE === "1";
 
-export type Bilan = { geste: string; entres: number; ecartes: Record<string, number> };
+export const retraitOuvert = (env: NodeJS.ProcessEnv = process.env) => env.ATLAS_LISTE_RETRAIT === "1";
+/** Gardés le temps d'un envoi : redemandés au clic suivant. Tout autre motif est définitif. */
+const PASSAGERS = new Set(["sequence_en_cours", "mail_en_file"]);
+
+export type Bilan = { geste: string; entres: number; ecartes: Record<string, number>; sortis?: number; gardes?: Record<string, number> };
 type Reliee = { id: string; segmentId: string; listeId: string; listeNom: string; majLe: Date | null; bilan: unknown; geste: string | null; gesteDepuis: Date | null };
 
 function ouvrir() {
@@ -39,24 +47,44 @@ const relieeDe = (tenantId: string, segmentId: string) => prisma.atlasListeMail.
 const segmentTropGrand = () => new RefusLiaison("segment_trop_grand", `Ce segment compte plus de ${LISTE_MAX.toLocaleString("fr-FR")} entreprises contactables : resserrez-le pour le relier à une liste.`, 409);
 
 /** Le segment tel qu'ODH le rend maintenant, comparé à ce qu'Atlas a mis dans la liste. */
-async function ecart(tenantId: string, r: Reliee) {
+async function ecart(tenantId: string, r: Reliee, geste?: string) {
   const [filtre, scoring, membres] = await Promise.all([
     seg.filtreEffectif(tenantId, r.segmentId),
     seg.scoringCourant(tenantId, r.segmentId),
-    prisma.atlasListeMailMembre.findMany({ where: { relieeId: r.id }, select: { siren: true } }),
+    prisma.atlasListeMailMembre.findMany({ where: { relieeId: r.id }, select: { siren: true, garde: true, gardeGeste: true } }),
   ]);
   const actuel = await sourceMarche().sirensEnvoyables(filtre, scoring, LISTE_MAX);
   if (actuel.total > LISTE_MAX) throw segmentTropGrand();
   const dans = new Set(actuel.sirens);
   const mis = new Set(membres.map((m) => m.siren));
-  return { entrants: actuel.sirens.filter((s) => !mis.has(s)), sortants: [...mis].filter((s) => !dans.has(s)), membres: mis.size };
+  const sortis = membres.filter((m) => !dans.has(m.siren));
+  return {
+    entrants: actuel.sirens.filter((s) => !mis.has(s)),
+    // À demander : ni gardé pour de bon par Mail, ni déjà demandé par ce geste.
+    sortants: sortis.filter((m) => !m.garde || (PASSAGERS.has(m.garde) && m.gardeGeste !== geste)).map((m) => m.siren),
+    enEnvoi: sortis.filter((m) => m.garde && PASSAGERS.has(m.garde)).map((m) => m.siren),
+    membres: mis.size,
+  };
 }
 
 /** Parmi les sortants, ceux qu'ODH ne laisse plus prospecter (fermée, radiée, adresse morte) : les autres ont quitté le filtre. */
-async function nonProspectables(sirens: readonly string[]): Promise<number> {
-  let encore = 0;
-  for (let i = 0; i < sirens.length; i += LOT_LECTURE) encore += (await sourceMarche().encoreEnvoyables(sirens.slice(i, i + LOT_LECTURE))).length;
-  return sirens.length - encore;
+async function nonProspectables(sirens: readonly string[]): Promise<string[]> {
+  const encore = new Set<string>();
+  for (let i = 0; i < sirens.length; i += LOT_LECTURE) for (const s of await sourceMarche().encoreEnvoyables(sirens.slice(i, i + LOT_LECTURE))) encore.add(s);
+  return sirens.filter((s) => !encore.has(s));
+}
+
+/** Demande un lot de retraits et en retient le sort : retiré, Atlas l'oublie (il reviendra s'il revient dans le segment) ; gardé, le motif reste. */
+async function sortir(p: Pret, r: Reliee, sirens: readonly string[], geste: string, vider: boolean, motif: string) {
+  const cle = `${geste}:sorties:${createHash("sha256").update(`${vider}:${sirens.join()}`).digest("hex").slice(0, 16)}`;
+  const m = await retirer(p, r.listeId, sirens, vider, motif, cle);
+  const gardes: Record<string, string[]> = {};
+  for (const g of m.gardes) (gardes[g.motif] ??= []).push(g.siren);
+  await prisma.$transaction([
+    prisma.atlasListeMailMembre.deleteMany({ where: { relieeId: r.id, siren: { in: m.retires } } }),
+    ...Object.entries(gardes).map(([garde, l]) => prisma.atlasListeMailMembre.updateMany({ where: { relieeId: r.id, siren: { in: l } }, data: { garde, gardeGeste: geste } })),
+  ]);
+  return { sortis: m.retires.length, gardes: Object.fromEntries(Object.entries(gardes).map(([k, l]) => [k, l.length])) };
 }
 
 const occupee = (r: Reliee) => !!r.geste && !!r.gesteDepuis && Date.now() - r.gesteDepuis.getTime() < EN_COURS_MAX_MS;
@@ -77,14 +105,15 @@ export async function etatListe(a: Appel, e: { segmentId: string }) {
     reliee: {
       liste: { id: r.listeId, nom: r.listeNom },
       maj_le: r.majLe?.toISOString() ?? null,
-      derniere: b ? { entres: b.entres, ecartes: b.ecartes } : null,
+      derniere: b ? { entres: b.entres, ecartes: b.ecartes, sortis: b.sortis ?? 0, gardes: b.gardes ?? {} } : null,
       en_cours: occupee(r),
       trop_grand: !x,
       membres: x?.membres ?? 0,
       a_ajouter: x?.entrants.length ?? 0,
       a_sortir: x?.sortants.length ?? 0,
-      dont_non_prospectables: x?.sortants.length ? await nonProspectables(x.sortants) : 0,
-      sorties_appliquees: false,
+      dont_non_prospectables: x?.sortants.length ? (await nonProspectables(x.sortants)).length : 0,
+      en_envoi: x?.enEnvoi.length ?? 0,
+      sorties_appliquees: retraitOuvert(),
     },
   };
 }
@@ -120,10 +149,36 @@ export async function delierListe(a: Appel, e: { segmentId: string }) {
 }
 
 /**
- * Une page (1 000 au plus) de la mise à jour. L'écran rappelle avec la page suivante, même geste, tant que `reste` n'est pas nul.
+ * À l'ouverture du segment : retire seules les entreprises qui ne se prospectent plus (fermée, radiée, adresse morte). Une fois : retirées, Atlas
+ * les oublie ; gardées par Mail, le motif est retenu et seul un clic les redemande. Un collègue est en train de mettre à jour : rien à faire ici.
+ */
+export async function nettoyerListe(a: Appel, e: { geste: string; segmentId: string }) {
+  ouvrir();
+  if (!retraitOuvert()) return { sortis: 0, gardes: {} };
+  const p = await preparer(a, "notifuse");
+  const { tenantId, userId } = a.ctx;
+  const s = await seg.lireSegment(tenantId, e.segmentId);
+  const r = await relieeDe(tenantId, s.id);
+  if (!r) return { sortis: 0, gardes: {} };
+  const pris = await prisma.atlasListeMail.updateMany({ where: { id: r.id, OR: [{ geste: null }, { gesteDepuis: { lt: new Date(Date.now() - EN_COURS_MAX_MS) } }] }, data: { geste: e.geste, gesteDepuis: new Date() } });
+  if (!pris.count) return { sortis: 0, gardes: {} };
+  try {
+    return await uneFois({ tenantId, userId, geste: e.geste, etape: "liste-nettoyer", cible: "notifuse", reference: `${s.id}:${r.listeId}` }, async () => {
+      const { sortants, enEnvoi } = await ecart(tenantId, r);
+      const attend = new Set(enEnvoi);
+      const morts = (await nonProspectables(sortants.filter((x) => !attend.has(x)))).slice(0, PAGE_MAIL);
+      return morts.length ? sortir(p, r, morts, e.geste, false, "segment.retirer_non_prospectables") : { sortis: 0, gardes: {} };
+    });
+  } finally {
+    await prisma.atlasListeMail.updateMany({ where: { id: r.id, geste: e.geste }, data: { geste: null, gesteDepuis: null } });
+  }
+}
+
+/**
+ * Une page (1 000 au plus) de la mise à jour : les entrées d'abord, puis les sorties. L'écran rappelle avec la page suivante, même geste, tant que `reste` n'est pas nul.
  * Le verrou porte sur la liste, pas sur la page : de deux personnes qui cliquent ensemble, une seule met à jour, jusqu'au bout.
  */
-export async function mettreAJourListe(a: Appel, e: { geste: string; page: number; segmentId: string }) {
+export async function mettreAJourListe(a: Appel, e: { geste: string; page: number; segmentId: string; vider?: boolean }) {
   ouvrir();
   const p = await preparer(a, "notifuse");
   const { tenantId, userId } = a.ctx;
@@ -139,10 +194,22 @@ export async function mettreAJourListe(a: Appel, e: { geste: string; page: numbe
 
   const sortie = await uneFois({ tenantId, userId, geste: e.geste, etape: `liste-maj:${e.page}`, cible: "notifuse", reference: `${s.id}:${r.listeId}` }, async () => {
     try {
-      const { entrants } = await ecart(tenantId, r);
+      const { entrants, sortants: tous } = await ecart(tenantId, r, e.geste);
+      const sortants = retraitOuvert() ? tous : [];
       let ajoutes = 0;
       let demandes = 0;
       let ecartes: Record<string, number> = {};
+      let sorties: { sortis: number; gardes: Record<string, number> } | null = null;
+      let refuses = false;
+      if (!entrants.length && sortants.length) {
+        try {
+          sorties = await sortir(p, r, sortants.slice(0, PAGE_MAIL), e.geste, !!e.vider, "segment.mettre_a_jour_liste");
+        } catch (err) {
+          // Le retrait a son propre lien au Hub, qu'un administrateur peut couper : les ajouts restent faits, et l'écran le dit.
+          if (!(err instanceof RefusLiaison) || !["paire_eteinte", "paire_absente", "cible_absente"].includes(err.code)) throw err;
+          refuses = true;
+        }
+      }
       if (entrants.length) {
         const quota = await reserverExport({ tenantId, userId, client: null, canal: "liaison", format: "notifuse-liste", segmentId: s.id, segmentVersion: s.version }, Math.min(PAGE_MAIL, entrants.length));
         try {
@@ -170,8 +237,12 @@ export async function mettreAJourListe(a: Appel, e: { geste: string; page: numbe
       const bilan: Bilan = avant?.geste === e.geste ? { ...avant, ecartes: { ...avant.ecartes } } : { geste: e.geste, entres: 0, ecartes: {} };
       bilan.entres += ajoutes;
       for (const [k, v] of Object.entries(ecartes)) bilan.ecartes[k] = (bilan.ecartes[k] ?? 0) + v;
+      bilan.sortis = (bilan.sortis ?? 0) + (sorties?.sortis ?? 0);
+      bilan.gardes = { ...bilan.gardes };
+      for (const [k, v] of Object.entries(sorties?.gardes ?? {})) bilan.gardes[k] = (bilan.gardes[k] ?? 0) + v;
       await prisma.atlasListeMail.update({ where: { id: r.id }, data: { majLe: new Date(), bilan } });
-      return { entres: bilan.entres, ecartes: bilan.ecartes, reste: entrants.length - demandes };
+      const resteASortir = refuses ? 0 : sortants.length - (sorties ? Math.min(PAGE_MAIL, sortants.length) : 0);
+      return { entres: bilan.entres, ecartes: bilan.ecartes, sortis: bilan.sortis, gardes: bilan.gardes, retrait_refuse: refuses, reste: entrants.length - demandes + resteASortir };
     } catch (err) {
       // Une panne rend la main : un collègue, ou le même clic, peut reprendre tout de suite.
       await liberer().catch(() => undefined);
