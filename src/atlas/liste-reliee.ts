@@ -143,6 +143,15 @@ export async function listesAMettreAJour(tenantId: string): Promise<{ segmentId:
   return lues.filter((l) => l.nombre > 0).sort((a, b) => b.nombre - a.nombre);
 }
 
+/** Change dès qu'une liste, sa mise à jour ou un filtre de l'espace change : ce qui a été calculé avant ne vaut plus. Une lecture rapide, sans ODH. */
+export async function empreinteListes(tenantId: string): Promise<string> {
+  const [listes, version] = await Promise.all([
+    prisma.atlasListeMail.findMany({ where: { tenantId, segment: { deletedAt: null } }, select: { id: true, majLe: true, geste: true }, orderBy: { id: "asc" } }),
+    prisma.atlasSegmentVersion.findFirst({ where: { segment: { tenantId } }, orderBy: { createdAt: "desc" }, select: { id: true } }),
+  ]);
+  return JSON.stringify([listes, version?.id ?? null]);
+}
+
 export async function relierListe(a: Appel, e: { segmentId: string; listeId: string }) {
   ouvrir();
   await preparer(a, "notifuse");

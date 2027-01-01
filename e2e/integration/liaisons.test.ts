@@ -883,6 +883,20 @@ describe("liste de Mail reliée à un segment (VER-323)", () => {
     });
   });
 
+  test("l'empreinte de l'aperçu change à chaque liaison, mise à jour et filtre, et seulement là", async () => {
+    const lire = () => lr.empreinteListes(T.paye.t);
+    const { a, s } = await relie();
+    const vues = [await lire()];
+    expect(await lire()).toBe(vues[0]);
+    await maj(a, s);
+    vues.push(await lire());
+    await seg.modifierSegment(T.paye.t, s, { filtre: { conditions: [{ champ: "departement", op: "dans", valeur: ["38"] }] } }, { id: "h", via: "interface" });
+    vues.push(await lire());
+    await lr.delierListe(a, { segmentId: s });
+    vues.push(await lire());
+    expect(new Set(vues).size).toBe(4);
+  });
+
   test("un autre espace ne voit ni ne touche la liaison ; segment supprimé : la liste redevient libre ; aucune coordonnée en base", async () => {
     const { a, s } = await relie();
     await maj(a, s);

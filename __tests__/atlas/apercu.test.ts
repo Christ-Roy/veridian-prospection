@@ -5,8 +5,8 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const db = vi.hoisted(() => ({ segments: [] as { id: string; tenantId: string; nom: string; updatedAt: Date; deletedAt: Date | null }[], comptes: 0, plan: "pro" }));
-const listes = vi.hoisted(() => ({ lire: (async () => []) as (t: string) => Promise<{ segmentId: string; segmentNom: string; nombre: number }[] | null> }));
-vi.mock("@/atlas/liste-reliee", async (vrai) => ({ ...(await vrai<object>()), listesAMettreAJour: (t: string) => listes.lire(t) }));
+const listes = vi.hoisted(() => ({ lire: (async () => []) as (t: string) => Promise<{ segmentId: string; segmentNom: string; nombre: number }[] | null>, tour: 0, cle: null as string | null }));
+vi.mock("@/atlas/liste-reliee", async (vrai) => ({ ...(await vrai<object>()), listesAMettreAJour: (t: string) => listes.lire(t), empreinteListes: async () => listes.cle ?? String(listes.tour++) }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     tenant: { findUnique: async () => ({ plan: db.plan }) },
@@ -30,7 +30,7 @@ vi.mock("@/atlas/source", () => ({
   }),
 }));
 
-import { APERCU_TTL_MS, apercuEspace, viderApercu } from "@/atlas/apercu";
+import { A_FAIRE_MS, APERCU_TTL_MS, apercuEspace, viderApercu } from "@/atlas/apercu";
 import { cheminSegment, segmentDemande } from "@/atlas/lien-segment";
 import { OUTILS_ATLAS } from "@/atlas/outils-mcp";
 
@@ -44,6 +44,7 @@ beforeEach(() => {
   db.comptes = 0;
   db.plan = "pro";
   listes.lire = async () => [];
+  listes.cle = null;
   viderApercu();
 });
 
@@ -145,6 +146,42 @@ describe("a_faire : ce qui attend un geste de la personne (01/01/2027)", () => {
       expect(r).not.toHaveProperty("a_faire");
       expect(r.elements).toHaveLength(1);
     }
+  });
+
+  test("ODH lent : absent au premier passage, présent au suivant sans rien relire ; un clic ou un filtre changé recalcule", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let lues = 0;
+      let finir = () => {};
+      listes.cle = "avant";
+      listes.lire = () => (lues++, new Promise((ok) => (finir = () => ok([ligne(4)]))));
+      const passage = async () => {
+        const r = apercuEspace(T, Date.now(), true);
+        await vi.advanceTimersByTimeAsync(A_FAIRE_MS + 10);
+        return r;
+      };
+      expect(await passage()).not.toHaveProperty("a_faire");
+      expect(await passage()).not.toHaveProperty("a_faire"); // toujours en cours : le même calcul, pas un second
+      expect(lues).toBe(1);
+      finir();
+      await vi.advanceTimersByTimeAsync(1);
+      expect((await passage()).a_faire).toMatchObject([{ nombre: 4 }]);
+      expect(lues).toBe(1);
+      listes.cle = "après";
+      listes.lire = async () => (lues++, []);
+      expect((await passage()).a_faire).toEqual([]);
+      expect(lues).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("un calcul raté ne se garde pas : le passage suivant relit", async () => {
+    listes.cle = "même";
+    listes.lire = async () => Promise.reject(new Error("ODH"));
+    expect(await apercuEspace(T, Date.now(), true)).not.toHaveProperty("a_faire");
+    listes.lire = async () => [ligne(2)];
+    expect((await apercuEspace(T, Date.now(), true)).a_faire).toMatchObject([{ nombre: 2 }]);
   });
 
   test("qui ne peut pas mettre à jour n'a rien à faire : lecteur (rien n'est même lu), plan sans envoi", async () => {

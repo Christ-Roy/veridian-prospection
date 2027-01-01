@@ -15,7 +15,7 @@ import { prisma } from "@/lib/prisma";
 import { peutExporter } from "@/atlas/export";
 
 import { cheminSegment } from "./lien-segment";
-import { listesAMettreAJour } from "./liste-reliee";
+import { empreinteListes, listesAMettreAJour } from "./liste-reliee";
 import * as seg from "./segments";
 import { sourceMarche } from "./source";
 
@@ -34,7 +34,7 @@ export type Apercu = {
 /** `libelle` sans le nombre, 80 caractères au plus ; `chemin` relatif à l'app. */
 export type LigneAFaire = { libelle: string; nombre: number; chemin: string };
 const A_FAIRE_MAX = 3;
-/** Au-delà, l'aperçu part sans `a_faire`. Le Hub attend 7 s et garde la réponse une minute ; 0,9 s coupait une lecture ordinaire d'ODH chargé (01/01/2027). */
+/** Au-delà, l'aperçu part sans `a_faire`, et le passage suivant l'aura (`listesDe`). Le Hub attend 7 s et garde la réponse une minute. */
 export const A_FAIRE_MS = 3000;
 
 const fr = (n: number) => n.toLocaleString("fr-FR").replace(/ | /g, " ");
@@ -48,13 +48,37 @@ const couper = (s: string, n: number) => {
 };
 
 /** Pour les tests : vide le cache. */
-export const viderApercu = () => comptesEnCache.clear();
+export const viderApercu = () => (comptesEnCache.clear(), listesLues.clear(), enCours.clear());
+
+type Listes = Awaited<ReturnType<typeof listesAMettreAJour>>;
+/** Chaque liste relit son segment dans ODH (quelques secondes quand il est chargé) : le calcul trop long finit en arrière-plan et sert au passage suivant. */
+const LISTES_TTL_MS = 15 * 60_000;
+const listesLues = new Map<string, { cle: string; expire: number; listes: Listes }>();
+const enCours = new Map<string, Promise<Listes>>();
+
+async function listesDe(tenantId: string): Promise<Listes> {
+  const cle = await empreinteListes(tenantId);
+  const lu = listesLues.get(tenantId);
+  if (lu && lu.cle === cle && lu.expire > Date.now()) return lu.listes;
+  const id = `${tenantId}|${cle}`;
+  const deja = enCours.get(id);
+  if (deja) return deja;
+  const calcul = listesAMettreAJour(tenantId)
+    .then((listes) => {
+      if (listesLues.size >= 500) listesLues.delete(listesLues.keys().next().value!);
+      listesLues.set(tenantId, { cle, expire: Date.now() + LISTES_TTL_MS, listes });
+      return listes;
+    })
+    .finally(() => enCours.delete(id));
+  enCours.set(id, calcul);
+  return calcul;
+}
 
 /** Seule attente réelle aujourd'hui : une liste Mail reliée dont le segment a bougé. `peutAgir` : la personne peut écrire ici. */
 async function aFaire(tenantId: string, peutAgir: boolean): Promise<LigneAFaire[] | undefined> {
   if (!peutAgir) return [];
   const lire = async () => {
-    const listes = await listesAMettreAJour(tenantId);
+    const listes = await listesDe(tenantId);
     if (!listes) return undefined;
     if (!listes.length) return [];
     // Sans plan payant, la mise à jour est refusée : rien n'attend cette personne.
