@@ -51,7 +51,20 @@ test.each([
   ["GROUPE ST", null, "5710", "Groupe ST"],
   ["ST PAYSAGE", null, "5710", "ST Paysage"],
   ["I & D OPTICIENS", null, "5710", "I & D Opticiens"],
-  ["S A 2 I", null, "5710", "S A 2 I"],
+  ["S A 2 I", null, "5710", "SA2I"],
+  // Seconde liste du Hub, et ce que 60 000 vrais noms interdisent de couper.
+  ["X", "CELLO PRINT, INEO PACK, RYTHM EMBALLAGES, ALPHA PA", "5710", "Cello Print"],
+  ["PFC (PLASTIQUES FACONNAGE ET CONDITIONNEMENT)", null, "5710", "PFC"],
+  ["X", "SOS URGENCE REMORQUAGE(SANS TRAVA", "5710", "SOS Urgence Remorquage"],
+  ["O R I C", null, "5710", "ORIC"],
+  ["A M R ECO CONSTRUCTION", null, "5710", "AMR Eco Construction"],
+  ["CHAVET SAS", "CHAVET - TARPIN-CHAVET", "5710", "Chavet"],
+  ["SML DECOUPE", null, "5710", "SML Découpe"],
+  ["CSEC DE PRONOMADE(S)", null, "5710", "Csec de Pronomade(s)"],
+  ["MARO (H)AND CO", null, "5710", "Maro (h)and CO"],
+  ["DANS LE MILLE, EMILE", "DANS LE MILLE, EMILE", "5710", "Dans le Mille, Emile"],
+  ["ARENS, PERON ET ASSOCIES", null, "5485", "Arens, Peron et Associés"],
+  ["COSSON CORINNE", "CORINNE COSSON - RESPIRE", "1000", "Corinne Cosson - Respire"],
 ])("%s (%s) : %s", (raison, enseigne, forme, attendu) => {
   expect(nomAffiche({ raison, enseigne, forme })).toBe(attendu);
 });

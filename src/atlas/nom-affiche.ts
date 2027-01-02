@@ -30,7 +30,7 @@ const ACCENTS =
   "qualité activité activités élevage chêne chênes fête fêtes bébé téléphone téléphonie région régional régionale hôpital bière bières crémerie " +
   "ménage ménager électroménager échafaudage échafaudages clôture clôtures carrière carrières planète sérénité liberté résidence résidences " +
   "spécialité spécialités émeraude vallée vallées méditerranée pyrénées vendée rhône réunion légumes céréales église économie " +
-  "débarras mutualité métallique métalliques métaux écologie écologique fées cèdre cèdres étiquette étiquettes état";
+  "débarras mutualité métallique métalliques métaux écologie écologique fées cèdre cèdres étiquette étiquettes état découpe découpes décorés façonnage";
 const nu = (m: string) => m.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/œ/g, "oe");
 const ACCENTUES = new Map(ACCENTS.split(" ").map((m) => [nu(m), m]));
 /** « marche » : le marché, sauf après ces mots (« En marche », « La Marche »). */
@@ -103,14 +103,36 @@ function longueurForme(mots: string[], enTete: boolean): number {
   return 0;
 }
 
+const lettresDe = (s: string) => s.replace(/[^\p{L}\d]/gu, "");
+/** Les mots d'un nom, sans forme juridique ni accent : pour comparer une enseigne à la raison sociale. */
+const motsDe = (s: string) => nu(s.toLowerCase()).split(/[^a-z0-9]+/).filter((m) => m && !FORMES.has(m.toUpperCase())).sort().join(" ");
+
+/**
+ * Un seul nom, sans sa glose (relevé du Hub, 02/01/2027) : « PROTECT CHOC / ACCU ENERGIE », « PFC (PLASTIQUES FACONNAGE…) », et, pour une enseigne
+ * seulement, « CELLO PRINT, INEO PACK » ou « CHAVET - TARPIN-CHAVET » quand le premier est la raison sociale. Un indépendant garde son tiret :
+ * le premier nom y est souvent celui de la personne. La raison sociale, elle, garde ses virgules (« ARENS, PERON ET ASSOCIES »).
+ */
+function lePremier(nom: string, raison: string, forme?: string | null): string {
+  const garder = (court: string | undefined, min: number) => (court && lettresDe(court).length >= min ? court.trim() : nom);
+  nom = garder(nom.split(" / ").find((x) => /\p{L}/u.test(x)), 1);
+  nom = garder(nom.replace(/(?: \(|\((?=[^)]{3}))(?:[^()]*\)(?=\s|$)|[^()]*$)/g, ""), 2);
+  if (!raison || nom === raison) return nom;
+  nom = garder(nom.split(/ ?, ?/)[0], 3);
+  const [premier, ...reste] = nom.split(" - ");
+  return reste.length && forme && forme !== "1000" && motsDe(premier) === motsDe(raison) ? premier.trim() : nom;
+}
+
 export function nomAffiche(e: { raison: string; enseigne?: string | null; forme?: string | null }): string | null {
   const net = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
   const enseigne = net(e.enseigne);
   if (!enseigne && (!e.forme || e.forme === "1000")) return null;
-  // « PROTECT CHOC / ACCU ENERGIE » : deux noms à la suite, le premier suffit.
-  const mots = net((enseigne || net(e.raison)).split(" / ").find((x) => /\p{L}/u.test(x)) ?? (enseigne || e.raison)).split(" ");
+  const mots = lePremier(enseigne || net(e.raison), enseigne ? net(e.raison) : "", e.forme).split(" ");
   // Forme juridique en tête ou en queue, jamais au milieu, et jamais jusqu'à vider le nom.
   for (let n; (n = longueurForme(mots, true)); ) mots.splice(0, n);
   for (let n; (n = longueurForme(mots, false)); ) mots.splice(-n);
-  return accentuer(mettreEnForme(rendreApostrophes(mots.join(" ")))) || null;
+  // « O R I C » : un sigle en lettres séparées, recollé et laissé en capitales.
+  const colle = /^(?:[\p{L}\d] ){2,}[\p{L}\d](?=\s|$)/u.exec(mots.join(" "))?.[0];
+  const reste = colle ? mots.slice(lettresDe(colle).length) : mots;
+  const propre = accentuer(mettreEnForme(rendreApostrophes(reste.join(" "))));
+  return [colle && lettresDe(colle).toUpperCase(), propre].filter(Boolean).join(" ") || null;
 }
