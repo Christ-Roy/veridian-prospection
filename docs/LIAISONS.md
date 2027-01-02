@@ -29,7 +29,7 @@ Plan : `nomad-veridian/plan/INTEGRATIONS-NATIVES.md` (§2.1 à 2.3, F1, F2). Un 
 
 ## Liste de Mail reliée à un segment (VER-323, 01/01/2027)
 
-Robert : « peaufiner dans prospection des segments » pour envoyer depuis Mail. `src/atlas/liste-reliee.ts`, `ATLAS_LISTE_RELIEE=1` (préproduction).
+Robert : « peaufiner dans prospection des segments » pour envoyer depuis Mail. `src/atlas/liste-reliee.ts`, `ATLAS_LISTE_RELIEE=1` (préproduction, et production depuis le 02/01/2027).
 
 - **Mots** : la liste se met à jour d'un clic, elle ne « suit » pas le segment. Jamais d'automatique : chaque clic sur un filtre enregistre une version.
 - **Écart** calculé à la lecture (segment affiné, données d'ODH changées), sans tâche planifiée : à ajouter, à sortir, dont ne se prospectent plus.
@@ -40,7 +40,7 @@ Robert : « peaufiner dans prospection des segments » pour envoyer depuis Mail.
   « Ne correspond plus au segment » attend le clic ; « ne se prospecte plus » se retire seule à l'ouverture, une fois, et l'écran dit combien.
   Mail décide et garde avec un motif, retenu dans `garde` : séquence en cours ou mail en file, redemandé au clic suivant ; tout autre, jamais.
   Retirée, l'entreprise est oubliée ici et reviendra si elle revient dans le segment. Vider la liste se confirme. Lien de retrait coupé : les ajouts passent.
-- 🔴 **Ne pas ouvrir `ATLAS_LISTE_RELIEE` en production** avant que Mail serve `listes.retirer` (fiche 126 de Notifuse) :
+- 🔴 **`ATLAS_LISTE_RELIEE` ne s'ouvre que là où Mail sert `listes.retirer`** (fiche 126 de Notifuse ; production : `ded54b29`, 02/01/2027) :
   Mail ne retire que ce dont il a noté l'origine, les contacts versés plus tôt resteraient dans la liste.
 
 ## Le sort de chaque action remonte au Hub (contrat §5.19.5 bis, 01/01/2027)

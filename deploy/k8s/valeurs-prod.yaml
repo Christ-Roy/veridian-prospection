@@ -12,6 +12,9 @@ composants:
       NEXTAUTH_URL: https://prospection.app.veridian.site
       APP_URL: https://prospection.app.veridian.site
       NEXT_PUBLIC_SITE_URL: https://prospection.app.veridian.site
+      # Liste de Mail reliée à un segment, et retrait de ce qui en sort (VER-323). Ouvert le 02/01/2027 : Mail sert `listes.retirer` (ded54b29).
+      ATLAS_LISTE_RELIEE: "1"
+      ATLAS_LISTE_RETRAIT: "1"
       # ClickHouse ODH RESTE SUR NOMAD au début : sur Nomad, l'adresse est lue au catalogue (nomadService odh-clickhouse).
       # Ici, en dur : relevée le 23/12/2026 (job odh-clickhouse-critical-app01, app-01 sur le tailnet). Port dynamique Nomad :
       # il change si l'allocation est replacée. À remplacer, avant la bascule, par une adresse stable (voir SECRETS.md, « Écarts »).
