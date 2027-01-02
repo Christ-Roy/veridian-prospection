@@ -126,7 +126,7 @@ export const OUTILS_LIAISONS: Outil[] = [
   {
     name: "delier_liste_mail",
     title: "Délier un segment de sa liste de Mail",
-    description: "Oublie le lien entre un segment et sa liste. Dans Mail, la liste et ses contacts ne bougent pas.",
+    description: "Oublie le lien entre un segment et sa liste. Dans Mail, la liste et ses contacts ne bougent pas. S'annule pendant 30 jours : annuler_suppression avec le corbeille_id rendu.",
     input: z.object({ segment_id: SEGMENT }),
     annotations: ECRITURE,
     visible: ouvertListe,

@@ -21,7 +21,7 @@
     "signOutTitle": "Sign out ({email})",
     "signOutLabel": "Sign out · {email}",
     "trash": "Trash",
-    "trashHint": "What was deleted in the last 30 days, and restore it"
+    "trashHint": "What was deleted or replaced in the last 30 days, and restore it"
   },
   "menuCompte": {
     "account": "My account",
@@ -207,19 +207,22 @@
   "corbeille": {
     "titre": "Trash",
     "sous": "Everything can be restored for 30 days",
-    "vide": "Nothing has been deleted in the last 30 days.",
+    "vide": "Nothing has been deleted or replaced in the last 30 days.",
     "annuler": "Undo",
-    "supprime": "Deleted",
-    "par": "Deleted by {nom}",
-    "parIa": "Deleted by your AI",
-    "parIaDe": "Deleted by {nom}'s AI",
+    "supprime": "Deleted{qui, select, ia { by your AI} iaDe { by {nom}’s AI} personne { by {nom}} other {}}",
     "retabli": "Restored on {le}",
     "nature": {
       "segment": "{nom}{cibles, plural, =0 {} one { and its target} other { and its # targets}}",
       "dossier": "Folder {nom}",
       "epingle": "{nom}, from the working folder",
       "clients": "{n, plural, one {# client} other {# clients}}",
-      "ventes": "{n, plural, one {# sale} other {# sales}}"
-    }
+      "ventes": "{n, plural, one {# sale} other {# sales}}",
+      "lien_mail": "Link to the Mail list {nom}",
+      "ventes_remplacees": "{n, plural, one {# sale, previous value} other {# sales, previous values}}",
+      "note": "Note on {nom}",
+      "reglages": "Settings of {nom}"
+    },
+    "modifie": "Changed{qui, select, ia { by your AI} iaDe { by {nom}’s AI} personne { by {nom}} other {}}",
+    "plus": "Show more"
   }
 }

@@ -146,7 +146,7 @@ les droits de l'espace et la portée du jeton (lecture seule sans `apps:ecriture
 |---|---|---|---|
 | `accorder_acces_avance` | admin Atlas | oui | Donne (actif = true) ou retire (false) l'accès avancé (SQL sur ODH, clés API) à l'espace dont l'adresse est propriétaire.  |
 | `analyser_marche` | tous | non | Compter combien d'entreprises : la taille du marché ENTIER (pas que les contactables), au total et par axe : naf, departement, forme, effectif,  |
-| `annuler_suppression` | tous | oui | Rétablit ce qu'une suppression a retiré (segment et ses cibles, dossier, clients et ventes, entreprise épinglée), pendant 30 jours. corbeille_id : rendu par la suppression, ou par lister_corbeille.  |
+| `annuler_suppression` | tous | oui | Rétablit ce qui a été supprimé ou remplacé depuis 30 jours. corbeille_id : rendu par le geste, ou par lister_corbeille. Ce qui a été refait depuis n'est jamais écrasé.\n |
 | `apercu_espace` | tous | non | Aperçu court pour le tableau de bord du Hub : nombre de segments, entreprises contactables, et les 5 segments les plus récents avec leur compte.  |
 | `chercher_activites` | tous | non | Trouver un métier : ses codes NAF, décrit en quelques mots (« chasse », « toilettage chien ») : par le libellé et par le nom réel des entreprises, avec la  |
 | `classer_segment` | tous | non | Entreprises du segment triées par son scoring (ou par un champ), page par page, avec les colonnes du segment. |
@@ -158,7 +158,7 @@ les droits de l'espace et la portée du jeton (lecture seule sans `apps:ecriture
 | `creer_rapport` | tous | oui | Crée un rapport PDF d'un marché ou d'une cible : ton titre et ton analyse (texte simple), suivis des chiffres et graphiques d'Atlas (taille, départements,  |
 | `creer_segment` | tous | oui | Crée un segment nommé (ex. « Éleveurs canins ») d'après un filtre, et rend son id et son nombre d'entreprises. Comptez d'abord avec explorer_marche. Ensuite : extraire_segment pour en lire les contacts, definir_scoring pour les classer. |
 | `definir_scoring` | tous | oui | Nouvelle version du scoring : critères du catalogue pondérés ; renvoie le classement obtenu (top 10). |
-| `delier_liste_mail` | tous | oui | Oublie le lien entre un segment et sa liste. Dans Mail, la liste et ses contacts ne bougent pas. |
+| `delier_liste_mail` | tous | oui | Oublie le lien entre un segment et sa liste. Dans Mail, la liste et ses contacts ne bougent pas. S'annule pendant 30 jours : annuler_suppression avec le corbeille_id rendu. |
 | `envoyer_au_crm` | tous | oui | Crée ou complète dans le CRM une entreprise (siren) ou celles d'un segment (segment_id). Plans payants ; une société déjà présente n'est jamais doublée.\n |
 | `envoyer_vers_mail` | tous | oui | Verse dans une liste de Mail une entreprise (siren) ou celles d'un segment (segment_id) qui ont un email envoyable. Plans payants. Aucun mail ne part, aucune séquence ne démarre.\n |
 | `epingler` | tous | oui | Ajoute une entreprise au dossier de travail, avec une note facultative. Le nom est retrouvé par le SIREN s'il n'est pas donné. |
@@ -167,13 +167,13 @@ les droits de l'espace et la portée du jeton (lecture seule sans `apps:ecriture
 | `fiche_entreprise_atlas` | tous | non | Fiche complète par SIREN : identité, activité, lieu, dirigeant, contact, web, finances, groupe, signaux, qualité. |
 | `historique_segment` | tous | non | Versions du filtre et du scoring : auteur (humain ou IA), date, note. |
 | `importer_clients` | tous | oui | Marque des entreprises comme clientes de l'espace, par SIREN ou SIRET (5 000 par appel, ${CLIENTS_MAX} en tout). Sert au taux de pénétration (penetration_marche) et au filtre client (est true ou false). Rien n'est envoyé aux entreprises. |
-| `importer_ventes` | tous | oui | Enregistre des ventes par SIREN ou SIRET : montant en euros (avoir négatif), date AAAA-MM-JJ et référence facultatives (${VENTES_PAR_APPEL} par appel). La même référence remplace, jamais ne double ; l'entreprise devient cliente. Sert à proposer_priorite. |
+| `importer_ventes` | tous | oui | Enregistre des ventes par SIREN ou SIRET : montant en euros (avoir négatif), date AAAA-MM-JJ et référence facultatives (${VENTES_PAR_APPEL} par appel). La même référence remplace, jamais ne double ; l'entreprise devient cliente. Sert à proposer_priorite.\n |
 | `lire_liste_reliee` | tous | non | Dit à quelle liste de Mail un segment est relié, et l'écart : a_ajouter, a_sortir, en_envoi. Ne change rien. |
 | `lire_segment` | tous | non | Filtre, colonnes, scoring et nombre d'entreprises d'un segment (avec les conditions héritées de ses parents). |
 | `lister_acces_avances` | admin Atlas | non | Les espaces qui ont l'accès avancé, avec l'adresse de leur propriétaire. |
 | `lister_champs` | tous | non | Catalogue des champs (id, libellé, type, opérateurs) utilisables dans les filtres, colonnes et scorings. |
 | `lister_cles_api` | accès avancé | non | Clés API de l'espace : nom, début de la clé, auteur, dernière utilisation, révocation. La clé elle-même n'est jamais relisible. |
-| `lister_corbeille` | tous | non | Ce qui a été supprimé dans l'espace depuis 30 jours : nature, nom, nombre, quand, par qui (personne ou IA), et si c'est déjà rétabli. |
+| `lister_corbeille` | tous | non | Ce qui a été supprimé ou remplacé dans l'espace depuis 30 jours : nature, nom, nombre, quand, par qui (personne ou IA), et si c'est déjà rétabli. page_suivante non nul : il en reste. |
 | `lister_entreprises` | tous | non | Liste TOUTES les entreprises actives de France (30 M), sans coordonnées : identité, lieu, drapeaux a_email, a_telephone, a_site, prospectable.  |
 | `lister_epingles` | tous | non | Entreprises épinglées dans le dossier de travail de l'espace (par l'utilisateur ou une IA). |
 | `lister_listes_mail` | tous | non | Listes de contacts de Mail où verser des entreprises. sequence = true : la liste démarre une séquence d'envoi. |

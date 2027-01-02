@@ -19,6 +19,7 @@ import { uneFois, EN_COURS_MAX_MS } from "@/lib/liaisons/envois";
 import { RefusLiaison } from "@/lib/liaisons/erreurs";
 import { prisma } from "@/lib/prisma";
 
+import { jeter, listeGardee } from "./corbeille";
 import { reserverExport } from "./extraction";
 import { contactMail, importer, listesMail, nomsAffiches, PAGE_MAIL, preparer, retirer, type Appel, type Pret } from "./liaisons";
 import * as seg from "./segments";
@@ -178,8 +179,18 @@ export async function delierListe(a: Appel, e: { segmentId: string }) {
   ouvrir();
   const r = await relieeDe(a.ctx.tenantId, e.segmentId);
   if (r && occupee(r)) throw new RefusLiaison("en_cours", "Une mise à jour de cette liste est en cours.", 409, 5);
-  await prisma.atlasListeMail.deleteMany({ where: { tenantId: a.ctx.tenantId, segmentId: e.segmentId } });
-  return { reliee: null };
+  if (!r) return { reliee: null };
+  const { tenantId, userId } = a.ctx;
+  // Le lien dit ce qu'Atlas a mis dans la liste : perdu, plus rien ne pourrait en sortir. La corbeille le garde 30 jours.
+  const jete = await prisma.$transaction(
+    async (tx) => {
+      const l = await tx.atlasListeMail.findUnique({ where: { id: r.id }, include: { membres: { select: { siren: true, ajouteLe: true, garde: true } } } });
+      if (!l || !(await tx.atlasListeMail.deleteMany({ where: { id: r.id, tenantId } })).count) return {};
+      return jeter(tx, { tenantId, par: { id: a.client ? `ia:${a.client}` : userId, userId }, nature: "lien_mail", libelle: l.listeNom, nombre: l.membres.length, contenu: { liste: listeGardee(l) } });
+    },
+    { timeout: 30_000, maxWait: 10_000 },
+  );
+  return { reliee: null, ...jete };
 }
 
 /**

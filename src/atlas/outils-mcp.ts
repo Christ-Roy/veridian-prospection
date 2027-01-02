@@ -602,11 +602,12 @@ const OUTILS_BRUTS: Outil[] = [
     title: "Importer ses ventes",
     description:
       `Enregistre des ventes par SIREN ou SIRET : montant en euros (avoir négatif), date AAAA-MM-JJ et référence facultatives (${VENTES_PAR_APPEL} par appel). ` +
-      "La même référence remplace, jamais ne double ; l'entreprise devient cliente. Sert à proposer_priorite.",
+      "La même référence remplace, jamais ne double ; l'entreprise devient cliente. Sert à proposer_priorite.\n" +
+      "Une valeur remplacée se retrouve pendant 30 jours : annuler_suppression avec le corbeille_id rendu.",
     input: z.object({ ventes: z.array(z.object({ numero: z.string().max(40), montant: z.number(), date: z.string().max(10).nullish(), reference: z.string().max(120).nullish() }).strict()).min(1).max(VENTES_PAR_APPEL) }),
     annotations: { ...ECRITURE, idempotentHint: true },
     visible: peutEcrire,
-    run: lisible(async (a, c) => importerVentes(c.ctx.tenantId, auteur(c).id, a.ventes as VenteEntree[])),
+    run: lisible(async (a, c) => importerVentes(c.ctx.tenantId, auteur(c).id, a.ventes as VenteEntree[], auteur(c))),
   },
   {
     name: "retirer_ventes",
@@ -808,7 +809,7 @@ const OUTILS_BRUTS: Outil[] = [
     input: z.object({ dossier_id: UUID, nom: z.string().trim().min(1).max(120) }),
     annotations: { ...ECRITURE, idempotentHint: true },
     visible: peutEcrire,
-    run: lisible(async (a, c) => seg.renommerDossier(c.ctx.tenantId, a.dossier_id as string, a.nom as string)),
+    run: lisible(async (a, c) => seg.renommerDossier(c.ctx.tenantId, a.dossier_id as string, a.nom as string, auteur(c))),
   },
   {
     name: "supprimer_dossier",
@@ -898,17 +899,17 @@ const OUTILS_BRUTS: Outil[] = [
   {
     name: "lister_corbeille",
     title: "Corbeille",
-    description: "Ce qui a été supprimé dans l'espace depuis 30 jours : nature, nom, nombre, quand, par qui (personne ou IA), et si c'est déjà rétabli.",
-    input: z.object({}),
+    description: "Ce qui a été supprimé ou remplacé dans l'espace depuis 30 jours : nature, nom, nombre, quand, par qui (personne ou IA), et si c'est déjà rétabli. page_suivante non nul : il en reste.",
+    input: z.object({ page: z.number().int().min(1).max(1000).default(1) }),
     annotations: LECTURE,
-    run: lisible(async (_a, c) => ({ ...(await listerCorbeille(c.ctx.tenantId)), peut_ecrire: peutEcrire(c) })),
+    run: lisible(async (a, c) => ({ ...(await listerCorbeille(c.ctx.tenantId, a.page as number)), peut_ecrire: peutEcrire(c) })),
   },
   {
     name: "annuler_suppression",
     title: "Annuler une suppression",
     description:
-      "Rétablit ce qu'une suppression a retiré (segment et ses cibles, dossier, clients et ventes, entreprise épinglée), pendant 30 jours. corbeille_id : rendu par la suppression, ou par lister_corbeille. " +
-      "Ce qui a été refait depuis n'est jamais écrasé.",
+      "Rétablit ce qui a été supprimé ou remplacé depuis 30 jours. corbeille_id : rendu par le geste, ou par lister_corbeille. Ce qui a été refait depuis n'est jamais écrasé.\n" +
+      "Supprimé : segment et ses cibles, dossier, clients et ventes, entreprise épinglée, lien vers une liste de Mail. Remplacé : vente, note, nom, colonnes, rangement.",
     input: z.object({ corbeille_id: UUID }),
     annotations: { ...ECRITURE, idempotentHint: true },
     visible: peutEcrire,

@@ -4,10 +4,12 @@
  */
 import { createHash } from "node:crypto";
 
+import type { Prisma } from "@prisma/client";
+
 import { prisma } from "@/lib/prisma";
 
 import { CLIENTS_MAX, lireNumero, oublierClients } from "./clients";
-import { jeterLignes, type Suppresseur } from "./corbeille";
+import { jeter, jeterLignes, type Suppresseur } from "./corbeille";
 import { FiltreInvalide } from "./filtres";
 
 export const VENTES_MAX = 200_000;
@@ -22,7 +24,7 @@ export function reference(v: { siren: string; montant: number; date: string | nu
   return `auto:${createHash("sha256").update(`${v.siren}|${v.montant.toFixed(2)}|${v.date ?? ""}|${rang}`).digest("hex").slice(0, 32)}`;
 }
 
-export async function importerVentes(tenantId: string, auteur: string, entrees: readonly VenteEntree[]) {
+export async function importerVentes(tenantId: string, auteur: string, entrees: readonly VenteEntree[], par: Suppresseur = { id: auteur }) {
   if (entrees.length > VENTES_PAR_APPEL) throw new FiltreInvalide(`${VENTES_PAR_APPEL} ventes au plus par appel.`);
   const refusees: { ligne: number; raison: string }[] = [];
   const lues = new Map<string, { siren: string; montant: number; date: string | null }>();
@@ -51,15 +53,17 @@ export async function importerVentes(tenantId: string, auteur: string, entrees: 
       if ((await tx.atlasClient.count({ where: { tenantId } })) + clients.length > CLIENTS_MAX) throw new FiltreInvalide(`${CLIENTS_MAX.toLocaleString("fr-FR")} clients au plus par espace.`);
       const ligne = (x: string) => ({ siren: lues.get(x)!.siren, montant: lues.get(x)!.montant, date: lues.get(x)!.date ? new Date(lues.get(x)!.date!) : null });
       await tx.atlasVente.createMany({ data: neuves.map((x) => ({ tenantId, reference: x, ajoutePar: auteur, ...ligne(x) })) });
-      let changees = 0;
+      const remplacees: Prisma.InputJsonObject[] = [];
       for (const x of refs.filter((y) => deja.has(y))) {
         const a = deja.get(x)!, n = ligne(x);
         if (a.siren === n.siren && Number(a.montant) === n.montant && (a.date?.getTime() ?? null) === (n.date?.getTime() ?? null)) continue;
         await tx.atlasVente.update({ where: { tenantId_reference: { tenantId, reference: x } }, data: n });
-        changees++;
+        const jour = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
+        remplacees.push({ reference: x, siren: a.siren, montant: String(a.montant), date: jour(a.date), n_siren: n.siren, n_montant: String(n.montant), n_date: jour(n.date) });
       }
+      const jete = remplacees.length ? await jeter(tx, { tenantId, par, nature: "ventes_remplacees", libelle: "", nombre: remplacees.length, contenu: { ventes: remplacees } }) : {};
       if (clients.length) await tx.atlasClient.createMany({ data: clients.map((siren) => ({ tenantId, siren, ajoutePar: auteur })), skipDuplicates: true });
-      return { ajoutees: neuves.length, changees, clients_ajoutes: clients.length };
+      return { ajoutees: neuves.length, changees: remplacees.length, clients_ajoutes: clients.length, ...jete };
     },
     { timeout: 30_000, maxWait: 10_000 },
   );

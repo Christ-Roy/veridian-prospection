@@ -11,7 +11,9 @@ export const JOURS_CORBEILLE = 30;
 export const limiteCorbeille = (maintenant = Date.now()) => new Date(maintenant - JOURS_CORBEILLE * 86_400_000);
 export const annulableJusquau = (le: Date) => new Date(le.getTime() + JOURS_CORBEILLE * 86_400_000).toISOString();
 
-export type Nature = "segment" | "dossier" | "epingle" | "clients" | "ventes";
+/** Les quatre dernières ne suppriment rien en apparence, mais perdaient l'ancien : lien vers Mail oublié, vente ou note remplacée, nom, colonnes ou rangement changés par une IA. */
+export const MODIFICATIONS = ["ventes_remplacees", "note", "reglages"] as const;
+export type Nature = "segment" | "dossier" | "epingle" | "clients" | "ventes" | "lien_mail" | (typeof MODIFICATIONS)[number];
 /** `id` : la personne, ou « ia:<client> » ; `userId` : la personne dont c'est l'IA. */
 export type Suppresseur = { id: string; userId?: string };
 export type Jete = { corbeille_id: string; annulable_jusqu_au: string };
@@ -48,3 +50,10 @@ export async function jeterLignes(tx: Tx, e: { tenantId: string; par: Suppresseu
     RETURNING id, cree_le, jsonb_array_length(contenu->'clients') AS clients, jsonb_array_length(contenu->'ventes') AS ventes`;
   return r ? { corbeille_id: r.id, annulable_jusqu_au: annulableJusquau(r.cree_le), clients: r.clients, ventes: r.ventes } : null;
 }
+
+type ListeLue = Prisma.AtlasListeMailGetPayload<{ include: { membres: { select: { siren: true; ajouteLe: true; garde: true } } } }>;
+/** Une liste reliée et ce qu'Atlas y a mis (le SIREN seul), pour la corbeille. */
+export const listeGardee = (l: ListeLue) => ({
+  segmentId: l.segmentId, listeId: l.listeId, listeNom: l.listeNom, userId: l.userId, creeLe: l.creeLe.toISOString(), majLe: l.majLe?.toISOString() ?? null, bilan: l.bilan as Prisma.InputJsonValue | null,
+  membres: l.membres.map((m) => ({ siren: m.siren, ajouteLe: m.ajouteLe.toISOString(), garde: m.garde })),
+});

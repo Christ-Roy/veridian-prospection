@@ -21,7 +21,7 @@
     "signOutTitle": "Se déconnecter ({email})",
     "signOutLabel": "Se déconnecter · {email}",
     "trash": "Corbeille",
-    "trashHint": "Ce qui a été supprimé depuis 30 jours, et le rétablir"
+    "trashHint": "Ce qui a été supprimé ou remplacé depuis 30 jours, et le rétablir"
   },
   "menuCompte": {
     "account": "Mon compte",
@@ -207,19 +207,22 @@
   "corbeille": {
     "titre": "Corbeille",
     "sous": "Tout se rétablit pendant 30 jours",
-    "vide": "Rien n'a été supprimé depuis 30 jours.",
+    "vide": "Rien n'a été supprimé ni remplacé depuis 30 jours.",
     "annuler": "Annuler",
-    "supprime": "Supprimé",
-    "par": "Supprimé par {nom}",
-    "parIa": "Supprimé par votre IA",
-    "parIaDe": "Supprimé par l'IA de {nom}",
+    "supprime": "Supprimé{qui, select, ia { par votre IA} iaDe { par l''IA de {nom}} personne { par {nom}} other {}}",
     "retabli": "Rétabli le {le}",
     "nature": {
       "segment": "{nom}{cibles, plural, =0 {} one { et sa cible} other { et ses # cibles}}",
       "dossier": "Dossier {nom}",
       "epingle": "{nom}, du dossier de travail",
       "clients": "{n, plural, one {# client} other {# clients}}",
-      "ventes": "{n, plural, one {# vente} other {# ventes}}"
-    }
+      "ventes": "{n, plural, one {# vente} other {# ventes}}",
+      "lien_mail": "Lien avec la liste Mail {nom}",
+      "ventes_remplacees": "{n, plural, one {# vente, ancienne valeur} other {# ventes, anciennes valeurs}}",
+      "note": "Note de {nom}",
+      "reglages": "Réglages de {nom}"
+    },
+    "modifie": "Modifié{qui, select, ia { par votre IA} iaDe { par l''IA de {nom}} personne { par {nom}} other {}}",
+    "plus": "Afficher plus"
   }
 }

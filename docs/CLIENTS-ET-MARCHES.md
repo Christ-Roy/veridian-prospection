@@ -38,4 +38,7 @@ Ce qui marche aujourd'hui, sans développement chez nous, avec une clé `atl_` (
   Chaque suppression rend `corbeille_id`. Écran : « Annuler » dans le message, puis « Corbeille » dans le rail. IA : `lister_corbeille`, `annuler_suppression`.
 - Une nouvelle suppression passe par `jeter` (ou `jeterLignes` pour les gros volumes, sans sortir de la base), dans la même transaction que l'effacement.
 - Rétablir n'écrase jamais ce qui a été refait depuis : vente réimportée, liste de Mail reliée ailleurs, marché rangé dans un autre dossier.
+- Remplacer compte comme effacer : vente réimportée sous la même référence, note d'une entreprise épinglée, lien vers une liste de Mail délié (ce qu'Atlas y a mis compris),
+  et, quand c'est une IA, nom, colonnes ou rangement. Filtre et priorité gardent toutes leurs versions, sans limite de durée (`restaurer_version_segment`).
+- Hors corbeille, voulu : une clé API révoquée ne se ranime pas (elle a pu fuiter), on en crée une autre. L'espace ne s'efface ni par une clé ni par une IA : signature du Hub seule.
 - Purge d'un espace : `__tests__/api/tenants/purge-complete.test.ts` refuse une table à `tenantId` que la purge oublie.

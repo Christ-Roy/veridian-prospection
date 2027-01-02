@@ -11,7 +11,8 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 import { COLONNES_DEFAUT, CHAMP } from "./champs";
-import { jeter, type Suppresseur } from "./corbeille";
+import { jeter, listeGardee, type Suppresseur } from "./corbeille";
+import type { Reglages } from "./corbeille-retablir";
 import { FiltreInvalide, FiltreSchema, ScoringSchema, compilerFiltre, type Filtre, type Scoring } from "./filtres";
 
 export class Introuvable extends Error {}
@@ -76,10 +77,21 @@ async function dossierDuTenant(tenantId: string, dossierId: string) {
   return d;
 }
 
-export async function renommerDossier(tenantId: string, dossierId: string, nom: string) {
+/** Une IA change un nom, des colonnes ou un rangement : l'ancien se retrouve dans la corbeille. Une personne, elle, voit ce qu'elle renomme. */
+async function garderReglages(tx: Prisma.TransactionClient, tenantId: string, par: Auteur, e: Reglages & { libelle: string }) {
+  const cles = (Object.keys(e.apres) as (keyof Reglages["apres"])[]).filter((k) => JSON.stringify(e.avant[k]) !== JSON.stringify(e.apres[k]));
+  if (par.via !== "mcp" || !cles.length) return {};
+  const garder = (x: Reglages["avant"]) => Object.fromEntries(cles.map((k) => [k, x[k] ?? null]));
+  return jeter(tx, { tenantId, par, nature: "reglages", libelle: e.libelle, nombre: cles.length, contenu: { objet: e.objet, id: e.id, avant: garder(e.avant), apres: garder(e.apres) } });
+}
+
+export async function renommerDossier(tenantId: string, dossierId: string, brut: string, par: Auteur) {
   const d = await dossierDuTenant(tenantId, dossierId);
-  await prisma.atlasDossier.update({ where: { id: d.id }, data: { nom: nom.trim().slice(0, 120) } });
-  return { id: d.id, nom: nom.trim().slice(0, 120) };
+  const nom = brut.trim().slice(0, 120);
+  return prisma.$transaction(async (tx) => {
+    await tx.atlasDossier.update({ where: { id: d.id }, data: { nom } });
+    return { id: d.id, nom, ...(await garderReglages(tx, tenantId, par, { objet: "dossier", id: d.id, libelle: d.nom, avant: { nom: d.nom }, apres: { nom } })) };
+  });
 }
 
 /**
@@ -131,6 +143,8 @@ export async function modifierSegment(
   auteur: Auteur,
 ) {
   const s = await segmentDuTenant(tenantId, segmentId);
+  // Un filtre refusé ne laisse pas un segment déjà renommé.
+  const filtre = a.filtre === undefined ? undefined : valider(a.filtre);
   const data: { nom?: string; colonnes?: string[]; dossierId?: string | null } = {};
   if (a.nom) data.nom = a.nom.trim().slice(0, 120);
   // Déplacer : seul un marché se range dans un dossier (une cible suit son marché) ; null = sans dossier.
@@ -142,14 +156,16 @@ export async function modifierSegment(
     data.dossierId = a.dossierId;
   }
   if (a.colonnes !== undefined) data.colonnes = validerColonnes(a.colonnes);
-  if (Object.keys(data).length) await prisma.atlasSegment.update({ where: { id: s.id }, data });
-  if (a.filtre === undefined) return { id: s.id, version: (await versionCourante(s.id)).numero };
-  const filtre = valider(a.filtre);
+  const jete = await prisma.$transaction(async (tx) => {
+    if (Object.keys(data).length) await tx.atlasSegment.update({ where: { id: s.id }, data });
+    return garderReglages(tx, tenantId, auteur, { objet: "segment", id: s.id, libelle: s.nom, avant: s as Reglages["avant"], apres: data });
+  });
+  if (filtre === undefined) return { id: s.id, version: (await versionCourante(s.id)).numero, ...jete };
   return prisma.$transaction(async (tx) => {
     const der = await tx.atlasSegmentVersion.findFirst({ where: { segmentId: s.id }, orderBy: { numero: "desc" } });
     const numero = (der?.numero ?? 0) + 1;
     await tx.atlasSegmentVersion.create({ data: { segmentId: s.id, numero, filtre, auteur: auteur.id, via: auteur.via, note: a.note ?? null } });
-    return { id: s.id, version: numero };
+    return { id: s.id, version: numero, ...jete };
   });
 }
 
@@ -270,10 +286,7 @@ export async function supprimerSegment(tenantId: string, segmentId: string, avec
     const listes = await tx.atlasListeMail.findMany({ where: ou, include: { membres: { select: { siren: true, ajouteLe: true, garde: true } } } });
     await tx.atlasListeMail.deleteMany({ where: ou });
     for (const id of ids) await tx.atlasSegment.update({ where: { id }, data: { deletedAt: quand } });
-    const gardees = listes.map((l) => ({
-      segmentId: l.segmentId, listeId: l.listeId, listeNom: l.listeNom, userId: l.userId, creeLe: l.creeLe.toISOString(), majLe: l.majLe?.toISOString() ?? null, bilan: l.bilan as Prisma.InputJsonValue | null,
-      membres: l.membres.map((m) => ({ siren: m.siren, ajouteLe: m.ajouteLe.toISOString(), garde: m.garde })),
-    }));
+    const gardees = listes.map(listeGardee);
     const jete = await jeter(tx, { tenantId, par, nature: "segment", libelle: s.nom, nombre: ids.length, contenu: { segments: ids, listes: gardees } });
     return { id: s.id, supprime: true, cibles_supprimees: descendants.length, ...jete };
   }, DUREE);
@@ -289,12 +302,17 @@ export async function listerEpingles(tenantId: string) {
 
 export async function epingler(tenantId: string, a: { siren: string; nom: string; note?: string }, auteur: Auteur) {
   if (!/^\d{9}$/.test(a.siren)) throw new FiltreInvalide("SIREN à 9 chiffres");
-  const e = await prisma.atlasEpingle.upsert({
-    where: { tenantId_siren: { tenantId, siren: a.siren } },
-    update: { note: a.note ?? undefined },
-    create: { tenantId, siren: a.siren, nom: a.nom.slice(0, 200), note: a.note ?? null, auteur: auteur.id, via: auteur.via },
-  });
-  return { siren: e.siren, epingle: true };
+  return prisma.$transaction(async (tx) => {
+    const avant = await tx.atlasEpingle.findUnique({ where: { tenantId_siren: { tenantId, siren: a.siren } } });
+    const e = await tx.atlasEpingle.upsert({
+      where: { tenantId_siren: { tenantId, siren: a.siren } },
+      update: { note: a.note ?? undefined },
+      create: { tenantId, siren: a.siren, nom: a.nom.slice(0, 200), note: a.note ?? null, auteur: auteur.id, via: auteur.via },
+    });
+    // Une note remplacée se retrouve, comme une note supprimée.
+    const jete = avant?.note && a.note !== undefined && a.note !== avant.note ? await jeter(tx, { tenantId, par: auteur, nature: "note", libelle: avant.nom, nombre: 1, contenu: { siren: a.siren, avant: avant.note, apres: a.note } }) : {};
+    return { siren: e.siren, epingle: true, ...jete };
+  }, DUREE);
 }
 
 export async function retirerEpingle(tenantId: string, siren: string, par: Suppresseur) {

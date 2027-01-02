@@ -6,6 +6,7 @@ vi.hoisted(() => Object.assign(process.env, { ATLAS_SIMULE: "1" }));
 vi.mock("@/lib/auth-config", () => ({ auth: async () => null }));
 
 import { importerClients, sirensClients } from "@/atlas/clients";
+import { delierListe } from "@/atlas/liste-reliee";
 import * as seg from "@/atlas/segments";
 import { importerVentes, totaux } from "@/atlas/ventes";
 import { traiter } from "@/lib/mcp/protocole";
@@ -141,4 +142,85 @@ test("entreprise épinglée : sa note revient. Après 30 jours : ni listée, ni 
   await seg.epingler(autre, { siren: "542107651", nom: "X" }, MOI);
   await appel(autre, "retirer_epingle", { siren: "542107651" });
   expect(await prisma.atlasCorbeille.count({ where: { id: v.corbeille_id } })).toBe(0);
+});
+
+test("vente remplacée : l'ancienne valeur revient, sauf si elle a encore changé depuis", async () => {
+  const t = await neuf();
+  const poser = (montant: number, date: string | null = null) => appel(t, "importer_ventes", { ventes: [{ numero: "552032534", montant, date, reference: "F1" }] });
+  const lire = async () => { const v = await prisma.atlasVente.findUniqueOrThrow({ where: { tenantId_reference: { tenantId: t, reference: "ref:F1" } } }); return [Number(v.montant), v.date?.toISOString().slice(0, 10) ?? null]; };
+  expect((await poser(1200.5, "2026-03-01")).corbeille_id).toBeUndefined();
+  const un = await poser(3);
+  expect(un).toMatchObject({ changees: 1, corbeille_id: expect.any(String) });
+  const deux = await poser(4, "2026-05-01");
+  expect(await annuler(t, un.corbeille_id)).toMatchObject({ ventes_retablies: 0 });
+  expect(await lire()).toEqual([4, "2026-05-01"]);
+  await annuler(t, deux.corbeille_id);
+  expect(await lire()).toEqual([3, null]);
+  // Le client parti entre-temps avec sa vente : rien à rendre, rien d'inventé.
+  const trois = await poser(5);
+  await appel(t, "retirer_clients", { tous: true });
+  expect(await annuler(t, trois.corbeille_id)).toMatchObject({ ventes_retablies: 0 });
+  expect(await sirensClients(t)).toEqual([]);
+});
+
+test("note remplacée : elle revient ; changée de nouveau depuis : refus, rien d'écrasé", async () => {
+  const t = await neuf();
+  const noter = (note: string) => appel(t, "epingler", { siren: "552032534", nom: "Danone", note });
+  const note = async () => (await seg.listerEpingles(t))[0].note;
+  expect((await noter("rappeler lundi")).corbeille_id).toBeUndefined();
+  const r = await noter("");
+  expect((await appel(t, "epingler", { siren: "552032534", nom: "Danone" })).corbeille_id).toBeUndefined();
+  await annuler(t, r.corbeille_id);
+  expect(await note()).toBe("rappeler lundi");
+  const a = await noter("x");
+  await noter("y");
+  expect((await annuler(t, a.corbeille_id)).erreur).toMatch(/a changé depuis/);
+  expect(await note()).toBe("y");
+});
+
+test("nom, colonnes, rangement changés par une IA : ils reviennent ; par une personne, rien dans la corbeille ; un filtre refusé ne renomme pas", async () => {
+  const t = await neuf();
+  const [d, e] = [await seg.creerDossier(t, "D"), await seg.creerDossier(t, "E")];
+  const s = await seg.creerSegment(t, { nom: "Rhône", filtre: DEP("69"), dossierId: d.id }, MOI);
+  const lire = () => prisma.atlasSegment.findUniqueOrThrow({ where: { id: s.id }, select: { nom: true, colonnes: true, dossierId: true } });
+  const avant = await lire();
+  await seg.modifierSegment(t, s.id, { nom: "Rhône" }, MOI);
+  expect((await appel(t, "lister_corbeille")).suppressions).toEqual([]);
+  const r = await appel(t, "modifier_segment", { segment_id: s.id, nom: "Autre", colonnes: ["nom"], dossier_id: e.id });
+  await seg.modifierSegment(t, s.id, { nom: "Choisi depuis" }, MOI);
+  expect(await annuler(t, r.corbeille_id)).toMatchObject({ retablis: expect.toSatisfy((x: string[]) => [...x].sort().join() === "colonnes,dossier") });
+  expect(await lire()).toEqual({ ...avant, nom: "Choisi depuis" });
+  expect((await appel(t, "modifier_segment", { segment_id: s.id, nom: "Non", filtre: { conditions: [{ champ: "inconnu", op: "dans", valeur: ["1"] }] } })).erreur).toBeTruthy();
+  expect((await lire()).nom).toBe("Choisi depuis");
+  const n = await appel(t, "renommer_dossier", { dossier_id: d.id, nom: "Z" });
+  await annuler(t, n.corbeille_id);
+  expect((await prisma.atlasDossier.findUniqueOrThrow({ where: { id: d.id } })).nom).toBe("D");
+});
+
+test("lien vers Mail délié : il revient avec ce qu'Atlas y a mis ; relié ailleurs depuis : refus. Une corbeille pleine se lit en entier", async () => {
+  process.env.ATLAS_LISTE_RELIEE = "1";
+  const t = await neuf();
+  const s = await seg.creerSegment(t, { nom: "S", filtre: DEP("69") }, MOI);
+  const l = await prisma.atlasListeMail.create({ data: { tenantId: t, segmentId: s.id, listeId: "l9", listeNom: "Liste", userId: MOI.id } });
+  await prisma.atlasListeMailMembre.create({ data: { relieeId: l.id, siren: "552032534", garde: "desinscrit" } });
+  const a = { ctx: { userId: MOI.id, tenantId: t }, client: "claude" } as never;
+  const delier = async () => (await delierListe(a, { segmentId: s.id })) as unknown as { corbeille_id: string };
+  const r = await delier();
+  expect(await prisma.atlasListeMail.count({ where: { tenantId: t } })).toBe(0);
+  await annuler(t, r.corbeille_id);
+  expect(await prisma.atlasListeMail.findUniqueOrThrow({ where: { segmentId: s.id }, include: { membres: true } })).toMatchObject({ listeId: "l9", membres: [{ siren: "552032534", garde: "desinscrit" }] });
+  const v = await delier();
+  await prisma.atlasListeMail.create({ data: { tenantId: t, segmentId: s.id, listeId: "autre", listeNom: "A", userId: MOI.id } });
+  expect((await annuler(t, v.corbeille_id)).erreur).toMatch(/relié autrement/);
+  await prisma.$executeRaw`INSERT INTO atlas_corbeille (tenant_id, auteur, nature, nombre, contenu) SELECT ${t}::uuid, 'ia:x', 'note', 1, '{}' FROM generate_series(1, 30)`;
+  await prisma.$executeRaw`INSERT INTO atlas_corbeille (tenant_id, auteur, nature, libelle, nombre, contenu) SELECT ${t}::uuid, 'ia:x', CASE WHEN g > 30 THEN 'note' ELSE 'segment' END, repeat('é', 200), 1, '{}' FROM generate_series(1, 60) g`;
+  // Page par page, chacune lisible par une IA même avec les noms les plus longs, et rien ne manque.
+  const vus = new Set<string>();
+  for (let page: number | null = 1; page; ) {
+    const r = await appel(t, "lister_corbeille", { page });
+    r.suppressions.forEach((x: { corbeille_id: string }) => vus.add(x.corbeille_id));
+    page = r.page_suivante;
+  }
+  expect(vus.size).toBe(await prisma.atlasCorbeille.count({ where: { tenantId: t } }));
+  expect(vus).toContain(v.corbeille_id);
 });
