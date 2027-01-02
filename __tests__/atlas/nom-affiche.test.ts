@@ -31,6 +31,27 @@ test.each([
   ["  DUPONT   ET  FILS ", "  ", "5499", "Dupont et Fils"],
   ["DUPONT ET FILS", null, null, null],
   ["LOMBARD ALEXANDRA", "ALEX COIFFURE", null, "Alex Coiffure"],
+  // Relevé du Hub sur 504 entreprises d'un essai (02/01/2027).
+  ["X", "INTERMARCHE SUPER", "5710", "Intermarché Super"],
+  ["Intermarche Contact", null, "5710", "Intermarché Contact"],
+  ["SOCIETE D'EXPLOITATION PROVENCIA", null, "5710", "Société d'Exploitation Provencia"],
+  ["SOCIETE D APPLICATION TECHNIQUE", null, "5710", "Société d'Application Technique"],
+  ["PROTECT CHOC / ACCU ENERGIE + AE+", null, "5710", "Protect Choc"],
+  ["BEAR ST MARCELLIN", null, "5710", "Bear St Marcellin"],
+  ["LUCCHESE S A S", null, "5710", "Lucchese"],
+  ["S A R L MOREL FRERES", null, "5499", "Morel Frères"],
+  ["U.D.MECA", null, "5710", "U.D.Meca"],
+  ["PHARMACIE DU MARCHE", null, "5710", "Pharmacie du Marché"],
+  ["DRONE EN MARCHE", null, "5710", "Drone en Marche"],
+  ["HOTEL DE L'ETOILE", null, "5710", "Hôtel de l'Étoile"],
+  ["AUTO-ECOLE DU COEUR", null, "5710", "Auto-École du Cœur"],
+  // Ce qu'on ne devine pas : nom de famille, mot anglais, sigle.
+  ["RIVIERE MEDIA", null, "5710", "Riviere Media"],
+  ["R L AUTOMOBILES", null, "5710", "R L Automobiles"],
+  ["GROUPE ST", null, "5710", "Groupe ST"],
+  ["ST PAYSAGE", null, "5710", "ST Paysage"],
+  ["I & D OPTICIENS", null, "5710", "I & D Opticiens"],
+  ["S A 2 I", null, "5710", "S A 2 I"],
 ])("%s (%s) : %s", (raison, enseigne, forme, attendu) => {
   expect(nomAffiche({ raison, enseigne, forme })).toBe(attendu);
 });
