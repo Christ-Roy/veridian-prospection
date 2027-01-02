@@ -187,6 +187,7 @@ export function AtlasApp() {
   const [monIA, setMonIA] = useState(false);
   const [affichageMonIA, setAffichageMonIA] = useState<AffichageMonIA>(null);
   const [accueil, setAccueil] = useState(false);
+  const aEuUnMarche = useRef(false);
   const [clignote, setClignote] = useState<string | null>(null);
   const reference = useRef<SegmentArbre[] | null>(null);
   const referenceEpingles = useRef<Set<string> | null>(null);
@@ -604,7 +605,9 @@ export function AtlasApp() {
     } catch {
       /* stockage indisponible : on montre l'accueil, sans conséquence */
     }
-    if (montrerAccueil(nbSegments, vu)) setAccueil(true);
+    // Le dernier marché vient d'être supprimé : pas un nouveau venu, et la fenêtre cacherait « Annuler ».
+    if (nbSegments) aEuUnMarche.current = true;
+    if (!aEuUnMarche.current && montrerAccueil(nbSegments, vu)) setAccueil(true);
   }, [nbSegments]);
   const fermerAccueil = useCallback(() => {
     setAccueil(false);

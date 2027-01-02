@@ -324,7 +324,8 @@
 @keyframes atlas-drop { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .atlas .act .av { width: 22px; height: 22px; border-radius: 50%; background: var(--claude); color: #fff; display: grid; place-items: center; font-size: 11px; font-weight: 600; flex: none; }
 .atlas .act span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.atlas .toast { position: fixed; z-index: 30; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); right: max(20px, env(safe-area-inset-right, 0px)); background: var(--primary); color: var(--primary-fg); padding: 10px 14px; border-radius: 9px; font-size: 13px; max-width: calc(100% - 40px); animation: atlas-fade 0.18s ease; }
+/* Au-dessus des fenêtres (.dlg : 40) : « Annuler » doit rester cliquable. */
+.atlas .toast { position: fixed; z-index: 50; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); right: max(20px, env(safe-area-inset-right, 0px)); background: var(--primary); color: var(--primary-fg); padding: 10px 14px; border-radius: 9px; font-size: 13px; max-width: calc(100% - 40px); animation: atlas-fade 0.18s ease; }
 .atlas .toast.ko { background: var(--danger); }
 .atlas .toast button { margin-left: 12px; color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .atlas .corbeille { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
