@@ -3,7 +3,7 @@
 # Aucune donnée client, aucun secret de production (SECRETS.md, « Préproduction »). `__tests__/deploy/preproduction.test.ts` refuse ici
 # toute adresse de production. Dort après 30 min sans visite (défaut de veridian-lib), se réveille à la première.
 environnement: staging
-image: { tag: "4827037" }                  # posé par la CI après la production (job deploy-staging). TOUJOURS entre guillemets
+image: { tag: "1c5d2f0" }                  # posé par la CI après la production (job deploy-staging). TOUJOURS entre guillemets
 
 composants:
   prospection:
