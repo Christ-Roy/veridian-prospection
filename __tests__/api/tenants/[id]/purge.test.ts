@@ -337,7 +337,7 @@ describe("POST /api/tenants/{id}/purge — IRRÉVERSIBLE", () => {
     expect(updateCall.data.status).toBe("deleted");
     expect(updateCall.data.purgedAt).toBeInstanceOf(Date);
     expect(updateCall.data.name).toBe("[purged]");
-    expect(updateCall.data.slug).toMatch(/^client-acme-purged-\d+$/);
+    expect(updateCall.data.slug).toBe(`efface-${TENANT_ID}`);
     expect(updateCall.data.twentyUserEmail).toBeNull();
     expect(updateCall.data.notifuseWorkspaceSlug).toBeNull();
     expect(updateCall.data.plan).toBeNull();

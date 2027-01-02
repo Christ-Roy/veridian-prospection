@@ -10,15 +10,20 @@
  *  - Idempotent : si pas soft_deleted, retourne 409 tenant_not_soft_deleted.
  *  - Refuse 409 si tenant purged (irréversible).
  */
+import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
+import { invalidateAllUserContexts } from "@/lib/auth/cache-contexte";
 import { requireHubHmac } from "@/lib/hub/auth";
 import { prisma } from "@/lib/prisma";
+import { remplaces } from "@/lib/hub/effacement";
 import { resolveTenantByIdOrEmail } from "@/lib/hub/tenant-lookup";
 
 type RestoreBody = {
   tenant_id?: string;
   reason?: string;
 };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(
   request: NextRequest,
@@ -56,11 +61,12 @@ export async function POST(
     return NextResponse.json({ error: "tenant_not_found" }, { status: 404 });
   }
 
-  if (tenant.purgedAt) {
-    return NextResponse.json(
-      { error: "transition_illegal", message: "tenant already purged" },
-      { status: 409 },
-    );
+  // Déjà effacé : plus rien à rétablir, même réponse qu'un espace inconnu (§5.8.7).
+  if (tenant.purgedAt) return NextResponse.json({ error: "tenant_not_found" }, { status: 404 });
+
+  // Un espace neuf a pris la place pendant les 30 jours : l'ancien ne revient pas par-dessus (§5.8.7).
+  if (!tenant.deletedAt && UUID_RE.test(tenantIdParam) && (await remplaces(tenantIdParam)).length) {
+    return NextResponse.json({ error: "espace_remplace" }, { status: 409 });
   }
 
   if (!tenant.deletedAt) {
@@ -72,15 +78,21 @@ export async function POST(
 
   const now = new Date();
   const { reason } = auth.body;
-  const meta = (tenant.metadata as Record<string, unknown> | null) ?? {};
+  const { effacement, statut_avant, ...meta } = (tenant.metadata as Record<string, Prisma.JsonValue> | null) ?? {};
+  if (effacement === "differe") {
+    const ancien = meta.ancien_hub_tenant_id;
+    if (typeof ancien === "string" && (await prisma.tenant.findFirst({ where: { hubTenantId: ancien }, select: { id: true } }))) return NextResponse.json({ error: "espace_remplace" }, { status: 409 });
+  }
+  // §5.8.7 : l'état d'avant la suppression. Sans le signal du Hub, §5.7 règle 3 : suspendu.
+  const statut = effacement === "differe" && statut_avant === "active" ? ("active" as const) : ("suspended" as const);
 
-  await prisma.tenant.update({
-    where: { id: tenantId },
+  // Effacé entre la lecture et l'écriture : rien à rétablir.
+  const fait = await prisma.tenant.updateMany({
+    where: { id: tenantId, purgedAt: null },
     data: {
       deletedAt: null,
       purgeEligibleAt: null,
-      // §5.7 règle #3 : restore → suspended (pas active).
-      status: "suspended",
+      status: statut,
       metadata: {
         ...meta,
         restoredAt: now.toISOString(),
@@ -89,11 +101,13 @@ export async function POST(
     },
   });
 
-  console.log(`[restore] tenant=${tenantId} → suspended`);
+  if (!fait.count) return NextResponse.json({ error: "tenant_not_found" }, { status: 404 });
+  invalidateAllUserContexts();
+  console.log(`[restore] tenant=${tenantId} → ${statut}`);
 
   return NextResponse.json({
     tenant_id: tenantId,
     restored_at: now.toISOString(),
-    new_status: "suspended",
+    new_status: statut,
   });
 }

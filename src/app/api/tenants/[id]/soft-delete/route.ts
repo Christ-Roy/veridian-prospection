@@ -13,10 +13,13 @@
  *  - Transition légale §5.7 : `active` ou `suspended` → `soft_deleted`.
  *    Toute autre transition retourne 409 transition_illegal.
  */
+import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
+import { invalidateAllUserContexts } from "@/lib/auth/cache-contexte";
 import { requireHubHmac } from "@/lib/hub/auth";
 import { prisma } from "@/lib/prisma";
 import { adresseReprise } from "@/lib/hub/identity";
+import { autresMembres, effacerEspace, GRACE_MS, lireSignal, remplaces, type Signal } from "@/lib/hub/effacement";
 import { resolveTenantByIdOrEmail } from "@/lib/hub/tenant-lookup";
 
 type SoftDeleteBody = {
@@ -28,6 +31,9 @@ type SoftDeleteBody = {
     | "abuse"
     | "user_request";
   purge_eligible_at?: string;
+  /** §5.8.7 ; absents : comportement d'avant. */
+  effacement?: unknown;
+  cause?: unknown;
 };
 
 export async function POST(
@@ -46,6 +52,11 @@ export async function POST(
   }
 
   const { reason = "admin_action", purge_eligible_at } = auth.body;
+
+  const signal = lireSignal(auth.body);
+  if (signal === "invalide") {
+    return NextResponse.json({ error: "invalid_payload", message: "effacement et cause : couple hors contrat (§5.8.7)" }, { status: 400 });
+  }
 
   if (!purge_eligible_at) {
     return NextResponse.json(
@@ -91,6 +102,8 @@ export async function POST(
   if (!tenant) {
     return NextResponse.json({ error: "tenant_not_found" }, { status: 404 });
   }
+
+  if (signal) return parSignal(tenantId, tenantIdParam, signal, purgeEligibleDate);
 
   // §5.7 — transition légale uniquement depuis active/suspended.
   // Une fois purged, plus aucun retour possible.
@@ -146,4 +159,43 @@ export async function POST(
     purge_eligible_at: purgeEligibleDate.toISOString(),
     previous_status: previousStatus,
   });
+}
+
+/** Retrait avec le signal du Hub (§5.8.7). Rejouable : la même demande rend la même réponse, et `differe` peut devenir `immediat`. */
+async function parSignal(tenantId: string, demande: string, signal: Signal, echeanceHub: Date) {
+  const now = new Date();
+  const r = await prisma.$transaction(
+    async (tx) => {
+      // La ligne d'abord : deux appels, ou l'échéance au même moment, passent l'un après l'autre.
+      await tx.$executeRaw`SELECT 1 FROM tenants WHERE id = ${tenantId}::uuid FOR UPDATE`;
+      const t = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { userId: true, status: true, deletedAt: true, purgeEligibleAt: true, purgedAt: true, metadata: true } });
+      if (t.purgedAt) return { efface_le: t.purgedAt, purged: true };
+      if (signal.effacement === "immediat") {
+        // Le Hub refuse déjà ce cas : si nos listes de membres divergent, on n'efface pas le travail des autres.
+        if (signal.cause === "compte_efface" && (await autresMembres(tx, tenantId, t.userId)) > 0) return null;
+        for (const x of await remplaces(demande, tx)) await effacerEspace(tx, x.id, signal.cause, now);
+        await effacerEspace(tx, tenantId, signal.cause, now);
+        // `effacerEspace` garde la date de retrait déjà posée ; un espace encore ouvert la reçoit ici.
+        if (!t.deletedAt) await tx.tenant.update({ where: { id: tenantId }, data: { deletedAt: now } });
+        return { efface_le: now, purged: true };
+      }
+      const meta = (t.metadata as Record<string, Prisma.JsonValue> | null) ?? {};
+      if (t.deletedAt && meta.effacement === "differe" && t.purgeEligibleAt) return { efface_le: t.purgeEligibleAt, purged: false };
+      // 30 jours au plus, quoi que dise la date reçue ou celle déjà posée.
+      const efface_le = new Date(Math.min(echeanceHub.getTime(), (t.deletedAt ?? now).getTime() + GRACE_MS));
+      await tx.tenant.update({
+        where: { id: tenantId },
+        data: { deletedAt: t.deletedAt ?? now, purgeEligibleAt: efface_le, metadata: { ...meta, softDeleteReason: signal.cause, effacement: "differe", statut_avant: t.status } },
+      });
+      return { efface_le, purged: false };
+    },
+    { timeout: 60_000, maxWait: 10_000 },
+  );
+  if (!r) {
+    console.error(`[soft-delete] REFUS tenant=${tenantId} cause=${signal.cause} : d'autres membres vivants, rien n'est effacé`);
+    return NextResponse.json({ error: "espace_partage", message: "d'autres membres utilisent cet espace" }, { status: 409 });
+  }
+  invalidateAllUserContexts();
+  console.log(`[soft-delete] tenant=${tenantId} cause=${signal.cause} effacement=${signal.effacement} efface_le=${r.efface_le.toISOString()}`);
+  return NextResponse.json({ tenant_id: tenantId, deleted: true, efface_le: r.efface_le.toISOString(), purged: r.purged });
 }

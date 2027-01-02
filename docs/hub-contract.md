@@ -365,3 +365,13 @@ src/app/api/users/by-email/route.ts                                    §5.12 di
 - Bumper la "Dernière sync" en tête quand on aligne sur une nouvelle version du contrat
 - Ce doc reste **dérivé** du contrat racine — toute divergence est de la dette
 - Si un endpoint mentionné ici diverge du `CONTRAT-HUB-API-REF.md`, c'est l'API-REF qui gagne
+
+## §5.8.7 : effacement immédiat ou différé (02/01/2027)
+
+`src/lib/hub/effacement.ts`, batterie `e2e/integration/effacement.test.ts`. Champs `effacement` et `cause` de `soft-delete` ; absents, rien ne change.
+
+- `compte_efface` ou `compte_epreuve` + `immediat` : tout part dans l'appel. 409 `espace_partage` s'il reste un autre membre vivant (`compte_efface`).
+- `espace_supprime` + `differe` : 30 jours au plus, rétabli dans l'état d'avant, puis effacé par l'app (passage horaire dans chaque exemplaire, journal `[effacement]`).
+  Un espace retiré sans ce signal ne s'efface jamais par ce passage.
+- Espace neuf ouvert pendant les 30 jours : l'ancien cède son `hub_tenant_id` (`metadata.ancien_hub_tenant_id`), `restore` répond 409 `espace_remplace`.
+- `users/sync` `deleted` + `cause: compte_efface` : fils, clés, sessions et appartenances effacés, ligne rendue anonyme.

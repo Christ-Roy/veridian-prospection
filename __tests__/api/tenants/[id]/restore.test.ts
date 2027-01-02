@@ -5,7 +5,7 @@
  *  - 401 distincts : Unauthorized, Invalid signature, Timestamp expired
  *  - 400 invalid_payload si id manquant
  *  - 404 tenant_not_found
- *  - 409 transition_illegal si tenant déjà purged
+ *  - 404 si tenant déjà effacé (§5.8.7)
  *  - 409 tenant_not_soft_deleted si pas soft_deleted (idempotence inverse)
  *  - 200 restore tenant soft_deleted → deletedAt=NULL, purgeEligibleAt=NULL,
  *    status='suspended' (§5.7 règle #3, jamais directement vers active),
@@ -33,7 +33,8 @@ vi.mock("@/lib/prisma", () => ({
     tenant: {
       findUnique: tenantFindUnique,
       findFirst: tenantFindFirst,
-      update: tenantUpdate,
+      updateMany: tenantUpdate,
+      findMany: async () => [],
     },
     user: { findUnique: userFindUnique },
   },
@@ -107,7 +108,7 @@ describe("POST /api/tenants/{id}/restore", () => {
     expect(tenantUpdate).not.toHaveBeenCalled();
   });
 
-  test("409 transition_illegal si déjà purged", async () => {
+  test("404 si déjà effacé (§5.8.7)", async () => {
     tenantFindUnique.mockResolvedValue({
       id: TENANT_ID,
       userId: "owner-uid",
@@ -119,9 +120,9 @@ describe("POST /api/tenants/{id}/restore", () => {
     const res = await POST(req(TENANT_ID, raw, headers), {
       params: Promise.resolve({ id: TENANT_ID }),
     });
-    expect(res.status).toBe(409);
+    expect(res.status).toBe(404);
     const body = (await readJson(res)) as { error: string };
-    expect(body.error).toBe("transition_illegal");
+    expect(body.error).toBe("tenant_not_found");
     expect(tenantUpdate).not.toHaveBeenCalled();
   });
 
@@ -151,7 +152,7 @@ describe("POST /api/tenants/{id}/restore", () => {
       purgedAt: null,
       metadata: { softDeleteReason: "stripe_canceled" },
     });
-    tenantUpdate.mockResolvedValueOnce({});
+    tenantUpdate.mockResolvedValueOnce({ count: 1 });
     const { raw, headers } = signed({ reason: "client paid back" });
     const res = await POST(req(TENANT_ID, raw, headers), {
       params: Promise.resolve({ id: TENANT_ID }),
@@ -187,7 +188,7 @@ describe("POST /api/tenants/{id}/restore", () => {
       purgedAt: null,
       metadata: null,
     });
-    tenantUpdate.mockResolvedValueOnce({});
+    tenantUpdate.mockResolvedValueOnce({ count: 1 });
     const { raw, headers } = signed({});
     const res = await POST(req(TENANT_ID, raw, headers), {
       params: Promise.resolve({ id: TENANT_ID }),
@@ -210,7 +211,7 @@ describe("POST /api/tenants/{id}/restore", () => {
       purgedAt: null,
       metadata: null,
     });
-    tenantUpdate.mockResolvedValueOnce({});
+    tenantUpdate.mockResolvedValueOnce({ count: 1 });
 
     const { raw, headers } = signed({ reason: "manual restore" });
     const res = await POST(req("owner@example.com", raw, headers), {

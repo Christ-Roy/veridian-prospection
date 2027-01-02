@@ -20,6 +20,7 @@ import { invalidateActiveUser } from "@/lib/auth/active-user";
 import { invalidateUserContext } from "@/lib/auth/user-context";
 import { revoquerClesDe } from "@/atlas/acces";
 import { requireHubHmac } from "@/lib/hub/auth";
+import { effacerPersonne } from "@/lib/hub/effacement";
 import { libererAdresse } from "@/lib/hub/identity";
 import { langueDe } from "@/i18n/locale";
 import { prisma } from "@/lib/prisma";
@@ -35,6 +36,8 @@ type SyncBody = {
   deleted?: unknown;
   revoke_sessions?: unknown;
   locale?: unknown;
+  /** §5.8.7 : `compte_efface` avec `deleted` : la personne a supprimé son compte, ce qui n'est qu'à elle s'efface. */
+  cause?: unknown;
 };
 
 function invalid() {
@@ -44,7 +47,7 @@ function invalid() {
 export async function POST(request: NextRequest) {
   const auth = await requireHubHmac<SyncBody>(request);
   if (!auth.ok) return auth.response;
-  const { hub_user_id: hubUserId, name, email, deleted, revoke_sessions: revoke, locale } = auth.body;
+  const { hub_user_id: hubUserId, name, email, deleted, revoke_sessions: revoke, locale, cause } = auth.body;
 
   if (typeof hubUserId !== "string" || !hubUserId) return invalid();
   if (name !== undefined && name !== null && (typeof name !== "string" || name.length > NAME_MAX)) {
@@ -57,6 +60,7 @@ export async function POST(request: NextRequest) {
     return invalid();
   }
   if (deleted !== undefined && typeof deleted !== "boolean") return invalid();
+  if (cause !== undefined && (deleted !== true || !["compte_efface", "compte_epreuve", "espace_supprime"].includes(cause as string))) return invalid();
   if (revoke !== undefined && typeof revoke !== "boolean") return invalid();
   // Langue BCP 47 (« fr », « en-GB »…) : on garde « fr » ou « en ». Une langue non servie n'est pas une erreur : fr (null) la remplace.
   if (locale !== undefined && locale !== null && (typeof locale !== "string" || locale.length > 35)) return invalid();
@@ -119,6 +123,8 @@ export async function POST(request: NextRequest) {
       data: { prospectionLoginToken: null },
     });
   }
+  const efface = deleted === true && cause === "compte_efface";
+  if (efface) await prisma.$transaction((tx) => effacerPersonne(tx, user.id, user.deletedAt ?? new Date()), { timeout: 30_000 });
   invalidateActiveUser(user.id);
   invalidateUserContext(user.id);
 
@@ -126,5 +132,5 @@ export async function POST(request: NextRequest) {
     `[hub/users/sync] user=${user.id} fields=${Object.keys(data).join(",") || "none"}`,
   );
 
-  return NextResponse.json({ updated });
+  return NextResponse.json({ updated, ...(efface ? { efface: true } : {}) });
 }

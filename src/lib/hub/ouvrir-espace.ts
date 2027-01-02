@@ -93,9 +93,15 @@ export async function ouvrirEspace(e: { hubUserId: string; email: string; emailP
 }
 
 async function espaceDe(tx: Prisma.TransactionClient, userId: string, e: { hubTenantId: string; nom?: string | null }, plan: string | null, email: string) {
-  const champs = { id: true, userId: true, hubTenantId: true, status: true, deletedAt: true } as const;
-  const parLien = await tx.tenant.findUnique({ where: { hubTenantId: e.hubTenantId }, select: champs });
+  const champs = { id: true, userId: true, hubTenantId: true, status: true, deletedAt: true, metadata: true } as const;
+  let parLien = await tx.tenant.findUnique({ where: { hubTenantId: e.hubTenantId }, select: champs });
   if (parLien && parLien.userId !== userId) throw new RefusOuverture("tenant_owned_by_other", 409, { tenant_id: parLien.id });
+  // Retiré avec le signal du Hub (§5.8.7) : la même organisation peut ouvrir un espace neuf pendant les 30 jours. L'ancien garde son échéance.
+  const meta = (parLien?.metadata as Record<string, Prisma.JsonValue> | null) ?? {};
+  if (parLien?.deletedAt && meta.effacement === "differe") {
+    await tx.tenant.update({ where: { id: parLien.id }, data: { hubTenantId: null, metadata: { ...meta, ancien_hub_tenant_id: e.hubTenantId } } });
+    parLien = null;
+  }
   // Supprimé mais gardé : il se restaure par sa route, jamais par une ouverture.
   if (parLien?.deletedAt) throw new RefusOuverture("tenant_soft_deleted", 409, { tenant_id: parLien.id });
   const vivant = parLien ?? (await tx.tenant.findFirst({ where: { userId, deletedAt: null }, select: champs, orderBy: { createdAt: "asc" } }));

@@ -20,6 +20,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { requireHubHmac } from "@/lib/hub/auth";
+import { effacerEspace } from "@/lib/hub/effacement";
 import { prisma } from "@/lib/prisma";
 import { resolveTenantByIdOrEmail } from "@/lib/hub/tenant-lookup";
 
@@ -132,72 +133,7 @@ export async function POST(
     );
   }
 
-  // Cascade DELETE explicite (transaction atomique).
-  // L'ordre suit la dépendance : enfants d'abord, puis workspaces, puis tenant.
-  const rowsDeleted = await prisma.$transaction(async (tx) => {
-    const rows: Record<string, number> = {};
-
-    // Données Atlas de l'espace (l'ancienne app et ses tables sont retirées le 15/11) :
-    // épingles, segments (leurs versions, scorings et listes de Mail reliées suivent par clé étrangère), dossiers.
-    await tx.atlasExtraction.deleteMany({ where: { tenantId } });
-    await tx.atlasVerseMail.deleteMany({ where: { tenantId } });
-    await tx.iaFil.deleteMany({ where: { tenantId } }); // §5.24 : les fils « Mon IA » suivent l'espace
-    await tx.atlasExport.deleteMany({ where: { tenantId } });
-    const r1 = await tx.atlasEpingle.deleteMany({ where: { tenantId } });
-    rows.atlas_epingles = r1.count;
-
-    const r2 = await tx.atlasSegment.deleteMany({ where: { tenantId } });
-    rows.atlas_segments = r2.count;
-
-    // Oubliés jusqu'au 02/01/2027 : ils survivaient à la purge. `purge-complete.test.ts` refuse désormais une table oubliée.
-    await tx.atlasVente.deleteMany({ where: { tenantId } });
-    await tx.atlasClient.deleteMany({ where: { tenantId } });
-    await tx.atlasRapport.deleteMany({ where: { tenantId } });
-    await tx.atlasEnvoi.deleteMany({ where: { tenantId } });
-    await tx.atlasCleApi.deleteMany({ where: { tenantId } });
-    await tx.atlasCorbeille.deleteMany({ where: { tenantId } });
-    await tx.clientError.deleteMany({ where: { tenantId } });
-
-    const r3 = await tx.atlasDossier.deleteMany({ where: { tenantId } });
-    rows.atlas_dossiers = r3.count;
-
-    // Plan history — audit du tenant lui-même, on vire en cascade
-    const r7 = await tx.planHistory.deleteMany({ where: { tenantId } });
-    rows.plan_history = r7.count;
-
-    // Workspaces (cascade automatique sur workspace_members via FK)
-    const r8 = await tx.workspace.deleteMany({ where: { tenantId } });
-    rows.workspaces = r8.count;
-
-    // Marquer le tenant comme purged (audit GDPR : on garde la ligne mais
-    // sans PII identifiantes). status='deleted' qui existe dans l'enum.
-    await tx.tenant.update({
-      where: { id: tenantId },
-      data: {
-        status: "deleted",
-        purgedAt: now,
-        // PII null
-        name: "[purged]",
-        // Slug doit rester unique → on suffixe avec purged_at pour éviter
-        // collision si un nouveau tenant arrive avec le même slug.
-        slug: `${tenant.slug}-purged-${now.getTime()}`,
-        // Intégrations tierces nulled
-        twentyUserEmail: null,
-        notifuseUserEmail: null,
-        notifuseWorkspaceSlug: null,
-        // Plan info reset
-        plan: null,
-        planSource: null,
-        // metadata nulled mais on garde une trace de la raison
-        metadata: {
-          purgedAt: now.toISOString(),
-          purgeReason: reason,
-        },
-      },
-    });
-
-    return rows;
-  });
+  const rowsDeleted = await prisma.$transaction((tx) => effacerEspace(tx, tenantId, reason, now));
 
   console.log(
     `[purge] tenant=${tenantId} slug=${tenant.slug} rows=${JSON.stringify(rowsDeleted)} reason="${reason}"`,

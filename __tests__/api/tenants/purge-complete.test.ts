@@ -19,7 +19,7 @@ const GARDES: Record<string, string> = {
 };
 
 test("chaque modèle rattaché à un espace est effacé par la purge, ou gardé pour une raison écrite", () => {
-  const route = readFileSync("src/app/api/tenants/[id]/purge/route.ts", "utf8");
+  const route = readFileSync("src/lib/hub/effacement.ts", "utf8");
   const rattaches = Prisma.dmmf.datamodel.models.filter((m) => m.fields.some((f) => f.name === "tenantId")).map((m) => m.name);
   expect(rattaches.length).toBeGreaterThan(12);
   const efface = (m: string) => route.includes(`tx.${m[0].toLowerCase()}${m.slice(1)}.deleteMany({ where: { tenantId } })`);
