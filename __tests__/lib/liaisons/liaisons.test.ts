@@ -9,7 +9,7 @@ vi.mock("@/atlas/liaisons", async (o) => ({ ...(await o<typeof import("@/atlas/l
 
 import { NextRequest } from "next/server";
 
-import { contactMail, DELAI_LOT_MS, envoiCrm, PAGE_MAIL as PAGE_SERVEUR, personne, telephoneInternational } from "@/atlas/liaisons";
+import { contactMail, DELAI_LOT_MS, envoiCrm, expliquerEnvoi, PAGE_MAIL as PAGE_SERVEUR, personne, telephoneInternational } from "@/atlas/liaisons";
 import { EN_COURS_MAX_MS } from "@/lib/liaisons/envois";
 import { GET, POST } from "@/app/api/liaisons/[action]/route";
 import { RefusLiaison } from "@/lib/liaisons/erreurs";
@@ -256,4 +256,17 @@ test("Mail pas ouverte : « Ouvrir Mail » à la place du bouton, en plan payant
   expect(mailAOuvrir({ ...e, payant: false })).toBe(false);
   expect(mailAOuvrir({ ...e, notifuse: true, eteintes: [] })).toBe(false);
   expect(mailAOuvrir({ ...e, eteintes: ["crm"] })).toBe(false);
+});
+
+test("envoi d'un segment : la phrase dit pourquoi il y a moins de contacts que d'entreprises", () => {
+  const c = { entreprises: 20, sans_email: 14, email_inutilisable: 0 };
+  const r = { crees: 6, existants: 0, ecartes: {} };
+  expect(expliquerEnvoi(r, c, false, false)).toBe("6 contacts versés, sur 20 entreprises dans le segment : 14 n'ont pas d'adresse mail connue.");
+  expect(expliquerEnvoi({ crees: 1, existants: 2, ecartes: { desinscrit: 1 } }, { entreprises: 6, sans_email: 1, email_inutilisable: 1 }, true, false)).toBe(
+    "3 contacts à verser, sur 6 entreprises dans le segment : 1 n'a pas d'adresse mail connue, 1 a une adresse qui ne fonctionne plus ou ne s'utilise pas, 1 refusée par Mail (détail dans ecartes). 2 contacts étaient déjà dans Mail.",
+  );
+  expect(expliquerEnvoi({ crees: 20, existants: 0, ecartes: {} }, { entreprises: 20, sans_email: 0, email_inutilisable: 0 }, false, false)).toBe("20 contacts versés, sur 20 entreprises dans le segment.");
+  expect(expliquerEnvoi(r, c, false, true)).toMatch(/pour cette page.*Il reste des pages à verser\.$/);
+  const b = cumulerMail(BILAN_MAIL_VIDE, { recus: 6, crees: 6, existants: 0, inscrits: 6, ecartes: {}, declenche: false, total: 6, retirees: 0, sans_email: 14, email_inutilisable: 0, curseur_suivant: null });
+  expect(phrasesMail(b, false)).toEqual(["6 nouveaux contacts créés", "14 entreprises du segment sans adresse mail connue"]);
 });

@@ -22,7 +22,7 @@ import { peutExporter } from "./export";
 import { decoderCurseur, extraireSegment, reserverFiche } from "./extraction";
 import { nomAffiche } from "./nom-affiche";
 import * as seg from "./segments";
-import { sourceMarche, type LigneCrm, type LigneExtraite } from "./source";
+import { sourceMarche, type ComptesEmails, type LigneCrm, type LigneExtraite } from "./source";
 
 export const PAGE_MAIL = 1000;
 /** Lot accepté par le CRM (plugin liaisons 0.4) : un jeton et un appel par lot, et au plus 100 sociétés par geste. */
@@ -300,6 +300,34 @@ export async function ficheVersMail(a: Appel, e: { geste: string; siren: string;
   });
 }
 
+/** Combien d'entreprises du segment n'ont pas de mail, pour expliquer l'écart. ODH lent ou muet : rien n'est dit, l'envoi continue. */
+async function comptesEmails(tenantId: string, segmentId: string): Promise<ComptesEmails | null> {
+  try {
+    return await sourceMarche().compterEmails(await seg.filtreEffectif(tenantId, segmentId));
+  } catch {
+    console.warn("[liaisons] comptes d'adresses non lus");
+    return null;
+  }
+}
+
+/**
+ * Une phrase prête à dire (Hub, 02/01/2027) : « 6 contacts versés sur 20 entreprises » sans dire pourquoi passait pour une panne. Chaque entreprise
+ * manquante a sa raison, et les nombres s'additionnent ; une raison à zéro ne se dit pas.
+ */
+export function expliquerEnvoi(r: { crees: number; existants: number; ecartes: Record<string, number> }, c: ComptesEmails, simulation: boolean, resteDesPages: boolean): string {
+  const f = (n: number) => n.toLocaleString("fr-FR");
+  const accord = (n: number, un: string, plusieurs: string) => `${f(n)} ${n > 1 ? plusieurs : un}`;
+  const verses = r.crees + r.existants;
+  const refuses = Object.values(r.ecartes).reduce((s, n) => s + n, 0);
+  const tete = `${simulation ? accord(verses, "contact à verser", "contacts à verser") : accord(verses, "contact versé", "contacts versés")}${resteDesPages ? " pour cette page" : ""}, sur ${accord(c.entreprises, "entreprise", "entreprises")} dans le segment`;
+  const raisons = [
+    c.sans_email && accord(c.sans_email, "n'a pas d'adresse mail connue", "n'ont pas d'adresse mail connue"),
+    c.email_inutilisable && accord(c.email_inutilisable, "a une adresse qui ne fonctionne plus ou ne s'utilise pas", "ont une adresse qui ne fonctionne plus ou ne s'utilise pas"),
+    refuses && `${f(refuses)} ${refuses > 1 ? "refusées" : "refusée"} par Mail (détail dans ecartes)`,
+  ].filter(Boolean);
+  return `${tete}${raisons.length ? ` : ${raisons.join(", ")}` : ""}.${r.existants ? ` ${accord(r.existants, "contact était déjà", "contacts étaient déjà")} dans Mail.` : ""}${resteDesPages ? " Il reste des pages à verser." : ""}`;
+}
+
 export async function segmentVersMail(a: Appel, e: { geste: string; segmentId: string; listeId: string; curseur?: string | null; simulation: boolean }) {
   const p = await preparer(a, "notifuse");
   const s = await seg.lireSegment(a.ctx.tenantId, e.segmentId);
@@ -317,6 +345,8 @@ export async function segmentVersMail(a: Appel, e: { geste: string; segmentId: s
     const r = page.lignes.length
       ? await importer(p, page.lignes.map((l) => contactMail(l, s.nom, noms)), e.listeId, e.simulation, "segment.envoyer_vers_mail", `${e.geste}:${etape}`)
       : { recus: 0, crees: 0, existants: 0, inscrits: 0, ecartes: {}, declenche: false };
-    return { ...r, total: page.total, retirees: page.retires.length, curseur_page: page.curseur_page, curseur_suivant: page.curseur_suivant, quota_restant_aujourdhui: page.quota_restant_aujourdhui };
+    const c = await comptesEmails(a.ctx.tenantId, e.segmentId);
+    const comptes = c ? { entreprises_segment: c.entreprises, sans_email: c.sans_email, email_inutilisable: c.email_inutilisable, explication: expliquerEnvoi(r, c, e.simulation, !!page.curseur_suivant) } : {};
+    return { ...r, total: page.total, retirees: page.retires.length, ...comptes, curseur_page: page.curseur_page, curseur_suivant: page.curseur_suivant, quota_restant_aujourdhui: page.quota_restant_aujourdhui };
   });
 }

@@ -90,7 +90,7 @@ export const OUTILS_LIAISONS: Outil[] = [
     title: "Envoyer vers une liste de Mail",
     description:
       "Verse dans une liste de Mail une entreprise (siren) ou celles d'un segment (segment_id) qui ont un email envoyable. Plans payants. Aucun mail ne part, aucune séquence ne démarre.\n" +
-      "simuler = true : compte sans rien écrire. Un segment part par 1 000 : rappelez avec curseur_suivant et le même geste. ecartes dit qui Mail a refusé (désinscrit, adresse morte…). Mêmes quotas que l'extraction.",
+      "simuler = true : compte sans rien écrire. Un segment part par 1 000 : rappelez avec curseur_suivant et le même geste. explication : la phrase à redire à la personne (pourquoi moins de contacts que d'entreprises) ; ecartes : qui Mail a refusé. Mêmes quotas que l'extraction.",
     input: cible.extend({ liste_id: LISTE, simuler: z.boolean().default(false) }).refine(unSeul, UN_SEUL),
     annotations: ECRITURE,
     autorisation: "mail",

@@ -116,6 +116,7 @@ export const FICHE: Record<string, Record<string, string>> = {
   qualite: { score_odh: "priority_score_v2", grade: "lead_grade", confiance: "confidence_tier", blocages: "blocking_reasons" },
 };
 
+export type ComptesEmails = { entreprises: number; sans_email: number; email_inutilisable: number };
 export interface SourceMarche {
   readonly simulee: boolean;
   fiche(siren: string): Promise<Fiche | null>;
@@ -145,6 +146,8 @@ export interface SourceMarche {
   /** Comptes par commune d'un département, bruts (rapprochés des contours par communes.ts). */
   communes(filtre: unknown, departement: string, base: "marche" | "prospection"): Promise<CommunesBrutes>;
   compter(filtre: unknown): Promise<number>;
+  /** Pourquoi un segment donne moins de contacts que d'entreprises : sans adresse connue, ou adresse inutilisable (morte, refusée, fiche cessée). */
+  compterEmails(filtre: unknown): Promise<ComptesEmails>;
   apercu(filtre: unknown, o: OptionsApercu): Promise<Apercu>;
   repartition(filtre: unknown, champ: string, limite?: number): Promise<{ cle: string; nombre: number }[]>;
   /** Taille du marché entier, d'après le cube d'ODH (voir cube.ts). */
@@ -458,6 +461,12 @@ export class SourceClickHouse implements SourceMarche {
     const { where, params } = compilerFiltre(filtre);
     const r = await this.requete<{ n: string }>(`SELECT count() AS n FROM ${TABLE} WHERE ${where}`, params);
     return Number(r[0]?.n ?? 0);
+  }
+
+  async compterEmails(filtre: unknown) {
+    const { where, params } = compilerFiltre({ ...FiltreSchema.parse(filtre ?? {}), inclure_bloques: false });
+    const [r] = await this.requete<Record<string, string>>(`SELECT count() AS n, countIf(email = '') AS sans, countIf(email != '' AND NOT ${ENVOYABLE_EMAIL}) AS inutilisable FROM ${TABLE} WHERE ${where}`, params);
+    return { entreprises: Number(r?.n ?? 0), sans_email: Number(r?.sans ?? 0), email_inutilisable: Number(r?.inutilisable ?? 0) };
   }
 
   async fiche(siren: string) {
@@ -907,6 +916,10 @@ export class SourceSimulee implements SourceMarche {
   }
   async compter(filtre: unknown) {
     return this.filtrer(filtre).length;
+  }
+  async compterEmails(filtre: unknown) {
+    const l = this.filtrer({ ...FiltreSchema.parse(filtre ?? {}), inclure_bloques: false });
+    return { entreprises: l.length, sans_email: l.filter((x) => !x.email).length, email_inutilisable: l.filter((x) => x.email && !x.email_envoyable).length };
   }
   async activites(radicaux: readonly string[], codesLibelle: readonly string[], limite: number): Promise<CodeActivite[]> {
     const n = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();

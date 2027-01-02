@@ -283,6 +283,14 @@
       "email_invalide": "adresses invalides",
       "contact_invalide": "contacts illisibles",
       "ecriture_refusee": "refusés à l'écriture"
+    },
+    "mailSansAdresse": {
+      "un": "{n} entreprise du segment sans adresse mail connue",
+      "autre": "{n} entreprises du segment sans adresse mail connue"
+    },
+    "mailInutilisable": {
+      "un": "{n} entreprise dont l'adresse ne fonctionne plus ou ne s'utilise pas",
+      "autre": "{n} entreprises dont l'adresse ne fonctionne plus ou ne s'utilise pas"
     }
   },
   "lignes": {
