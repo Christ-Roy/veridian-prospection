@@ -285,8 +285,8 @@
       "ecriture_refusee": "rejected on write"
     },
     "mailSansAdresse": {
-      "un": "{n} company in the segment with no known email address",
-      "autre": "{n} companies in the segment with no known email address"
+      "un": "{n} reachable company with no known email address (phone only)",
+      "autre": "{n} reachable companies with no known email address (phone only)"
     },
     "mailInutilisable": {
       "un": "{n} company whose address no longer works or cannot be used",

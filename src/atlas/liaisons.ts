@@ -311,7 +311,8 @@ async function comptesEmails(tenantId: string, segmentId: string): Promise<Compt
 }
 
 /**
- * Une phrase prête à dire (Hub, 02/01/2027) : « 6 contacts versés sur 20 entreprises » sans dire pourquoi passait pour une panne. Chaque entreprise
+ * Une phrase prête à dire (Hub, 02/01/2027) : « 6 contacts versés » pour 20 entreprises passait pour une panne. Le mot est celui de l'écran,
+ * « contactables » : par mail ou par téléphone. Le marché entier (74 au même endroit) n'est pas cité, il n'est pas ce qu'on verse. Chaque entreprise
  * manquante a sa raison, et les nombres s'additionnent ; une raison à zéro ne se dit pas.
  */
 export function expliquerEnvoi(r: { crees: number; existants: number; ecartes: Record<string, number> }, c: ComptesEmails, simulation: boolean, resteDesPages: boolean): string {
@@ -319,9 +320,11 @@ export function expliquerEnvoi(r: { crees: number; existants: number; ecartes: R
   const accord = (n: number, un: string, plusieurs: string) => `${f(n)} ${n > 1 ? plusieurs : un}`;
   const verses = r.crees + r.existants;
   const refuses = Object.values(r.ecartes).reduce((s, n) => s + n, 0);
-  const tete = `${simulation ? accord(verses, "contact à verser", "contacts à verser") : accord(verses, "contact versé", "contacts versés")}${resteDesPages ? " pour cette page" : ""}, sur ${accord(c.entreprises, "entreprise", "entreprises")} dans le segment`;
+  const tete = `${simulation ? accord(verses, "contact à verser", "contacts à verser") : accord(verses, "contact versé", "contacts versés")}${resteDesPages ? " pour cette page" : ""}, sur ${accord(c.contactables, "entreprise contactable", "entreprises contactables")}`;
+  const sansRien = c.sans_email - c.telephone_seul;
   const raisons = [
-    c.sans_email && accord(c.sans_email, "n'a pas d'adresse mail connue", "n'ont pas d'adresse mail connue"),
+    c.telephone_seul && accord(c.telephone_seul, "n'a qu'un téléphone, pas d'adresse mail connue", "n'ont qu'un téléphone, pas d'adresse mail connue"),
+    sansRien > 0 && accord(sansRien, "n'a pas d'adresse mail connue", "n'ont pas d'adresse mail connue"),
     c.email_inutilisable && accord(c.email_inutilisable, "a une adresse qui ne fonctionne plus ou ne s'utilise pas", "ont une adresse qui ne fonctionne plus ou ne s'utilise pas"),
     refuses && `${f(refuses)} ${refuses > 1 ? "refusées" : "refusée"} par Mail (détail dans ecartes)`,
   ].filter(Boolean);
@@ -346,7 +349,7 @@ export async function segmentVersMail(a: Appel, e: { geste: string; segmentId: s
       ? await importer(p, page.lignes.map((l) => contactMail(l, s.nom, noms)), e.listeId, e.simulation, "segment.envoyer_vers_mail", `${e.geste}:${etape}`)
       : { recus: 0, crees: 0, existants: 0, inscrits: 0, ecartes: {}, declenche: false };
     const c = await comptesEmails(a.ctx.tenantId, e.segmentId);
-    const comptes = c ? { entreprises_segment: c.entreprises, sans_email: c.sans_email, email_inutilisable: c.email_inutilisable, explication: expliquerEnvoi(r, c, e.simulation, !!page.curseur_suivant) } : {};
+    const comptes = c ? { entreprises_contactables: c.contactables, sans_email: c.sans_email, telephone_seul: c.telephone_seul, email_inutilisable: c.email_inutilisable, explication: expliquerEnvoi(r, c, e.simulation, !!page.curseur_suivant) } : {};
     return { ...r, total: page.total, retirees: page.retires.length, ...comptes, curseur_page: page.curseur_page, curseur_suivant: page.curseur_suivant, quota_restant_aujourdhui: page.quota_restant_aujourdhui };
   });
 }

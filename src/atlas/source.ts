@@ -116,7 +116,8 @@ export const FICHE: Record<string, Record<string, string>> = {
   qualite: { score_odh: "priority_score_v2", grade: "lead_grade", confiance: "confidence_tier", blocages: "blocking_reasons" },
 };
 
-export type ComptesEmails = { entreprises: number; sans_email: number; email_inutilisable: number };
+/** `contactables` : les fiches du segment, joignables par mail ou par téléphone, le même nombre que l'écran ; `telephone_seul` : sans adresse, mais un téléphone utilisable. */
+export type ComptesEmails = { contactables: number; sans_email: number; telephone_seul: number; email_inutilisable: number };
 export interface SourceMarche {
   readonly simulee: boolean;
   fiche(siren: string): Promise<Fiche | null>;
@@ -465,8 +466,8 @@ export class SourceClickHouse implements SourceMarche {
 
   async compterEmails(filtre: unknown) {
     const { where, params } = compilerFiltre({ ...FiltreSchema.parse(filtre ?? {}), inclure_bloques: false });
-    const [r] = await this.requete<Record<string, string>>(`SELECT count() AS n, countIf(email = '') AS sans, countIf(email != '' AND NOT ${ENVOYABLE_EMAIL}) AS inutilisable FROM ${TABLE} WHERE ${where}`, params);
-    return { entreprises: Number(r?.n ?? 0), sans_email: Number(r?.sans ?? 0), email_inutilisable: Number(r?.inutilisable ?? 0) };
+    const [r] = await this.requete<Record<string, string>>(`SELECT count() AS n, countIf(email = '') AS sans, countIf(email = '' AND ${ENVOYABLE_TELEPHONE}) AS tel, countIf(email != '' AND NOT ${ENVOYABLE_EMAIL}) AS inutilisable FROM ${TABLE} WHERE ${where}`, params);
+    return { contactables: Number(r?.n ?? 0), sans_email: Number(r?.sans ?? 0), telephone_seul: Number(r?.tel ?? 0), email_inutilisable: Number(r?.inutilisable ?? 0) };
   }
 
   async fiche(siren: string) {
@@ -919,7 +920,7 @@ export class SourceSimulee implements SourceMarche {
   }
   async compterEmails(filtre: unknown) {
     const l = this.filtrer({ ...FiltreSchema.parse(filtre ?? {}), inclure_bloques: false });
-    return { entreprises: l.length, sans_email: l.filter((x) => !x.email).length, email_inutilisable: l.filter((x) => x.email && !x.email_envoyable).length };
+    return { contactables: l.length, sans_email: l.filter((x) => !x.email).length, telephone_seul: l.filter((x) => !x.email && x.telephone).length, email_inutilisable: l.filter((x) => x.email && !x.email_envoyable).length };
   }
   async activites(radicaux: readonly string[], codesLibelle: readonly string[], limite: number): Promise<CodeActivite[]> {
     const n = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();

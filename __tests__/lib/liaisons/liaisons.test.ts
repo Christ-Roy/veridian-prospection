@@ -259,14 +259,14 @@ test("Mail pas ouverte : « Ouvrir Mail » à la place du bouton, en plan payant
 });
 
 test("envoi d'un segment : la phrase dit pourquoi il y a moins de contacts que d'entreprises", () => {
-  const c = { entreprises: 20, sans_email: 14, email_inutilisable: 0 };
+  const c = { contactables: 20, sans_email: 14, telephone_seul: 14, email_inutilisable: 0 };
   const r = { crees: 6, existants: 0, ecartes: {} };
-  expect(expliquerEnvoi(r, c, false, false)).toBe("6 contacts versés, sur 20 entreprises dans le segment : 14 n'ont pas d'adresse mail connue.");
-  expect(expliquerEnvoi({ crees: 1, existants: 2, ecartes: { desinscrit: 1 } }, { entreprises: 6, sans_email: 1, email_inutilisable: 1 }, true, false)).toBe(
-    "3 contacts à verser, sur 6 entreprises dans le segment : 1 n'a pas d'adresse mail connue, 1 a une adresse qui ne fonctionne plus ou ne s'utilise pas, 1 refusée par Mail (détail dans ecartes). 2 contacts étaient déjà dans Mail.",
+  expect(expliquerEnvoi(r, c, false, false)).toBe("6 contacts versés, sur 20 entreprises contactables : 14 n'ont qu'un téléphone, pas d'adresse mail connue.");
+  expect(expliquerEnvoi({ crees: 1, existants: 2, ecartes: { desinscrit: 1 } }, { contactables: 6, sans_email: 1, telephone_seul: 0, email_inutilisable: 1 }, true, false)).toBe(
+    "3 contacts à verser, sur 6 entreprises contactables : 1 n'a pas d'adresse mail connue, 1 a une adresse qui ne fonctionne plus ou ne s'utilise pas, 1 refusée par Mail (détail dans ecartes). 2 contacts étaient déjà dans Mail.",
   );
-  expect(expliquerEnvoi({ crees: 20, existants: 0, ecartes: {} }, { entreprises: 20, sans_email: 0, email_inutilisable: 0 }, false, false)).toBe("20 contacts versés, sur 20 entreprises dans le segment.");
+  expect(expliquerEnvoi({ crees: 20, existants: 0, ecartes: {} }, { contactables: 20, sans_email: 0, telephone_seul: 0, email_inutilisable: 0 }, false, false)).toBe("20 contacts versés, sur 20 entreprises contactables.");
   expect(expliquerEnvoi(r, c, false, true)).toMatch(/pour cette page.*Il reste des pages à verser\.$/);
   const b = cumulerMail(BILAN_MAIL_VIDE, { recus: 6, crees: 6, existants: 0, inscrits: 6, ecartes: {}, declenche: false, total: 6, retirees: 0, sans_email: 14, email_inutilisable: 0, curseur_suivant: null });
-  expect(phrasesMail(b, false)).toEqual(["6 nouveaux contacts créés", "14 entreprises du segment sans adresse mail connue"]);
+  expect(phrasesMail(b, false)).toEqual(["6 nouveaux contacts créés", "14 entreprises contactables sans adresse mail connue (téléphone seulement)"]);
 });

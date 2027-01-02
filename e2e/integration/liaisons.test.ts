@@ -26,7 +26,7 @@ vi.mock("@/atlas/source", async (o) => {
   return {
     ...(await o<typeof import("@/atlas/source")>()),
     sourceMarche: () => ({
-      compterEmails: async () => ({ entreprises: odh.n + 14, sans_email: 14, email_inutilisable: 0 }),
+      compterEmails: async () => ({ contactables: odh.n + 14, sans_email: 14, telephone_seul: 14, email_inutilisable: 0 }),
       sirensEnvoyables: async (_f: unknown, _s: unknown, max: number) => {
         const l = tous().filter((x) => !odh.horsFiltre.has(x));
         return { sirens: l.slice(0, max), total: l.length, version: "R1" };
@@ -952,7 +952,7 @@ describe("les mêmes gestes par l'IA de la personne (01/01/2027) : l'autorisatio
 
   test("segment vers une liste : simuler n'écrit rien, envoyer suit sans second appel ; reprendre le même geste n'ajoute ni ne compte rien", async () => {
     const s = await segment();
-    expect(await outilIa("envoyer_vers_mail", { segment_id: s, liste_id: "reserve", simuler: true })).toMatchObject({ total: 45, entreprises_segment: 59, sans_email: 14, explication: expect.stringMatching(/^45 contacts à verser, sur 59 entreprises dans le segment : 14 n'ont pas d'adresse mail connue/) });
+    expect(await outilIa("envoyer_vers_mail", { segment_id: s, liste_id: "reserve", simuler: true })).toMatchObject({ total: 45, entreprises_contactables: 59, sans_email: 14, telephone_seul: 14, explication: expect.stringMatching(/^45 contacts à verser, sur 59 entreprises contactables : 14 n'ont qu'un téléphone/) });
     expect(mail.contacts.size).toBe(0);
     const r = await outilIa("envoyer_vers_mail", { segment_id: s, liste_id: "reserve" });
     expect(r.explication).toMatch(/^45 contacts versés/);
