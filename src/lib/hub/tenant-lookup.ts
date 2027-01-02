@@ -32,10 +32,12 @@ export async function resolveTenantByIdOrEmail(
   idOrEmail: string,
 ): Promise<ResolvedTenant | null> {
   if (UUID_RE.test(idOrEmail)) {
-    return prisma.tenant.findUnique({
-      where: { id: idOrEmail },
-      select: { id: true, userId: true },
-    });
+    // Notre identifiant, sinon celui du Hub (`hub_tenant_id`) : le seul qui désigne encore un espace quand son adresse a resservi.
+    const select = { id: true, userId: true };
+    return (
+      (await prisma.tenant.findUnique({ where: { id: idOrEmail }, select })) ??
+      (await prisma.tenant.findUnique({ where: { hubTenantId: idOrEmail }, select }))
+    );
   }
 
   // Sinon = email owner (le contrat Hub legacy peut envoyer un email).

@@ -16,7 +16,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
-import { ConflitIdentite, resolveOrCreateUserFromHub } from "@/lib/hub/identity";
+import { ConflitIdentite, libererAdresse, resolveOrCreateUserFromHub } from "@/lib/hub/identity";
 
 const HUB_ID = "11111111-1111-1111-1111-111111111111";
 const OTHER_HUB_ID = "22222222-2222-2222-2222-222222222222";
@@ -199,4 +199,23 @@ describe("resolveOrCreateUserFromHub", () => {
     });
     expect(mockUpdate).not.toHaveBeenCalled();
   });
+});
+
+describe("libererAdresse", () => {
+  const db = (ancien: unknown, ouverts = 0) => ({ user: { findUnique: vi.fn(async () => ancien), update: vi.fn(async () => ({})) }, tenant: { count: vi.fn(async () => ouverts) } });
+  const jouer = (d: ReturnType<typeof db>) => libererAdresse(EMAIL, d as never);
+
+  it("compte supprimé, espace supprimé : la ligne rend l'adresse, sans la garder en clair", async () => {
+    const d = db({ id: LOCAL_ID, deletedAt: new Date() });
+    expect(await jouer(d)).toBe(true);
+    const { data } = (d.user.update.mock.calls as unknown as [{ data: { email: string } }][])[0][0];
+    expect(data.email).toMatch(new RegExp(`^libere\\.[0-9a-f]{32}\\.${LOCAL_ID}@adresse\\.invalid$`));
+  });
+  it("compte vivant, ou espace encore ouvert : rien ne bouge", async () => {
+    for (const d of [db({ id: LOCAL_ID, deletedAt: null }), db({ id: LOCAL_ID, deletedAt: new Date() }, 1)]) {
+      expect(await jouer(d)).toBe(false);
+      expect(d.user.update).not.toHaveBeenCalled();
+    }
+  });
+  it("adresse libre : vrai", async () => expect(await jouer(db(null))).toBe(true));
 });

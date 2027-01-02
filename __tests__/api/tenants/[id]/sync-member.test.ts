@@ -205,11 +205,11 @@ describe("POST /api/tenants/[id]/sync-member", () => {
   });
 
   test("404 tenant_not_found si tenant absent en DB", async () => {
-    mocks.tenantFindUnique.mockResolvedValueOnce(null);
+    mocks.tenantFindUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(null); // ni le nôtre, ni celui du Hub
     const { raw, headers } = signed(validBody);
     const res = await POST(req(raw, headers), ctx());
     expect(res.status).toBe(404);
-    expect(mocks.tenantFindUnique).toHaveBeenCalledOnce();
+    expect(mocks.tenantFindUnique).toHaveBeenCalledTimes(2);
   });
 
   test("200 create — workspace par défaut existant + visibility=own par défaut", async () => {

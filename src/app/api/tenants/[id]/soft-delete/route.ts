@@ -16,6 +16,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireHubHmac } from "@/lib/hub/auth";
 import { prisma } from "@/lib/prisma";
+import { adresseReprise } from "@/lib/hub/identity";
 import { resolveTenantByIdOrEmail } from "@/lib/hub/tenant-lookup";
 
 type SoftDeleteBody = {
@@ -61,6 +62,11 @@ export async function POST(
       { error: "invalid_payload", message: "purge_eligible_at malformé" },
       { status: 400 },
     );
+  }
+
+  // Un effacement rejoué après une réinscription viserait le nouvel espace : l'adresse ne suffit plus, il faut l'identifiant.
+  if (tenantIdParam.includes("@") && (await adresseReprise(tenantIdParam))) {
+    return NextResponse.json({ error: "email_reused", message: "adresse reprise par un nouveau compte : désignez l'espace par hub_tenant_id" }, { status: 409 });
   }
 
   // Le Hub peut envoyer soit l'UUID local soit l'email owner (provision legacy).

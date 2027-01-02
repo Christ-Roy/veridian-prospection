@@ -195,7 +195,7 @@ describe("POST /api/tenants/{id}/purge — IRRÉVERSIBLE", () => {
   // ───────── Lookup ─────────
 
   test("404 tenant_not_found", async () => {
-    mocks.tenantFindUnique.mockResolvedValueOnce(null);
+    mocks.tenantFindUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(null); // ni le nôtre, ni celui du Hub
     const { raw, headers } = signed({
       confirm_slug: "test",
       reason: "GDPR audit",

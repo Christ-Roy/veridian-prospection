@@ -16,6 +16,7 @@ vi.mock("@/lib/hub/apiKey", async (o) => {
 
 import { POST } from "@/app/api/tenants/provision/route";
 import { GET as parEmail } from "@/app/api/users/by-email/route";
+import { POST as supprimer } from "@/app/api/tenants/[id]/soft-delete/route";
 import { planLocal } from "@/lib/hub/ouvrir-espace";
 import { prisma } from "@/lib/prisma";
 
@@ -135,6 +136,40 @@ test("adresse non prouvée : un compte local existant ne se laisse pas prendre ;
   expect(await ouvrir()).toMatchObject({ s: 200 });
   await prisma.user.updateMany({ where: { email }, data: { deletedAt: new Date() } });
   expect(await ouvrir()).toMatchObject({ s: 409, j: { error: "user_deleted" } });
+});
+test("réinscription avec la même adresse : compte et espace neufs et vides, l'ancien garde sa purge ; un effacement rejoué ne touche pas le nouveau", async () => {
+  const suppr = async (cible: string) => {
+    const c = JSON.stringify({ tenant_id: cible, reason: "user_request", purge_eligible_at: new Date(Date.now() + 90 * 86_400_000).toISOString() });
+    const r = await supprimer(new NextRequest("https://x/api/tenants/x/soft-delete", { method: "POST", body: c, headers: signe(c) }), { params: Promise.resolve({ id: cible }) });
+    return { s: r.status, j: await r.json() };
+  };
+  const [ancienHub, ancienneOrg] = [hub, org];
+  const a = await ouvrir({ plan: "pro" });
+  await prisma.atlasSegment.create({ data: { tenantId: a.j.tenant_id as string, nom: "Secret de l'ancien" } });
+  await prisma.user.updateMany({ where: { email }, data: { deletedAt: new Date() } });
+  hub = randomUUID();
+  org = randomUUID();
+  // Suppression pas finie (espace encore ouvert) : rien ne se libère. Adresse non prouvée : jamais.
+  expect(await ouvrir()).toMatchObject({ s: 409, j: { error: "email_not_linkable" } });
+  expect((await suppr(email)).s).toBe(200);
+  const avant = await prisma.tenant.findUniqueOrThrow({ where: { id: a.j.tenant_id as string } });
+  expect(await ouvrir({ email_proven: false })).toMatchObject({ s: 409, j: { error: "email_not_linkable" } });
+  const b = await ouvrir();
+  expect(b).toMatchObject({ s: 200, j: { created: true, cree: { compte: true, espace: true }, hub_tenant_id: org } });
+  expect(b.j.tenant_id).not.toBe(a.j.tenant_id);
+  expect(await prisma.atlasSegment.count({ where: { tenantId: b.j.tenant_id as string } })).toBe(0);
+  // L'ancien : même purge, même propriétaire, même identité Hub, toujours supprimé ; l'adresse n'y est plus.
+  expect(await prisma.tenant.findUniqueOrThrow({ where: { id: avant.id } })).toMatchObject({ purgeEligibleAt: avant.purgeEligibleAt, userId: avant.userId, hubTenantId: ancienneOrg });
+  const vieux = await prisma.user.findUniqueOrThrow({ where: { hubUserId: ancienHub } });
+  vus.push(vieux.email);
+  expect(vieux.deletedAt).not.toBeNull();
+  expect(vieux.email).not.toContain(email.split("@")[0]);
+  // L'effacement de l'ancien, rejoué par adresse : refusé. Par identifiant du Hub : chacun le sien.
+  expect(await suppr(email)).toMatchObject({ s: 409, j: { error: "email_reused" } });
+  expect(await suppr(ancienneOrg)).toMatchObject({ s: 200, j: { tenant_id: a.j.tenant_id } });
+  expect((await prisma.tenant.findUniqueOrThrow({ where: { id: b.j.tenant_id as string } })).deletedAt).toBeNull();
+  expect(await suppr(org)).toMatchObject({ s: 200, j: { tenant_id: b.j.tenant_id } });
+  await prisma.atlasSegment.deleteMany({ where: { tenantId: a.j.tenant_id as string } });
 });
 test("l'adresse en majuscules désigne la même personne", async () => {
   const a = await ouvrir({ email: email.toUpperCase() });

@@ -21,8 +21,9 @@ vi.hoisted(() => {
   process.env.HUB_API_SECRET = "test-softdelete-secret";
 });
 
-const { tenantFindUnique, tenantFindFirst, tenantUpdate, userFindUnique } =
+const { tenantFindUnique, tenantFindFirst, tenantUpdate, userFindUnique, userCount } =
   vi.hoisted(() => ({
+    userCount: vi.fn(async () => 0),
     tenantFindUnique: vi.fn(),
     tenantFindFirst: vi.fn(),
     tenantUpdate: vi.fn(),
@@ -45,7 +46,7 @@ vi.mock("@/lib/prisma", () => {
       findFirst: tenantFindFirst,
       update: tenantUpdate,
     },
-    user: { findUnique: userFindUnique },
+    user: { findUnique: userFindUnique, count: userCount },
   };
   return {
     prisma: {
@@ -170,14 +171,13 @@ describe("POST /api/tenants/{id}/soft-delete", () => {
   // ───────── Lookup ─────────
 
   test("404 tenant_not_found — helper appelé avec le bon UUID", async () => {
-    tenantFindUnique.mockResolvedValueOnce(null);
+    tenantFindUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
     const { raw, headers } = signed({ purge_eligible_at: futureDate });
     const res = await POST(req(TENANT_ID_MISSING, raw, headers), {
       params: Promise.resolve({ id: TENANT_ID_MISSING }),
     });
     expect(res.status).toBe(404);
-    expect(tenantFindUnique).toHaveBeenCalledOnce();
-    expect(tenantFindUnique.mock.calls[0][0].where.id).toBe(TENANT_ID_MISSING);
+    expect(tenantFindUnique.mock.calls.map((c) => c[0].where)).toEqual([{ id: TENANT_ID_MISSING }, { hubTenantId: TENANT_ID_MISSING }]);
     expect(tenantUpdate).not.toHaveBeenCalled();
     expect(emitWebhookMock).not.toHaveBeenCalled();
   });
@@ -320,6 +320,15 @@ describe("POST /api/tenants/{id}/soft-delete", () => {
     expect(body.purge_eligible_at).toBe(existingPurgeAt.toISOString());
     expect(tenantUpdate).not.toHaveBeenCalled();
     expect(emitWebhookMock).not.toHaveBeenCalled();
+  });
+
+  test("409 email_reused : l'adresse a resservi après une suppression, elle ne désigne plus un seul espace ; rien n'est touché", async () => {
+    userCount.mockResolvedValueOnce(1);
+    const { raw, headers } = signed({ purge_eligible_at: futureDate });
+    const res = await POST(req("owner@example.com", raw, headers), { params: Promise.resolve({ id: "owner@example.com" }) });
+    expect(res.status).toBe(409);
+    expect(await readJson(res)).toMatchObject({ error: "email_reused" });
+    expect(tenantUpdate).not.toHaveBeenCalled();
   });
 
   // ───────── T13 : lookup par email owner ─────────

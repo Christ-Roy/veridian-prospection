@@ -52,8 +52,14 @@ describe("resolveTenantByIdOrEmail", () => {
     expect(mocks.userFindUnique).not.toHaveBeenCalled();
   });
 
+  test("identifiant du Hub (hub_tenant_id) → notre tenant", async () => {
+    mocks.tenantFindUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: VALID_UUID, userId: "user-1" });
+    expect(await resolveTenantByIdOrEmail(OTHER_UUID)).toEqual({ id: VALID_UUID, userId: "user-1" });
+    expect(mocks.tenantFindUnique.mock.calls[1][0].where).toEqual({ hubTenantId: OTHER_UUID });
+  });
+
   test("UUID inexistant → null", async () => {
-    mocks.tenantFindUnique.mockResolvedValueOnce(null);
+    mocks.tenantFindUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
     expect(await resolveTenantByIdOrEmail(VALID_UUID)).toBeNull();
     expect(mocks.userFindUnique).not.toHaveBeenCalled();
   });

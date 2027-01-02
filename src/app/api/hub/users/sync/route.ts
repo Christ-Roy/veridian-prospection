@@ -20,6 +20,7 @@ import { invalidateActiveUser } from "@/lib/auth/active-user";
 import { invalidateUserContext } from "@/lib/auth/user-context";
 import { revoquerClesDe } from "@/atlas/acces";
 import { requireHubHmac } from "@/lib/hub/auth";
+import { libererAdresse } from "@/lib/hub/identity";
 import { langueDe } from "@/i18n/locale";
 import { prisma } from "@/lib/prisma";
 
@@ -94,6 +95,8 @@ export async function POST(request: NextRequest) {
   const updated = Object.keys(data).length > 0;
   if (updated) {
     try {
+      // Nouvelle adresse encore tenue par un compte supprimé : il la rend. Tenue par un compte vivant : 409 plus bas.
+      if (data.email) await libererAdresse(data.email);
       await prisma.user.update({ where: { id: user.id }, data });
     } catch (err) {
       if ((err as { code?: string }).code === "P2002") {
