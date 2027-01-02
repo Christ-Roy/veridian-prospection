@@ -158,7 +158,7 @@
 
 /* Carte */
 .atlas .mapgrid { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 28px; align-items: start; }
-.atlas .mapgrid svg { width: 100%; height: auto; max-height: 72vh; display: block; }
+.atlas .mapgrid svg:not(.i) { width: 100%; height: auto; max-height: 72vh; display: block; }
 .atlas .mapwrap { position: relative; min-width: 0; }
 .atlas .dept { cursor: pointer; transition: fill 0.2s, opacity 0.3s; }
 .atlas .dept.hz { cursor: default; }
