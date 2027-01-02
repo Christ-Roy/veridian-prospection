@@ -284,11 +284,20 @@ export const MESSAGE_TROP_LARGE = "Filtre trop large pour être lu en entier : r
 /** Limites du compte dépassées (lignes lues, durée, octets) : un filtre trop large, pas une panne. */
 const LIMITE_DEPASSEE = /Code: (158|159|307)\b|TOO_MANY_ROWS|TIMEOUT_EXCEEDED|TOO_MANY_BYTES/;
 const TROP_DE_REQUETES = /TOO_MANY_SIMULTANEOUS_QUERIES|Code: 202\b/;
-/** Mémoire du compte épuisée (code 241, souvent par des requêtes voisines) : passager, on le dit comme une indisponibilité. */
+/** Mémoire épuisée (code 241), celle du serveur entier le plus souvent : le 02/01/2027, une requête de 8 Mo refusée, la même acceptée cinq secondes après. */
 const MEMOIRE_EPUISEE = /Code: 241\b|MEMORY_LIMIT_EXCEEDED/;
+
+/** ClickHouse trop occupé (202, 241) : la même lecture passe un instant après. Essais épuisés, c'est une indisponibilité, dite comme telle. */
+class RefusPassager extends SourceIndisponible {}
 
 /** Limite du compte dépassée. Le message garde le texte de ClickHouse (les replis le lisent) ; l'outil rend MESSAGE_TROP_LARGE. */
 export class LimiteDepassee extends Error {}
+
+/** Le refus au bout d'une réponse coupée, sans ce qui précède : des fiches, donc des coordonnées, qui n'ont rien à faire dans un journal. */
+const finDeReponse = (texte: string) => (texte.includes("Code: ") ? texte.slice(texte.lastIndexOf("Code: ")) : "réponse illisible");
+
+/** Pauses successives, en multiples de `pauseMs`. */
+const REPRISES = [1, 3, 6];
 
 export class SourceClickHouse implements SourceMarche {
   readonly simulee = false;
@@ -299,14 +308,18 @@ export class SourceClickHouse implements SourceMarche {
     private readonly pauseMs = 250,
   ) {}
 
-  /** Une requête refusée faute de place (code 202) est rejouée deux fois au plus, avec une courte pause. */
+  /**
+   * Refus passager (202, 241) : trois nouveaux essais au plus, sur 2,5 s environ. La place dans la file est rendue pendant la pause, et la pause varie,
+   * pour que les refusés ne reviennent pas tous ensemble. Sans risque de doublon : ce compte ne fait que lire.
+   */
   private async requete<T>(sql: string, params: Record<string, SqlParam>): Promise<T[]> {
     for (let essai = 0; ; essai++) {
       try {
         return await this.file.executer(() => this.envoyer<T>(sql, params));
       } catch (e) {
-        if (essai >= 2 || !(e instanceof Error) || !TROP_DE_REQUETES.test(e.message)) throw e;
-        await new Promise((r) => setTimeout(r, this.pauseMs * (essai + 1)));
+        if (essai >= REPRISES.length || !(e instanceof RefusPassager)) throw e;
+        console.warn(`[odh] refus passager, essai ${essai + 1} : ${e.cause_technique.slice(0, 90)}`);
+        await new Promise((r) => setTimeout(r, this.pauseMs * REPRISES[essai] * (0.75 + Math.random() / 2)));
       }
     }
   }
@@ -335,15 +348,25 @@ export class SourceClickHouse implements SourceMarche {
       // Connexion refusée, nom introuvable, 15 s sans réponse : ClickHouse est injoignable (coupure du 23/12, 11:44).
       throw new SourceIndisponible(e instanceof Error ? `${e.name} : ${e.message}` : String(e));
     }
-    if (!res.ok) {
-      const brut = `ClickHouse ${res.status} : ${texte.slice(0, 200)}`;
-      if (LIMITE_DEPASSEE.test(texte)) throw new LimiteDepassee(brut);
-      if (TROP_DE_REQUETES.test(texte)) throw new Error(brut);
-      // Sans « Code: » dans la réponse, ce n'est pas ClickHouse qui a répondu (relais en 502, 503, 504) : panne passagère.
-      if (MEMOIRE_EPUISEE.test(texte) || !/Code: \d+/.test(texte)) throw new SourceIndisponible(brut);
-      throw new Error(brut);
+    if (!res.ok) throw this.refus(res.status, texte);
+    let lu: { data: T[]; exception?: string } | null = null;
+    try {
+      lu = JSON.parse(texte);
+    } catch {
+      // Réponse coupée en route : traitée plus bas.
     }
-    return (JSON.parse(texte) as { data: T[] }).data;
+    // Refusée alors que la réponse avait commencé : ClickHouse a déjà dit 200, le refus est dans le corps. Jamais une liste tronquée prise pour entière.
+    if (lu?.exception || !Array.isArray(lu?.data)) throw this.refus(res.status, lu?.exception ?? finDeReponse(texte));
+    return lu.data;
+  }
+
+  private refus(status: number, texte: string): Error {
+    const brut = `ClickHouse ${status} : ${texte.slice(0, 200)}`;
+    if (LIMITE_DEPASSEE.test(texte)) return new LimiteDepassee(brut);
+    if (TROP_DE_REQUETES.test(texte) || MEMOIRE_EPUISEE.test(texte)) return new RefusPassager(brut);
+    // Sans « Code: » dans la réponse, ce n'est pas ClickHouse qui a répondu (relais en 502, 503, 504) : panne passagère.
+    if (!/Code: \d+/.test(texte)) return new SourceIndisponible(brut);
+    return new Error(brut);
   }
 
   async marche(entree: unknown): Promise<ResultatCube> {

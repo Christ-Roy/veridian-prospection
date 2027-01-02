@@ -66,7 +66,7 @@ Contrat : `veridian-hub/docs/CONTRAT-HUB.md`.
   Un outil = une entrée dans `OUTILS_ATLAS`, relue seule par le Hub.
 - ClickHouse (`src/atlas/source.ts`) : compte `prospection_ro`, 12 requêtes simultanées pour toute l'app, aucun
   réglage par requête (profil readonly). File de 4 par conteneur (ODH, 25/12), ÉQUITABLE par compte (2 en vol au plus par espace, la place libérée va au compte le moins servi :
-  `file-equitable.test.ts`), plafond de 50 en attente par espace (429), et rejeu du code 202 : ne pas les retirer.
+  `file-equitable.test.ts`), plafond de 50 en attente par espace (429), et rejeu des refus passagers 202 et 241 : ne pas les retirer.
   Mesure par compte : `query_id=prospection.<espace>.<uuid>` (ODH, `system.query_log`). Mesuré le 25/12 depuis rise : p95 120 à 500 ms jusqu'à 12 simultanées.
   Limite dépassée : `LimiteDepassee`, 400 lisible ; injoignable : `SourceIndisponible`, 503 (`limites-source.test.ts`).
   Champs : liste blanche `src/atlas/champs.ts`, filtres en paramètres typés (`filtres.ts`).

@@ -10,7 +10,7 @@ import { NextRequest } from "next/server";
 vi.hoisted(() => {
   process.env.ATLAS_SIMULE = "1";
 });
-const { panne, getCtx } = vi.hoisted(() => ({ panne: { mode: "" as "" | "limite" | "injoignable" }, getCtx: vi.fn() }));
+const { panne, getCtx } = vi.hoisted(() => ({ panne: { mode: "" as "" | "limite" | "injoignable" | "vraie", vraie: null as null | ((f: unknown) => Promise<number>) }, getCtx: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 vi.mock("@/lib/rate-limit", () => ({ isRateLimited: vi.fn(() => false) }));
 vi.mock("@/lib/auth/user-context", () => ({ getUserContext: getCtx, resolveInsertWorkspaceId: vi.fn(async () => "w"), refusSansContexte: vi.fn() }));
@@ -22,13 +22,14 @@ vi.mock("@/atlas/source", async (orig) => {
   simulee.compter = async (f: unknown) => {
     if (panne.mode === "limite") throw new vrai.LimiteDepassee("ClickHouse 500 : Code: 158. DB::Exception: Limit for rows (controlled by 'max_rows_to_read' setting) exceeded");
     if (panne.mode === "injoignable") throw new SourceIndisponible("TypeError : fetch failed");
+    if (panne.mode === "vraie") return panne.vraie!(f);
     return compter(f);
   };
   return { ...vrai, sourceMarche: () => simulee };
 });
 
 import { POST } from "@/app/api/atlas/[outil]/route";
-import { LimiteDepassee, MESSAGE_TROP_LARGE, SourceClickHouse } from "@/atlas/source";
+import { FileAttente, LimiteDepassee, MESSAGE_TROP_LARGE, SourceClickHouse } from "@/atlas/source";
 import { compilerFiltre } from "@/atlas/filtres";
 import { MESSAGE_INDISPONIBLE, SourceIndisponible } from "@/lib/mcp/erreur";
 import { messageErreur } from "@/components/atlas/api";
@@ -66,6 +67,56 @@ describe("source ClickHouse : chaque échec a sa classe", () => {
   });
 });
 
+/** Un faux ClickHouse qui répond dans l'ordre donné, puis répète la dernière réponse. Pauses de 1 ms. */
+function occupe(...reponses: (() => Promise<Response>)[]) {
+  const vu = { appels: 0 };
+  const s = new SourceClickHouse({ url: "http://ch.test/", user: "u", password: "p" }, (async () => reponses[Math.min(vu.appels++, reponses.length - 1)]()) as unknown as typeof fetch, new FileAttente(3), 1);
+  return { s, vu };
+}
+const SEPT = async () => new Response(JSON.stringify({ data: [{ n: "7" }] }));
+const PLEIN = "Code: 241. DB::Exception: (total) memory limit exceeded: would use 3.36 GiB, maximum: 4.50 GiB. (MEMORY_LIMIT_EXCEEDED)";
+const OCCUPE = "Code: 202. DB::Exception: Too many simultaneous queries (TOO_MANY_SIMULTANEOUS_QUERIES)";
+
+describe("ClickHouse trop occupé (241, 202) : la lecture est rejouée, puis dite clairement", () => {
+  test.each([["241", PLEIN], ["202", OCCUPE]])("%s : refusée deux fois, acceptée à la troisième, la personne ne voit rien", async (_c, texte) => {
+    const { s, vu } = occupe(erreur(500, texte), erreur(500, texte), SEPT);
+    expect(await s.compter(filtre)).toBe(7);
+    expect(vu.appels).toBe(3);
+  });
+
+  test.each([["241", PLEIN], ["202", OCCUPE]])("%s sans fin : quatre envois en tout, puis « momentanément indisponibles », jamais le texte de ClickHouse", async (_c, texte) => {
+    const { s, vu } = occupe(erreur(500, texte));
+    const e = await s.compter(filtre).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(SourceIndisponible);
+    expect((e as Error).message).toBe(MESSAGE_INDISPONIBLE);
+    expect(vu.appels).toBe(4);
+  });
+
+  test("refus arrivé en cours de réponse, sous un statut 200 : rejoué, jamais une liste tronquée prise pour entière", async () => {
+    for (const corps of [JSON.stringify({ data: [{ n: "3" }], exception: PLEIN }), `{"data":[{"n":"3"},\n${PLEIN}`]) {
+      const { s, vu } = occupe(async () => new Response(corps), SEPT);
+      expect(await s.compter(filtre)).toBe(7);
+      expect(vu.appels).toBe(2);
+    }
+  });
+
+  test("réponse coupée : aucune coordonnée dans le message technique", async () => {
+    for (const fin of [`\n${PLEIN}`, ""]) {
+      const e = await occupe(async () => new Response(`{"data":[{"email":"jean@exemple.fr"},${fin}`)).s.compter(filtre).catch((x: unknown) => x);
+      expect(e).toBeInstanceOf(SourceIndisponible);
+      expect((e as SourceIndisponible).cause_technique).not.toContain("exemple.fr");
+    }
+  });
+
+  test("ni une limite, ni une panne de réseau, ni une requête fausse ne se rejoue", async () => {
+    for (const r of [erreur(500, "Code: 158. (TOO_MANY_ROWS)"), erreur(400, "Code: 62. Syntax error"), erreur(502, "<html>"), async () => { throw new TypeError("fetch failed"); }]) {
+      const { s, vu } = occupe(r);
+      await s.compter(filtre).catch(() => undefined);
+      expect(vu.appels).toBe(1);
+    }
+  });
+});
+
 describe("POST /api/atlas/explorer_marche : ce que l'écran reçoit", () => {
   const appel = () =>
     POST(new NextRequest("https://p.test/api/atlas/explorer_marche", { method: "POST", body: JSON.stringify({ filtre }), headers: { "content-type": "application/json" } }), { params: Promise.resolve({ outil: "explorer_marche" }) });
@@ -89,6 +140,25 @@ describe("POST /api/atlas/explorer_marche : ce que l'écran reçoit", () => {
     expect(corps.error).toBe(MESSAGE_INDISPONIBLE);
     expect(messageErreur(503, corps)).toMatch(/momentanément indisponibles/);
     expect(messageErreur(500, { error: "Erreur interne" })).toBe("Erreur du serveur, réessayez.");
+  });
+});
+
+describe("de ClickHouse plein jusqu'à l'écran", () => {
+  const appel = () =>
+    POST(new NextRequest("https://p.test/api/atlas/explorer_marche", { method: "POST", body: JSON.stringify({ filtre }), headers: { "content-type": "application/json" } }), { params: Promise.resolve({ outil: "explorer_marche" }) });
+  test("un refus puis une réponse : 200 ; refus sans fin : 503 et une phrase claire", async () => {
+    panne.mode = "vraie";
+    const un = occupe(erreur(500, PLEIN), SEPT);
+    panne.vraie = (f) => un.s.compter(f);
+    expect((await appel()).status).toBe(200);
+    const jamais = occupe(erreur(500, PLEIN));
+    panne.vraie = (f) => jamais.s.compter(f);
+    const r = await appel();
+    expect(r.status).toBe(503);
+    const corps = await r.json();
+    expect(messageErreur(503, corps)).toBe(MESSAGE_INDISPONIBLE);
+    expect(JSON.stringify(corps)).not.toMatch(/Code|GiB|ClickHouse/);
+    panne.mode = "";
   });
 });
 
