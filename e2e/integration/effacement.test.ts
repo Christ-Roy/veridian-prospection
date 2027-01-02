@@ -13,7 +13,7 @@ import { POST as synchroniser } from "@/app/api/hub/users/sync/route";
 import { POST as provisionner } from "@/app/api/tenants/provision/route";
 import { POST as retablir } from "@/app/api/tenants/[id]/restore/route";
 import { POST as supprimer } from "@/app/api/tenants/[id]/soft-delete/route";
-import { effacerEchus } from "@/lib/hub/effacement";
+import { effacerEchus, planifierEffacements } from "@/lib/hub/effacement";
 import { prisma } from "@/lib/prisma";
 
 const JOUR = 86_400_000;
@@ -98,18 +98,26 @@ test("immédiat : tout part dans l'appel, la ligne reste sans rien de personnel 
   expect((await poster(retablir as never, `/api/tenants/${t}/restore`, {}, t)).s).toBe(404);
 });
 
-test("différé : 30 jours au plus, même réponse au renvoi, rétabli dans l'état d'avant ; puis effacé seul à l'échéance, pas avant", async () => {
+test("différé : 30 jours au moins, même réponse au renvoi, rétabli dans l'état d'avant, même bien après ; l'échéance n'efface que si on l'allume", async () => {
   const t = (await ouvrir()).j.tenant_id as string;
   await remplir(t);
-  const r = await retirer(DIFFERE(90));
+  const r = await retirer(DIFFERE(5));
   expect(r).toMatchObject({ s: 200, j: { deleted: true, purged: false } });
-  const reste = (Date.parse(r.j.efface_le as string) - Date.now()) / JOUR;
+  const reste = (Date.parse(r.j.purge_eligible_at as string) - Date.now()) / JOUR;
   expect(reste).toBeGreaterThan(29.9);
   expect(reste).toBeLessThanOrEqual(30);
-  expect((await retirer(DIFFERE(5))).j.efface_le).toBe(r.j.efface_le);
+  expect(r.j).not.toHaveProperty("efface_le");
+  expect((await retirer(DIFFERE(40))).j.purge_eligible_at).toBe(r.j.purge_eligible_at);
+  // Trente jours passés : toujours là, toujours rétablissable.
+  await prisma.tenant.update({ where: { id: t }, data: { purgeEligibleAt: new Date(Date.now() - JOUR) } });
   expect(await poster(retablir as never, `/api/tenants/${org}/restore`, {}, org)).toMatchObject({ s: 200, j: { new_status: "active" } });
   expect(await ligne(t)).toMatchObject({ status: "active", deletedAt: null, purgeEligibleAt: null });
-  // Rétabli : l'ancienne échéance ne vaut plus.
+  // Éteinte : aucun passage n'est même programmé.
+  const horloge = vi.spyOn(globalThis, "setInterval");
+  planifierEffacements();
+  expect(horloge).not.toHaveBeenCalled();
+  horloge.mockRestore();
+  // Allumée un jour. Rétabli : l'ancienne échéance ne vaut plus.
   await effacerEchus(new Date(Date.now() + 31 * JOUR));
   expect(await contenu(t)).toBe("1,1,1,1");
   await retirer(DIFFERE());

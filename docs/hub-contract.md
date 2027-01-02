@@ -371,7 +371,8 @@ src/app/api/users/by-email/route.ts                                    §5.12 di
 `src/lib/hub/effacement.ts`, batterie `e2e/integration/effacement.test.ts`. Champs `effacement` et `cause` de `soft-delete` ; absents, rien ne change.
 
 - `compte_efface` ou `compte_epreuve` + `immediat` : tout part dans l'appel. 409 `espace_partage` s'il reste un autre membre vivant (`compte_efface`).
-- `espace_supprime` + `differe` : 30 jours au plus, rétabli dans l'état d'avant, puis effacé par l'app (passage horaire dans chaque exemplaire, journal `[effacement]`).
+- `espace_supprime` + `differe` : récupérable 30 jours au moins, rétabli dans l'état d'avant, gardé ensuite. L'effacement à l'échéance existe mais est ÉTEINT
+  (`EFFACEMENT_ECHEANCE=1`) : il attend une décision de Robert.
   Un espace retiré sans ce signal ne s'efface jamais par ce passage.
 - Espace neuf ouvert pendant les 30 jours : l'ancien cède son `hub_tenant_id` (`metadata.ancien_hub_tenant_id`), `restore` répond 409 `espace_remplace`.
 - `users/sync` `deleted` + `cause: compte_efface` : fils, clés, sessions et appartenances effacés, ligne rendue anonyme.

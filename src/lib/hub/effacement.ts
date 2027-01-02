@@ -1,7 +1,8 @@
 /**
  * Effacement d'un espace ou d'une personne (CONTRAT-HUB §5.8.7, plateforme, 02/01/2027). Le Hub dit toujours lequel, jamais deviné :
  *  - `immediat` : la personne supprime son compte (`compte_efface`), ou un compte d'essai (`compte_epreuve`). Tout part dans l'appel ;
- *  - `differe` : tout le reste (`espace_supprime`). 30 jours réversibles, puis Prospection efface seule (`effacerEchus`).
+ *  - `differe` : tout le reste (`espace_supprime`). Récupérable au moins 30 jours, et gardé ensuite : l'effacement à l'échéance (`effacerEchus`) est
+ *    ÉTEINT, il attend une décision de Robert (perte définitive de données de clients). `EFFACEMENT_ECHEANCE=1` l'allume.
  * Un espace retiré SANS ce signal (avant le contrat) n'est jamais effacé d'ici : décision à part, et sa route `/purge`.
  */
 import type { Prisma } from "@prisma/client";
@@ -129,9 +130,9 @@ export async function effacerEchus(now = new Date()): Promise<{ effaces: number;
 }
 
 let lance = false;
-/** Toutes les heures, dans chaque exemplaire de l'app : la promesse des 30 jours ne dépend d'aucun autre service. */
+/** Éteint par défaut. Allumé : toutes les heures, dans chaque exemplaire de l'app. */
 export function planifierEffacements(): void {
-  if (lance) return;
+  if (lance || process.env.EFFACEMENT_ECHEANCE !== "1") return;
   lance = true;
   const passer = () => void effacerEchus().catch((e) => console.error("[effacement] passage impossible :", e instanceof Error ? e.message : e));
   setTimeout(passer, 120_000).unref();

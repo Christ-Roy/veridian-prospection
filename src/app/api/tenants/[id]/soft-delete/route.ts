@@ -180,14 +180,14 @@ async function parSignal(tenantId: string, demande: string, signal: Signal, eche
         return { efface_le: now, purged: true };
       }
       const meta = (t.metadata as Record<string, Prisma.JsonValue> | null) ?? {};
-      if (t.deletedAt && meta.effacement === "differe" && t.purgeEligibleAt) return { efface_le: t.purgeEligibleAt, purged: false };
-      // 30 jours au plus, quoi que dise la date reçue ou celle déjà posée.
-      const efface_le = new Date(Math.min(echeanceHub.getTime(), (t.deletedAt ?? now).getTime() + GRACE_MS));
+      if (t.deletedAt && meta.effacement === "differe" && t.purgeEligibleAt) return { echeance: t.purgeEligibleAt, purged: false };
+      // 30 jours au moins, quoi que dise la date reçue.
+      const echeance = new Date(Math.max(echeanceHub.getTime(), (t.deletedAt ?? now).getTime() + GRACE_MS));
       await tx.tenant.update({
         where: { id: tenantId },
-        data: { deletedAt: t.deletedAt ?? now, purgeEligibleAt: efface_le, metadata: { ...meta, softDeleteReason: signal.cause, effacement: "differe", statut_avant: t.status } },
+        data: { deletedAt: t.deletedAt ?? now, purgeEligibleAt: echeance, metadata: { ...meta, softDeleteReason: signal.cause, effacement: "differe", statut_avant: t.status } },
       });
-      return { efface_le, purged: false };
+      return { echeance, purged: false };
     },
     { timeout: 60_000, maxWait: 10_000 },
   );
@@ -196,6 +196,7 @@ async function parSignal(tenantId: string, demande: string, signal: Signal, eche
     return NextResponse.json({ error: "espace_partage", message: "d'autres membres utilisent cet espace" }, { status: 409 });
   }
   invalidateAllUserContexts();
-  console.log(`[soft-delete] tenant=${tenantId} cause=${signal.cause} effacement=${signal.effacement} efface_le=${r.efface_le.toISOString()}`);
-  return NextResponse.json({ tenant_id: tenantId, deleted: true, efface_le: r.efface_le.toISOString(), purged: r.purged });
+  const dates = "echeance" in r ? { purge_eligible_at: r.echeance!.toISOString() } : { efface_le: r.efface_le.toISOString() };
+  console.log(`[soft-delete] tenant=${tenantId} cause=${signal.cause} effacement=${signal.effacement} ${JSON.stringify(dates)}`);
+  return NextResponse.json({ tenant_id: tenantId, deleted: true, ...dates, purged: r.purged });
 }
