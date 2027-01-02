@@ -326,6 +326,12 @@
 .atlas .act span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .atlas .toast { position: fixed; z-index: 30; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); right: max(20px, env(safe-area-inset-right, 0px)); background: var(--primary); color: var(--primary-fg); padding: 10px 14px; border-radius: 9px; font-size: 13px; max-width: calc(100% - 40px); animation: atlas-fade 0.18s ease; }
 .atlas .toast.ko { background: var(--danger); }
+.atlas .toast button { margin-left: 12px; color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.atlas .corbeille { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.atlas .corbeille li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.atlas .corbeille li > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.atlas .corbeille b { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.atlas .corbeille span { font-size: 12px; color: var(--muted); }
 .atlas .dossier { position: fixed; z-index: 9; right: max(20px, env(safe-area-inset-right, 0px)); bottom: calc(20px + env(safe-area-inset-bottom, 0px)); display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 14px; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); box-shadow: 0 6px 20px rgb(0 0 0 / 0.08); font-size: 13px; font-weight: 500; }
 .atlas .dossier:hover { background: var(--soft); }
 .atlas .dossier b { font-weight: 500; background: var(--primary); color: var(--primary-fg); border-radius: 999px; font-size: 11.5px; min-width: 20px; height: 20px; display: grid; place-items: center; padding: 0 6px; }

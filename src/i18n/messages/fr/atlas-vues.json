@@ -186,7 +186,8 @@
     "partMarches": "Part de vos marchés",
     "creerMarche": "Créez un marché pour voir votre part.",
     "titreMarche": "{clients} clients sur {entreprises} entreprises",
-    "filtresIgnores": "{n} filtre(s) hors du calcul"
+    "filtresIgnores": "{n} filtre(s) hors du calcul",
+    "retiresAnnulable": "Clients retirés. Pour les retrouver : Corbeille, pendant 30 jours."
   },
   "metier": {
     "label": "Un métier",

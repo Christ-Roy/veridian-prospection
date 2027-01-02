@@ -5,6 +5,7 @@
 import { prisma } from "@/lib/prisma";
 
 import { poserClients } from "./clients-portee";
+import { jeterLignes, type Suppresseur } from "./corbeille";
 import { entreeDepuisFiltre } from "./cube";
 import { FiltreInvalide, FiltreSchema, type Filtre } from "./filtres";
 import { libelleValeur } from "./libelles";
@@ -79,12 +80,11 @@ export async function importerClients(tenantId: string, auteur: string, entrees:
   return { recus: entrees.length, ajoutes: r.count, deja: neufs.length - r.count, invalides: invalides.length, exemples_invalides: invalides.slice(0, 5), total: avant + r.count };
 }
 
-export async function retirerClients(tenantId: string, sirens: readonly string[] | "tous") {
-  const ou = { tenantId, ...(sirens === "tous" ? {} : { siren: { in: sirens.map((s) => lireNumero(s) ?? s) } }) };
+export async function retirerClients(tenantId: string, sirens: readonly string[] | "tous", par: Suppresseur) {
   // Une vente sans client n'aurait plus de sens : elle part avec lui.
-  const [r] = await prisma.$transaction([prisma.atlasClient.deleteMany({ where: ou }), prisma.atlasVente.deleteMany({ where: ou })]);
+  const r = await prisma.$transaction((tx) => jeterLignes(tx, { tenantId, par, quoi: { clients: sirens === "tous" ? "tous" : sirens.map((s) => lireNumero(s) ?? s) } }), { timeout: 60_000, maxWait: 10_000 });
   cache.delete(tenantId);
-  return { retires: r.count, total: await prisma.atlasClient.count({ where: { tenantId } }) };
+  return { retires: r?.clients ?? 0, ventes_retirees: r?.ventes ?? 0, total: await prisma.atlasClient.count({ where: { tenantId } }), ...(r ? { corbeille_id: r.corbeille_id, annulable_jusqu_au: r.annulable_jusqu_au } : {}) };
 }
 
 /** Ce que le marché et la base maître savent compter tous les deux : le taux n'a de sens que sur la même définition. */

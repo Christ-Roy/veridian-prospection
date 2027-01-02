@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 
 import { CLIENTS_MAX, lireNumero, oublierClients } from "./clients";
+import { jeterLignes, type Suppresseur } from "./corbeille";
 import { FiltreInvalide } from "./filtres";
 
 export const VENTES_MAX = 200_000;
@@ -78,7 +79,7 @@ export async function montantsParClient(tenantId: string): Promise<Map<string, n
   return new Map(l.map((x) => [x.siren, Number(x._sum.montant ?? 0)]));
 }
 
-export async function retirerVentes(tenantId: string, quoi: { tous: boolean; references: readonly string[] }) {
-  const r = await prisma.atlasVente.deleteMany({ where: { tenantId, ...(quoi.tous ? {} : { reference: { in: quoi.references.map((x) => `ref:${x.trim()}`) } }) } });
-  return { retirees: r.count, ...(await totaux(tenantId)) };
+export async function retirerVentes(tenantId: string, quoi: { tous: boolean; references: readonly string[] }, par: Suppresseur) {
+  const r = await prisma.$transaction((tx) => jeterLignes(tx, { tenantId, par, quoi: { ventes: quoi.tous ? "tous" : quoi.references.map((x) => `ref:${x.trim()}`) } }), { timeout: 60_000, maxWait: 10_000 });
+  return { retirees: r?.ventes ?? 0, ...(await totaux(tenantId)), ...(r ? { corbeille_id: r.corbeille_id, annulable_jusqu_au: r.annulable_jusqu_au } : {}) };
 }

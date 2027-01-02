@@ -97,8 +97,8 @@ export function VoletClients({ onChoisir, onChange, onFermer }: { onChoisir: (se
   const vider = async () => {
     if (!window.confirm(t("clients.confirmerRetrait", { nf: nf(resume?.clients ?? 0) }))) return;
     try {
-      await appeler("retirer_clients", { tous: true });
-      setFait(null);
+      const r = await appeler<{ corbeille_id?: string }>("retirer_clients", { tous: true });
+      setFait(r.corbeille_id ? t("clients.retiresAnnulable") : null);
       await lire();
     } catch (e) {
       setErreur(texteErreur(e));

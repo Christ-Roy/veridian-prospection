@@ -186,7 +186,8 @@
     "partMarches": "Your share of your markets",
     "creerMarche": "Create a market to see your share.",
     "titreMarche": "{clients} customers out of {entreprises} companies",
-    "filtresIgnores": "{n} filter(s) left out of the calculation"
+    "filtresIgnores": "{n} filter(s) left out of the calculation",
+    "retiresAnnulable": "Clients removed. To get them back: Trash, for 30 days."
   },
   "metier": {
     "label": "A trade",

@@ -64,6 +64,7 @@ vi.mock("@/lib/prisma", () => {
     atlasListeMail: modele("atlasListeMail"),
     atlasScoringVersion: modele("atlasScoringVersion"),
     atlasEpingle: modele("atlasEpingle"),
+    atlasCorbeille: modele("atlasCorbeille"),
     tenant: modele("tenant"),
     $transaction: async (f: (tx: unknown) => unknown) => f(prisma),
   };
@@ -294,7 +295,7 @@ describe("appel d'un programme : aucune coordonnée hors extraire_segment", () =
     };
     // Ne lisent aucune fiche, ou réservés à l'accès avancé ou à l'administration, ou seul outil qui rend des coordonnées.
     // Les envois ne rendent que des comptes, et demandent l'autorisation du Hub (e2e/integration/liaisons.test.ts).
-    const hors = new Set([...OUTILS_LIAISONS.map((o) => o.name), "importer_ventes", "retirer_ventes", "proposer_priorite", "creer_rapport", "tournee_maps", "importer_clients", "retirer_clients", "penetration_marche", "clients_resume", "extraire_segment", "schema_odh", "requete_sql", "lister_cles_api", "creer_cle_api", "revoquer_cle_api", "accorder_acces_avance", "lister_acces_avances", "connexions_ia", "mes_droits", "verifier_entreprises", "renommer_dossier", "supprimer_dossier", "supprimer_segment", "segment_vers_mail", "societe_chercher", "profil_societe"]);
+    const hors = new Set([...OUTILS_LIAISONS.map((o) => o.name), "importer_ventes", "retirer_ventes", "proposer_priorite", "creer_rapport", "tournee_maps", "importer_clients", "retirer_clients", "penetration_marche", "clients_resume", "extraire_segment", "schema_odh", "requete_sql", "lister_cles_api", "creer_cle_api", "revoquer_cle_api", "accorder_acces_avance", "lister_acces_avances", "connexions_ia", "mes_droits", "verifier_entreprises", "renommer_dossier", "supprimer_dossier", "supprimer_segment", "lister_corbeille", "annuler_suppression", "segment_vers_mail", "societe_chercher", "profil_societe"]);
     // Un outil ajouté demain doit choisir son camp ici.
     expect(OUTILS_ATLAS.map((o) => o.name).filter((n) => !ap[n] && !hors.has(n))).toEqual([]);
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("hors ligne"); }));

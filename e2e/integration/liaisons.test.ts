@@ -905,7 +905,7 @@ describe("liste de Mail reliée à un segment (VER-323)", () => {
     await lr.delierListe(autre, { segmentId: s });
     const l = await prisma.atlasListeMail.findUniqueOrThrow({ where: { segmentId: s }, include: { membres: true } });
     expect(JSON.stringify(l)).not.toMatch(/@|0400000000|GABARROCA/);
-    await seg.supprimerSegment(T.paye.t, s);
+    await seg.supprimerSegment(T.paye.t, s, false, { id: "epreuve" });
     expect(await prisma.atlasListeMailMembre.count({ where: { relieeId: l.id } })).toBe(0);
     await lr.relierListe(a, { segmentId: await segment(), listeId: "reserve" });
   });

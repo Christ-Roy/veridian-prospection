@@ -149,6 +149,15 @@ export async function POST(
     const r2 = await tx.atlasSegment.deleteMany({ where: { tenantId } });
     rows.atlas_segments = r2.count;
 
+    // Oubliés jusqu'au 02/01/2027 : ils survivaient à la purge. `purge-complete.test.ts` refuse désormais une table oubliée.
+    await tx.atlasVente.deleteMany({ where: { tenantId } });
+    await tx.atlasClient.deleteMany({ where: { tenantId } });
+    await tx.atlasRapport.deleteMany({ where: { tenantId } });
+    await tx.atlasEnvoi.deleteMany({ where: { tenantId } });
+    await tx.atlasCleApi.deleteMany({ where: { tenantId } });
+    await tx.atlasCorbeille.deleteMany({ where: { tenantId } });
+    await tx.clientError.deleteMany({ where: { tenantId } });
+
     const r3 = await tx.atlasDossier.deleteMany({ where: { tenantId } });
     rows.atlas_dossiers = r3.count;
 

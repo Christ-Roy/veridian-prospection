@@ -143,7 +143,7 @@ test("ventes : rejouables par référence, sans référence par contenu, avoirs 
   // La même facture envoyée par deux appels en même temps : une seule.
   await Promise.all([1, 2, 3].map(() => importerVentes(V, "u", [{ numero: "552032534", montant: 5, reference: "F9" }])));
   expect((await totaux(V)).ventes).toBe(5);
-  expect(await retirerVentes(V, { tous: false, references: ["F9"] })).toMatchObject({ retirees: 1, ventes: 4 });
+  expect(await retirerVentes(V, { tous: false, references: ["F9"] }, { id: "epreuve" })).toMatchObject({ retirees: 1, ventes: 4 });
   // Retirer le client emporte ses ventes, pas celles des autres.
   await appel(V, "retirer_clients", { numeros: ["552032534"] });
   expect(await totaux(V)).toMatchObject({ ventes: 2, montant_total: 20 });

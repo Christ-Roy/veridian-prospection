@@ -25,6 +25,8 @@ type Props = {
   onVerifier: () => void;
   /** Mes clients : import et taux de pénétration. */
   onClients: () => void;
+  /** Corbeille : ce qui s'annule depuis 30 jours. */
+  onCorbeille: () => void;
   /** API et accès avancé : seulement pour un espace à accès avancé ou un administrateur Atlas. */
   onAcces?: () => void;
   clignote: string | null;
@@ -36,7 +38,7 @@ type Props = {
  * Rail de la maquette : 56 px d'icônes, 268 px au survol ou au focus, libellés en fondu. Les marchés
  * sont rangés par dossier ; le marché actif déploie ses cibles. Sous 720 px, c'est un menu.
  */
-export function Rail({ arbre, erreur, selection, ouvert, peutEcrire, onVerifier, onClients, onAcces, clignote, onSelection, onCreer }: Props) {
+export function Rail({ arbre, erreur, selection, ouvert, peutEcrire, onVerifier, onCorbeille, onClients, onAcces, clignote, onSelection, onCreer }: Props) {
   const t = useTranslations("atlasApp.rail");
   const locale = useLocale();
   const { data: session } = useSession();
@@ -133,6 +135,10 @@ export function Rail({ arbre, erreur, selection, ouvert, peutEcrire, onVerifier,
           <button type="button" className="ritem" title={t("verifyListHint")} onClick={onVerifier}>
             <Icone nom="verifier" />
             <span className="lbl">{t("verifyList")}</span>
+          </button>
+          <button type="button" className="ritem" title={t("trashHint")} onClick={onCorbeille}>
+            <Icone nom="corbeille" />
+            <span className="lbl">{t("trash")}</span>
           </button>
           {onAcces && (
             <button type="button" className="ritem" title={t("advancedAccessHint")} onClick={onAcces}>

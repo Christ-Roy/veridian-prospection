@@ -41,7 +41,7 @@ describe("isolation des données Atlas entre espaces", () => {
     expect((await seg.listerArbre(B)).segments).toHaveLength(0);
     await expect(seg.lireSegment(B, s.id)).rejects.toThrow(seg.Introuvable);
     await expect(seg.modifierSegment(B, s.id, { nom: "piraté" }, IA)).rejects.toThrow(seg.Introuvable);
-    await expect(seg.supprimerSegment(B, s.id)).rejects.toThrow(seg.Introuvable);
+    await expect(seg.supprimerSegment(B, s.id, false, IA)).rejects.toThrow(seg.Introuvable);
     expect((await seg.lireSegment(A, s.id)).nom).toBe("Marché A");
   });
 

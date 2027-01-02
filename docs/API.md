@@ -146,6 +146,7 @@ les droits de l'espace et la portée du jeton (lecture seule sans `apps:ecriture
 |---|---|---|---|
 | `accorder_acces_avance` | admin Atlas | oui | Donne (actif = true) ou retire (false) l'accès avancé (SQL sur ODH, clés API) à l'espace dont l'adresse est propriétaire.  |
 | `analyser_marche` | tous | non | Compter combien d'entreprises : la taille du marché ENTIER (pas que les contactables), au total et par axe : naf, departement, forme, effectif,  |
+| `annuler_suppression` | tous | oui | Rétablit ce qu'une suppression a retiré (segment et ses cibles, dossier, clients et ventes, entreprise épinglée), pendant 30 jours. corbeille_id : rendu par la suppression, ou par lister_corbeille.  |
 | `apercu_espace` | tous | non | Aperçu court pour le tableau de bord du Hub : nombre de segments, entreprises contactables, et les 5 segments les plus récents avec leur compte.  |
 | `chercher_activites` | tous | non | Trouver un métier : ses codes NAF, décrit en quelques mots (« chasse », « toilettage chien ») : par le libellé et par le nom réel des entreprises, avec la  |
 | `classer_segment` | tous | non | Entreprises du segment triées par son scoring (ou par un champ), page par page, avec les colonnes du segment. |
@@ -172,6 +173,7 @@ les droits de l'espace et la portée du jeton (lecture seule sans `apps:ecriture
 | `lister_acces_avances` | admin Atlas | non | Les espaces qui ont l'accès avancé, avec l'adresse de leur propriétaire. |
 | `lister_champs` | tous | non | Catalogue des champs (id, libellé, type, opérateurs) utilisables dans les filtres, colonnes et scorings. |
 | `lister_cles_api` | accès avancé | non | Clés API de l'espace : nom, début de la clé, auteur, dernière utilisation, révocation. La clé elle-même n'est jamais relisible. |
+| `lister_corbeille` | tous | non | Ce qui a été supprimé dans l'espace depuis 30 jours : nature, nom, nombre, quand, par qui (personne ou IA), et si c'est déjà rétabli. |
 | `lister_entreprises` | tous | non | Liste TOUTES les entreprises actives de France (30 M), sans coordonnées : identité, lieu, drapeaux a_email, a_telephone, a_site, prospectable.  |
 | `lister_epingles` | tous | non | Entreprises épinglées dans le dossier de travail de l'espace (par l'utilisateur ou une IA). |
 | `lister_listes_mail` | tous | non | Listes de contacts de Mail où verser des entreprises. sequence = true : la liste démarre une séquence d'envoi. |
@@ -190,16 +192,16 @@ les droits de l'espace et la portée du jeton (lecture seule sans `apps:ecriture
 | `repartir_marche` | tous | non | Nombre d'entreprises par valeur d'un champ (département, secteur, taille…) pour un filtre : base des cartes et diagrammes. |
 | `requete_sql` | accès avancé | non | Une requête SELECT (ou WITH) ClickHouse sur les tables d'ODH (voir schema_odh), 1 000 lignes au plus, 10 s, 15 M lignes lues.  |
 | `restaurer_version_segment` | tous | oui | Remet une ancienne version du filtre en créant une nouvelle version identique (rien n'est effacé). |
-| `retirer_clients` | tous | oui | Retire des entreprises de la liste des clients de l'espace : des numéros, ou tous avec tous = true (demandez d'abord à l'utilisateur). |
-| `retirer_epingle` | tous | oui | Retire une entreprise du dossier de travail. |
-| `retirer_ventes` | tous | oui | Retire des ventes par référence, ou toutes avec tous = true (demandez d'abord à l'utilisateur). Les clients restent. |
+| `retirer_clients` | tous | oui | Retire des entreprises de la liste des clients de l'espace : des numéros, ou tous avec tous = true. Leurs ventes partent avec eux. S'annule pendant 30 jours : annuler_suppression. |
+| `retirer_epingle` | tous | oui | Retire une entreprise du dossier de travail. S'annule pendant 30 jours : annuler_suppression avec le corbeille_id rendu. |
+| `retirer_ventes` | tous | oui | Retire des ventes par référence, ou toutes avec tous = true. Les clients restent. S'annule pendant 30 jours : annuler_suppression. |
 | `revoquer_cle_api` | accès avancé | oui | Révoque une clé de l'espace : elle cesse de marcher tout de suite. |
 | `schema_odh` | accès avancé | non | Colonnes des tables lisibles par requete_sql, et comment les lire (fiches contactables, base complète, cube du marché, pile logicielle). |
 | `segment_vers_mail` | tous | oui | Onboarding : importe les contacts envoyables d'un segment dans une liste de Mail, en deux temps : simuler = true, puis confirmer = liste_figee_id. Gratuit : 30 par jour.\n |
 | `segments_proposer` | tous | non | Propose jusqu'à 3 segments chiffrés (filtre prêt pour creer_segment) d'après UN champ : description, site, siren ou cibles. N'écrit rien, sans coordonnées.\n |
 | `societe_chercher` | tous | non | Autoremplissage de l'onboarding : trouve une entreprise par nom, SIREN, SIRET, domaine ou URL (« exemple.fr »), parmi toutes les entreprises actives de France. Sans email ni téléphone. 60 appels par minute.\n |
-| `supprimer_dossier` | tous | oui | Supprime un dossier ; ses marchés et sous-dossiers ne sont jamais supprimés avec lui, ils remontent d'un niveau. |
-| `supprimer_segment` | tous | oui | Supprime un marché ou une cible de l'espace (récupérable en base). Un marché qui a des cibles n'est supprimé avec elles que si avec_cibles = true : demandez d'abord à l'utilisateur. |
+| `supprimer_dossier` | tous | oui | Supprime un dossier ; ses marchés et sous-dossiers ne sont jamais supprimés avec lui, ils remontent d'un niveau. S'annule pendant 30 jours : annuler_suppression. |
+| `supprimer_segment` | tous | oui | Supprime un marché ou une cible de l'espace. Un marché qui a des cibles n'est supprimé avec elles que si avec_cibles = true. S'annule pendant 30 jours : annuler_suppression avec le corbeille_id rendu. |
 | `tournee_maps` | tous | non | Ordonne des entreprises en tournée et rend les liens Google Maps à ouvrir (10 arrêts par lien, sans clé ni coût). Par défaut celles du dossier de travail,  |
 | `verifier_entreprises` | tous | non | Vérifie une liste de SIREN ou SIRET (200 au plus) : nom, active ou cessée, lieu, NAF, site web, email envoyable, téléphone, logiciels vus,  |
 | `vue_depuis_phrase` | tous | non | Propose un filtre d'après une phrase (« plombiers de 10 à 49 salariés en Isère joignables par email ») : métier, zone, taille,  |

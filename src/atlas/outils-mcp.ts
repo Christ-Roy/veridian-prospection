@@ -15,6 +15,7 @@ import { isRateLimited } from "@/lib/rate-limit";
 import { CHAMPS, OPERATEURS } from "./champs";
 import { EntreeActivitesSchema, codesParLibelle, validerActivites } from "./activites";
 import { CLIENTS_MAX, importerClients, marquerClients, penetration, retirerClients, sirensClients } from "./clients";
+import { annulerSuppression, listerCorbeille } from "./corbeille-retablir";
 import { EntreeCubeSchema, entreeDepuisFiltre } from "./cube";
 import { peutExporter } from "./export";
 import { extraireSegment, PAGE_DEFAUT, PAGE_MAX, RefusExtraction } from "./extraction";
@@ -45,7 +46,7 @@ const UUID = z.string().uuid();
 // Espace suspendu ou membre gelé (contrat Hub §5.4, §5.21) : lecture seule, quel que soit le rôle.
 const peutEcrire = (c: ContexteOutil) => !c.ctx.lectureSeule && (c.ctx.isAdmin || c.ctx.workspaces.some((w) => w.role !== "viewer"));
 const peutSortir = (c: ContexteOutil) => !c.ctx.lectureSeule;
-const auteur = (c: ContexteOutil): seg.Auteur => (c.client ? { id: `ia:${c.client}`, via: "mcp" } : { id: c.ctx.userId, via: "interface" });
+const auteur = (c: ContexteOutil): seg.Auteur => ({ userId: c.ctx.userId, ...(c.client ? { id: `ia:${c.client}`, via: "mcp" as const } : { id: c.ctx.userId, via: "interface" as const }) });
 
 /** Les erreurs métier (filtre invalide, introuvable) remontent telles quelles à l'IA, pour qu'elle corrige. */
 function lisible<T>(f: (a: Record<string, unknown>, c: ContexteOutil) => Promise<T>) {
@@ -550,11 +551,11 @@ const OUTILS_BRUTS: Outil[] = [
   {
     name: "retirer_epingle",
     title: "Retirer une entreprise du dossier",
-    description: "Retire une entreprise du dossier de travail.",
+    description: "Retire une entreprise du dossier de travail. S'annule pendant 30 jours : annuler_suppression avec le corbeille_id rendu.",
     input: z.object({ siren: z.string().regex(/^\d{9}$/) }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     visible: peutEcrire,
-    run: lisible(async (a, c) => seg.retirerEpingle(c.ctx.tenantId, a.siren as string)),
+    run: lisible(async (a, c) => seg.retirerEpingle(c.ctx.tenantId, a.siren as string, auteur(c))),
   },
   {
     name: "tournee_maps",
@@ -587,13 +588,13 @@ const OUTILS_BRUTS: Outil[] = [
   {
     name: "retirer_clients",
     title: "Retirer des clients",
-    description: "Retire des entreprises de la liste des clients de l'espace : des numéros, ou tous avec tous = true (demandez d'abord à l'utilisateur).",
+    description: "Retire des entreprises de la liste des clients de l'espace : des numéros, ou tous avec tous = true. Leurs ventes partent avec eux. S'annule pendant 30 jours : annuler_suppression.",
     input: z.object({ numeros: z.array(z.string().max(40)).max(5000).default([]), tous: z.boolean().default(false) }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     visible: peutEcrire,
     run: lisible(async (a, c) => {
       if (!a.tous && !(a.numeros as string[]).length) throw new ErreurOutil("Donnez des numéros, ou tous = true.");
-      return retirerClients(c.ctx.tenantId, a.tous ? "tous" : (a.numeros as string[]));
+      return retirerClients(c.ctx.tenantId, a.tous ? "tous" : (a.numeros as string[]), auteur(c));
     }),
   },
   {
@@ -610,13 +611,13 @@ const OUTILS_BRUTS: Outil[] = [
   {
     name: "retirer_ventes",
     title: "Retirer des ventes",
-    description: "Retire des ventes par référence, ou toutes avec tous = true (demandez d'abord à l'utilisateur). Les clients restent.",
+    description: "Retire des ventes par référence, ou toutes avec tous = true. Les clients restent. S'annule pendant 30 jours : annuler_suppression.",
     input: z.object({ references: z.array(z.string().max(120)).max(5000).default([]), tous: z.boolean().default(false) }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     visible: peutEcrire,
     run: lisible(async (a, c) => {
       if (!a.tous && !(a.references as string[]).length) throw new ErreurOutil("Donnez des références, ou tous = true.");
-      return retirerVentes(c.ctx.tenantId, { tous: a.tous as boolean, references: a.references as string[] });
+      return retirerVentes(c.ctx.tenantId, { tous: a.tous as boolean, references: a.references as string[] }, auteur(c));
     }),
   },
   {
@@ -812,11 +813,11 @@ const OUTILS_BRUTS: Outil[] = [
   {
     name: "supprimer_dossier",
     title: "Supprimer un dossier",
-    description: "Supprime un dossier ; ses marchés et sous-dossiers ne sont jamais supprimés avec lui, ils remontent d'un niveau.",
+    description: "Supprime un dossier ; ses marchés et sous-dossiers ne sont jamais supprimés avec lui, ils remontent d'un niveau. S'annule pendant 30 jours : annuler_suppression.",
     input: z.object({ dossier_id: UUID }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     visible: peutEcrire,
-    run: lisible(async (a, c) => seg.supprimerDossier(c.ctx.tenantId, a.dossier_id as string)),
+    run: lisible(async (a, c) => seg.supprimerDossier(c.ctx.tenantId, a.dossier_id as string, auteur(c))),
   },
   {
     name: "extraire_segment",
@@ -888,11 +889,30 @@ const OUTILS_BRUTS: Outil[] = [
     name: "supprimer_segment",
     title: "Supprimer un segment",
     description:
-      "Supprime un marché ou une cible de l'espace (récupérable en base). Un marché qui a des cibles n'est supprimé avec elles que si avec_cibles = true : demandez d'abord à l'utilisateur.",
+      "Supprime un marché ou une cible de l'espace. Un marché qui a des cibles n'est supprimé avec elles que si avec_cibles = true. S'annule pendant 30 jours : annuler_suppression avec le corbeille_id rendu.",
     input: z.object({ segment_id: SEGMENT, avec_cibles: z.boolean().default(false) }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     visible: peutEcrire,
-    run: lisible(async (a, c) => seg.supprimerSegment(c.ctx.tenantId, a.segment_id as string, a.avec_cibles as boolean)),
+    run: lisible(async (a, c) => seg.supprimerSegment(c.ctx.tenantId, a.segment_id as string, a.avec_cibles as boolean, auteur(c))),
+  },
+  {
+    name: "lister_corbeille",
+    title: "Corbeille",
+    description: "Ce qui a été supprimé dans l'espace depuis 30 jours : nature, nom, nombre, quand, par qui (personne ou IA), et si c'est déjà rétabli.",
+    input: z.object({}),
+    annotations: LECTURE,
+    run: lisible(async (_a, c) => ({ ...(await listerCorbeille(c.ctx.tenantId)), peut_ecrire: peutEcrire(c) })),
+  },
+  {
+    name: "annuler_suppression",
+    title: "Annuler une suppression",
+    description:
+      "Rétablit ce qu'une suppression a retiré (segment et ses cibles, dossier, clients et ventes, entreprise épinglée), pendant 30 jours. corbeille_id : rendu par la suppression, ou par lister_corbeille. " +
+      "Ce qui a été refait depuis n'est jamais écrasé.",
+    input: z.object({ corbeille_id: UUID }),
+    annotations: { ...ECRITURE, idempotentHint: true },
+    visible: peutEcrire,
+    run: lisible(async (a, c) => annulerSuppression(c.ctx.tenantId, a.corbeille_id as string, auteur(c))),
   },
 ];
 

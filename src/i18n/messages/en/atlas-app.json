@@ -19,7 +19,9 @@
     "advancedAccessHint": "API keys and SQL queries on ODH",
     "signOut": "Sign out",
     "signOutTitle": "Sign out ({email})",
-    "signOutLabel": "Sign out · {email}"
+    "signOutLabel": "Sign out · {email}",
+    "trash": "Trash",
+    "trashHint": "What was deleted in the last 30 days, and restore it"
   },
   "menuCompte": {
     "account": "My account",
@@ -193,10 +195,31 @@
     "aiAddedMany": "{ia} added {n, number} companies to the folder",
     "aiAddedOne": "{ia} added “{nom}” to the folder",
     "prioritySaved": "Priority v{version} saved",
-    "restored": "v{ancienne} restored as v{nouvelle}",
+    "restored": "Restored",
     "folderCreated": "Folder created",
     "marketCreated": "Market created",
     "targetCreated": "Target created",
-    "sirenName": "SIREN {siren}"
+    "sirenName": "SIREN {siren}",
+    "undo": "Undo",
+    "removedFromFolder": "Removed from the working folder",
+    "deletedByAi": "Deleted by your AI: “{nom}”"
+  },
+  "corbeille": {
+    "titre": "Trash",
+    "sous": "Everything can be restored for 30 days",
+    "vide": "Nothing has been deleted in the last 30 days.",
+    "annuler": "Undo",
+    "supprime": "Deleted",
+    "par": "Deleted by {nom}",
+    "parIa": "Deleted by your AI",
+    "parIaDe": "Deleted by {nom}'s AI",
+    "retabli": "Restored on {le}",
+    "nature": {
+      "segment": "{nom}{cibles, plural, =0 {} one { and its target} other { and its # targets}}",
+      "dossier": "Folder {nom}",
+      "epingle": "{nom}, from the working folder",
+      "clients": "{n, plural, one {# client} other {# clients}}",
+      "ventes": "{n, plural, one {# sale} other {# sales}}"
+    }
   }
 }

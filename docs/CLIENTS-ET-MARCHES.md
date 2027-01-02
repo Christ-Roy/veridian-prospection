@@ -31,3 +31,11 @@ Ce qui marche aujourd'hui, sans développement chez nous, avec une clé `atl_` (
 
 Épreuve : `prospection-banc-ecran/banc-api.mjs` (build de production, HTTP réel, 24 contrôles). Pas fait : aucun connecteur propre à un ERP
 (Dolibarr d'ASD est la seule instance, jamais mesurée, plan INTEGRATIONS-NATIVES : CRM vers ERP), ni SDK. La recette par clé suffit à ce jour (parente, 25/11).
+
+## Corbeille (Robert, 01/01/2027 : une IA a les droits de la personne, sans confirmation, et tout s'annule)
+
+- `src/atlas/corbeille.ts` (jeter), `corbeille-retablir.ts` (lister, annuler), table `atlas_corbeille`. Segment et ses cibles, dossier, épingle, clients, ventes : 30 jours.
+  Chaque suppression rend `corbeille_id`. Écran : « Annuler » dans le message, puis « Corbeille » dans le rail. IA : `lister_corbeille`, `annuler_suppression`.
+- Une nouvelle suppression passe par `jeter` (ou `jeterLignes` pour les gros volumes, sans sortir de la base), dans la même transaction que l'effacement.
+- Rétablir n'écrase jamais ce qui a été refait depuis : vente réimportée, liste de Mail reliée ailleurs, marché rangé dans un autre dossier.
+- Purge d'un espace : `__tests__/api/tenants/purge-complete.test.ts` refuse une table à `tenantId` que la purge oublie.

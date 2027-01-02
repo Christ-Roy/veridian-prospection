@@ -6,17 +6,21 @@
  * Un segment enfant hérite des conditions de toute sa chaîne de parents : le filtre effectif est
  * l'union de leurs conditions (toutes vraies à la fois).
  */
+import type { Prisma } from "@prisma/client";
+
 import { prisma } from "@/lib/prisma";
 
 import { COLONNES_DEFAUT, CHAMP } from "./champs";
+import { jeter, type Suppresseur } from "./corbeille";
 import { FiltreInvalide, FiltreSchema, ScoringSchema, compilerFiltre, type Filtre, type Scoring } from "./filtres";
 
 export class Introuvable extends Error {}
 /** Action refusée pour une raison que l'utilisateur ou l'IA peut corriger (message lisible). */
 export class Refus extends Error {}
 
-export type Auteur = { id: string; via: "interface" | "mcp" };
+export type Auteur = { id: string; via: "interface" | "mcp"; userId?: string };
 const PROFONDEUR_MAX = 8;
+const DUREE = { timeout: 30_000, maxWait: 10_000 };
 
 function valider(filtre: unknown): Filtre {
   compilerFiltre(filtre); // messages lisibles + même contrôle que la requête
@@ -82,14 +86,17 @@ export async function renommerDossier(tenantId: string, dossierId: string, nom: 
  * Supprime un dossier (marquage). Ses marchés et sous-dossiers ne disparaissent jamais avec lui : ils
  * remontent d'un niveau (dans le dossier parent, ou « sans dossier »).
  */
-export async function supprimerDossier(tenantId: string, dossierId: string) {
+export async function supprimerDossier(tenantId: string, dossierId: string, par: Suppresseur) {
   const d = await dossierDuTenant(tenantId, dossierId);
-  const marches = await prisma.atlasSegment.findMany({ where: { tenantId, dossierId: d.id, deletedAt: null }, select: { id: true } });
-  for (const m of marches) await prisma.atlasSegment.update({ where: { id: m.id }, data: { dossierId: d.parentId } });
-  const sous = await prisma.atlasDossier.findMany({ where: { tenantId, parentId: d.id, deletedAt: null }, select: { id: true } });
-  for (const x of sous) await prisma.atlasDossier.update({ where: { id: x.id }, data: { parentId: d.parentId } });
-  await prisma.atlasDossier.update({ where: { id: d.id }, data: { deletedAt: new Date() } });
-  return { id: d.id, supprime: true, marches_remontes: marches.length, sous_dossiers_remontes: sous.length };
+  return prisma.$transaction(async (tx) => {
+    const marches = await tx.atlasSegment.findMany({ where: { tenantId, dossierId: d.id, deletedAt: null }, select: { id: true } });
+    for (const m of marches) await tx.atlasSegment.update({ where: { id: m.id }, data: { dossierId: d.parentId } });
+    const sous = await tx.atlasDossier.findMany({ where: { tenantId, parentId: d.id, deletedAt: null }, select: { id: true } });
+    for (const x of sous) await tx.atlasDossier.update({ where: { id: x.id }, data: { parentId: d.parentId } });
+    await tx.atlasDossier.update({ where: { id: d.id }, data: { deletedAt: new Date() } });
+    const jete = await jeter(tx, { tenantId, par, nature: "dossier", libelle: d.nom, nombre: 1, contenu: { dossier_id: d.id, parent_id: d.parentId, segments: marches.map((m) => m.id), sous: sous.map((x) => x.id) } });
+    return { id: d.id, supprime: true, marches_remontes: marches.length, sous_dossiers_remontes: sous.length, ...jete };
+  }, DUREE);
 }
 
 export async function creerSegment(
@@ -243,7 +250,7 @@ export async function scoringCourant(tenantId: string, segmentId: string, versio
  * Supprime un segment (marquage `deleted_at`, ses versions restent en base). Un marché qui a des cibles
  * n'est supprimé avec elles que sur demande explicite : jamais de cibles orphelines en silence.
  */
-export async function supprimerSegment(tenantId: string, segmentId: string, avecCibles = false) {
+export async function supprimerSegment(tenantId: string, segmentId: string, avecCibles: boolean, par: Suppresseur) {
   const s = await segmentDuTenant(tenantId, segmentId);
   const descendants: string[] = [];
   let niveau = [s.id];
@@ -256,10 +263,20 @@ export async function supprimerSegment(tenantId: string, segmentId: string, avec
     throw new Refus(`« ${s.nom} » a ${descendants.length} cible${descendants.length > 1 ? "s" : ""} : confirmez la suppression avec ses cibles (avec_cibles).`);
   }
   const quand = new Date();
-  // Le lien vers Mail part avec le segment : sa liste redevient libre. Chez Mail, rien ne bouge.
-  await prisma.atlasListeMail.deleteMany({ where: { tenantId, segmentId: { in: [...descendants, s.id] } } });
-  for (const id of [...descendants, s.id]) await prisma.atlasSegment.update({ where: { id }, data: { deletedAt: quand } });
-  return { id: s.id, supprime: true, cibles_supprimees: descendants.length };
+  const ids = [s.id, ...descendants];
+  return prisma.$transaction(async (tx) => {
+    // Le lien vers Mail part avec le segment : sa liste redevient libre. Chez Mail, rien ne bouge. La corbeille le garde, avec ce qu'Atlas y a mis.
+    const ou = { tenantId, segmentId: { in: ids } };
+    const listes = await tx.atlasListeMail.findMany({ where: ou, include: { membres: { select: { siren: true, ajouteLe: true, garde: true } } } });
+    await tx.atlasListeMail.deleteMany({ where: ou });
+    for (const id of ids) await tx.atlasSegment.update({ where: { id }, data: { deletedAt: quand } });
+    const gardees = listes.map((l) => ({
+      segmentId: l.segmentId, listeId: l.listeId, listeNom: l.listeNom, userId: l.userId, creeLe: l.creeLe.toISOString(), majLe: l.majLe?.toISOString() ?? null, bilan: l.bilan as Prisma.InputJsonValue | null,
+      membres: l.membres.map((m) => ({ siren: m.siren, ajouteLe: m.ajouteLe.toISOString(), garde: m.garde })),
+    }));
+    const jete = await jeter(tx, { tenantId, par, nature: "segment", libelle: s.nom, nombre: ids.length, contenu: { segments: ids, listes: gardees } });
+    return { id: s.id, supprime: true, cibles_supprimees: descendants.length, ...jete };
+  }, DUREE);
 }
 
 // ---- Dossier de travail : entreprises épinglées (par espace) ----
@@ -280,16 +297,18 @@ export async function epingler(tenantId: string, a: { siren: string; nom: string
   return { siren: e.siren, epingle: true };
 }
 
-export async function retirerEpingle(tenantId: string, siren: string) {
-  const r = await prisma.atlasEpingle.deleteMany({ where: { tenantId, siren } });
-  if (!r.count) throw new Introuvable(`aucune épingle pour ${siren}`);
-  return { siren, epingle: false };
+export async function retirerEpingle(tenantId: string, siren: string, par: Suppresseur) {
+  return prisma.$transaction(async (tx) => {
+    const e = await tx.atlasEpingle.findFirst({ where: { tenantId, siren } });
+    if (!e || !(await tx.atlasEpingle.deleteMany({ where: { tenantId, siren } })).count) throw new Introuvable(`aucune épingle pour ${siren}`);
+    return { siren, epingle: false, ...(await jeter(tx, { tenantId, par, nature: "epingle", libelle: e.nom, nombre: 1, contenu: { siren, nom: e.nom, note: e.note, auteur: e.auteur, via: e.via, le: e.createdAt.toISOString() } })) };
+  }, DUREE);
 }
 
 const UUID_AUTEUR = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /** Qui a fait quoi (VER-252) : nom d'un auteur humain, sinon le début de son adresse. Les IA gardent leur propre libellé. */
-async function nomsAuteurs(auteurs: readonly string[]): Promise<Map<string, string>> {
+export async function nomsAuteurs(auteurs: readonly string[]): Promise<Map<string, string>> {
   const ids = [...new Set(auteurs)].filter((a) => UUID_AUTEUR.test(a));
   if (!ids.length) return new Map();
   const l = await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, email: true } });

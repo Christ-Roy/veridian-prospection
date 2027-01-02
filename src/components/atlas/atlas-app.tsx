@@ -51,6 +51,7 @@ import { VueMarche } from "./vue-marche";
 import { HUB, Rail, type IAVue } from "./rail";
 import type { AnalyseMarche, ApercuMarche, Arbre, ChampInfo, Condition, Epingle, Filtre, Historique, SegmentArbre, SegmentDetail, Vue, ZoneLocale } from "./types";
 import { VoletClients } from "./volet-clients";
+import { VoletCorbeille, type Suppression } from "./volet-corbeille";
 import { pourcent } from "./clients-logique";
 import { VoletDossier, VoletFiche, VoletHistorique } from "./volets";
 import { VoletAcces, VoletVerifier, type DroitsAtlas } from "./volet-outils";
@@ -60,7 +61,7 @@ const COLONNES_LIBRES = ["nom", "commune", "departement", "naf", "taille", "chif
 const FILTRE_VIDE: Filtre = { conditions: [] };
 const SONDE_MS = 15_000;
 
-type Volet = { type: "fiche"; siren: string; nom: string } | { type: "dossier" } | { type: "historique" } | { type: "verifier" } | { type: "clients" } | { type: "acces" } | null;
+type Volet = { type: "fiche"; siren: string; nom: string } | { type: "dossier" } | { type: "historique" } | { type: "verifier" } | { type: "clients" } | { type: "corbeille" } | { type: "acces" } | null;
 type Apercu = { version: number; filtre: Filtre } | null;
 
 const VUES: { id: Vue; icone: NomIcone }[] = [
@@ -170,7 +171,7 @@ export function AtlasApp() {
   const [volet, setVolet] = useState<Volet>(null);
   const [creation, setCreation] = useState<Creation | null>(null);
   const [railOuvert, setRailOuvert] = useState(false);
-  const [toast, setToast] = useState<{ texte: string; ko?: boolean } | null>(null);
+  const [toast, setToast] = useState<{ texte: string; ko?: boolean; annuler?: string } | null>(null);
 
   // ---- dossier de travail
   const [epingles, setEpingles] = useState<Epingle[] | null>(null);
@@ -197,10 +198,11 @@ export function AtlasApp() {
 
   const index = useMemo(() => indexerChamps(champs ?? []), [champs]);
 
-  const notifier = useCallback((texte: string, ko = false) => setToast({ texte, ko }), []);
+  /** `annuler` : la suppression de la corbeille que le message propose de défaire. */
+  const notifier = useCallback((texte: string, ko = false, annuler?: string) => setToast({ texte, ko, annuler }), []);
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3200);
+    const t = setTimeout(() => setToast(null), toast.annuler ? 12_000 : 3200);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -474,15 +476,29 @@ export function AtlasApp() {
   const retirer = useCallback(
     async (siren: string) => {
       try {
-        await appeler("retirer_epingle", { siren });
+        const r = await appeler<{ corbeille_id: string }>("retirer_epingle", { siren });
         const l = await chargerEpingles();
         if (l) referenceEpingles.current = new Set(l.map((e) => e.siren));
+        notifier(t("removedFromFolder"), false, r.corbeille_id);
       } catch (e) {
         notifier(texteErreur(e), true);
         if (e instanceof ErreurAtlas && e.status === 404) ecritureRefusee();
       }
     },
-    [chargerEpingles, ecritureRefusee, notifier],
+    [chargerEpingles, ecritureRefusee, notifier, t],
+  );
+
+  // ---------------------------------------------------------------- corbeille : défaire une suppression, la sienne ou celle de son IA
+  const annulerSuppression = useCallback(
+    async (id: string) => {
+      const r = await appeler<{ nature: string; segment_id?: string; avertissement?: string }>("annuler_suppression", { corbeille_id: id });
+      await rechargerArbre();
+      const l = await chargerEpingles();
+      if (l) referenceEpingles.current = new Set(l.map((e) => e.siren));
+      if (r.nature === "clients" || r.nature === "ventes") void appeler<{ clients_importes: number }>("penetration_marche", {}).then((x) => setNbClients(x.clients_importes)).catch(() => undefined);
+      notifier(r.avertissement ?? t("restored"));
+    },
+    [chargerEpingles, notifier, rechargerArbre, t],
   );
 
   // ---------------------------------------------------------------- présence de l'IA (sonde 15 s)
@@ -505,6 +521,15 @@ export function AtlasApp() {
         const a = await appeler<Arbre>("lister_segments_atlas");
         if (!vivant) return;
         const changes = segmentsChanges(reference.current, a.segments);
+        const restants = new Set(a.segments.map((s) => s.id));
+        if ((reference.current ?? []).some((s) => !restants.has(s.id))) {
+          // Supprimé ailleurs. Par une IA : on le dit, avec « Annuler ».
+          setArbre(a);
+          const { suppressions } = await appeler<{ suppressions: Suppression[] }>("lister_corbeille");
+          if (!vivant) return;
+          const x = suppressions.find((s) => s.nature === "segment" && s.par_ia && !s.retabli_le && Date.now() - Date.parse(s.le) < 2 * SONDE_MS + 60_000);
+          if (x) notifier(t("deletedByAi", { nom: x.nom }), false, a.peut_ecrire === true ? x.corbeille_id : undefined);
+        }
         reference.current = a.segments;
         if (changes.length) {
           setArbre(a);
@@ -544,7 +569,7 @@ export function AtlasApp() {
       vivant = false;
       clearInterval(minuterie);
     };
-  }, [champs, signalerIA, t]);
+  }, [champs, notifier, signalerIA, t]);
 
   useEffect(() => {
     if (!clignote) return;
@@ -709,6 +734,7 @@ export function AtlasApp() {
         peutEcrire={peutEcrire}
         onClients={() => (setRailOuvert(false), setVolet({ type: "clients" }))}
         onVerifier={() => (setRailOuvert(false), setVolet({ type: "verifier" }))}
+        onCorbeille={() => (setRailOuvert(false), setVolet({ type: "corbeille" }))}
         onAcces={droits?.acces_avance || droits?.admin_atlas ? () => (setRailOuvert(false), setVolet({ type: "acces" })) : undefined}
         clignote={clignote}
         onSelection={choisir}
@@ -779,11 +805,11 @@ export function AtlasApp() {
                 const cibles = arbre ? arbre.segments.filter((s) => s.parent_id === segment.id).length : 0;
                 const texte = cibles ? t("confirmDeleteWithTargets", { nom: segment.nom, cibles }) : t("confirmDelete", { nom: segment.nom });
                 if (!window.confirm(texte)) return;
-                appeler<{ cibles_supprimees: number }>("supprimer_segment", { segment_id: segment.id, avec_cibles: cibles > 0 })
-                  .then(async () => {
+                appeler<{ cibles_supprimees: number; corbeille_id: string }>("supprimer_segment", { segment_id: segment.id, avec_cibles: cibles > 0 })
+                  .then(async (r) => {
                     choisir(null);
                     await rechargerArbre();
-                    notifier(t("deleted"));
+                    notifier(t("deleted"), false, r.corbeille_id);
                   })
                   .catch((e) => {
                     notifier(texteErreur(e), true);
@@ -1028,6 +1054,7 @@ export function AtlasApp() {
         <VoletFiche siren={volet.siren} nom={volet.nom} epingle={epingle(volet.siren)} peutEcrire={peutEcrire} liaisons={liaisons} onEpingler={epingler} onRetirer={retirer} onFermer={fermerVolet} />
       )}
       {volet?.type === "clients" && <VoletClients onChange={majClients} onChoisir={(id) => (setVolet(null), choisir(id))} onFermer={fermerVolet} />}
+      {volet?.type === "corbeille" && <VoletCorbeille onAnnuler={annulerSuppression} onFermer={fermerVolet} />}
       {volet?.type === "verifier" && <VoletVerifier droits={droits} onFiche={ouvrirFiche} onFermer={fermerVolet} />}
       {volet?.type === "acces" && droits && <VoletAcces droits={droits} onFermer={fermerVolet} />}
       {volet?.type === "dossier" && <VoletDossier epingles={epingles} erreur={erreurEpingles} peutEcrire={peutEcrire} onOuvrir={ouvrirFiche} onRetirer={retirer} onFermer={fermerVolet} />}
@@ -1104,6 +1131,18 @@ export function AtlasApp() {
       {toast && (
         <div className={toast.ko ? "toast ko" : "toast"} role={toast.ko ? "alert" : "status"}>
           {toast.texte}
+          {toast.annuler && (
+            <button
+              type="button"
+              onClick={() => {
+                const id = toast.annuler!;
+                setToast(null);
+                annulerSuppression(id).catch((e) => notifier(texteErreur(e), true));
+              }}
+            >
+              {t("undo")}
+            </button>
+          )}
         </div>
       )}
     </div>

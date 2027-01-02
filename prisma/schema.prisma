@@ -617,6 +617,26 @@ model AtlasVente {
   @@map("atlas_ventes")
 }
 
+/// Corbeille : ce qui a été supprimé à l'écran ou par une IA, rétablissable 30 jours (src/atlas/corbeille.ts). `contenu` vidé une fois rétabli.
+model AtlasCorbeille {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  /// La personne ; `auteur` est elle, ou « ia:<client> » quand son IA a agi.
+  userId     String?   @map("user_id") @db.Uuid
+  auteur     String
+  nature     String
+  libelle    String    @default("")
+  nombre     Int
+  contenu    Json
+  creeLe     DateTime  @default(now()) @map("cree_le") @db.Timestamptz
+  retabliLe  DateTime? @map("retabli_le") @db.Timestamptz
+  retabliPar String?   @map("retabli_par")
+
+  @@index([tenantId, creeLe])
+  @@index([creeLe])
+  @@map("atlas_corbeille")
+}
+
 /// Rapport PDF d'un marché : le texte et son auteur ; les chiffres se relisent à chaque ouverture (src/atlas/rapport.ts).
 model AtlasRapport {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

@@ -19,7 +19,9 @@
     "advancedAccessHint": "Clés API et requêtes SQL sur ODH",
     "signOut": "Se déconnecter",
     "signOutTitle": "Se déconnecter ({email})",
-    "signOutLabel": "Se déconnecter · {email}"
+    "signOutLabel": "Se déconnecter · {email}",
+    "trash": "Corbeille",
+    "trashHint": "Ce qui a été supprimé depuis 30 jours, et le rétablir"
   },
   "menuCompte": {
     "account": "Mon compte",
@@ -193,10 +195,31 @@
     "aiAddedMany": "{ia} a ajouté {n} entreprises au dossier",
     "aiAddedOne": "{ia} a ajouté « {nom} » au dossier",
     "prioritySaved": "Priorité v{version} enregistrée",
-    "restored": "v{ancienne} restaurée en v{nouvelle}",
+    "restored": "Rétabli",
     "folderCreated": "Dossier créé",
     "marketCreated": "Marché créé",
     "targetCreated": "Cible créée",
-    "sirenName": "SIREN {siren}"
+    "sirenName": "SIREN {siren}",
+    "undo": "Annuler",
+    "removedFromFolder": "Retirée du dossier de travail",
+    "deletedByAi": "Supprimé par votre IA : « {nom} »"
+  },
+  "corbeille": {
+    "titre": "Corbeille",
+    "sous": "Tout se rétablit pendant 30 jours",
+    "vide": "Rien n'a été supprimé depuis 30 jours.",
+    "annuler": "Annuler",
+    "supprime": "Supprimé",
+    "par": "Supprimé par {nom}",
+    "parIa": "Supprimé par votre IA",
+    "parIaDe": "Supprimé par l'IA de {nom}",
+    "retabli": "Rétabli le {le}",
+    "nature": {
+      "segment": "{nom}{cibles, plural, =0 {} one { et sa cible} other { et ses # cibles}}",
+      "dossier": "Dossier {nom}",
+      "epingle": "{nom}, du dossier de travail",
+      "clients": "{n, plural, one {# client} other {# clients}}",
+      "ventes": "{n, plural, one {# vente} other {# ventes}}"
+    }
   }
 }
