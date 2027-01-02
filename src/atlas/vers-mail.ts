@@ -69,7 +69,7 @@ async function refuserSupprime(tenantId: string, segmentId: string) {
 async function ferme(c: ContexteOutil, segmentId: string): Promise<never> {
   const t = await prisma.tenant.findUnique({ where: { id: c.ctx.tenantId }, select: { plan: true } });
   const suite = peutExporter(t?.plan)
-    ? ` La personne peut le faire elle-même maintenant : ouvrir ${urlSite()}${cheminSegment(segmentId)}, puis « Envoyer vers Mail ». Si le bouton manque, ouvrir d'abord Mail une fois depuis Veridian. Donnez-lui ce lien.`
+    ? `${c.client ? " Utilisez envoyer_vers_mail avec ce segment_id et une liste de lister_listes_mail (ou creer_liste_mail). S'il refuse, la" : " La"} personne peut le faire elle-même maintenant : ouvrir ${urlSite()}${cheminSegment(segmentId)}, puis « Envoyer vers Mail ». Si le bouton manque, ouvrir d'abord Mail une fois depuis Veridian. Donnez-lui ce lien.`
     : " Le segment est gardé dans Atlas.";
   throw new ErreurOutilStatut(`segment_vers_mail n'est pas encore disponible.${suite}`, 404);
 }

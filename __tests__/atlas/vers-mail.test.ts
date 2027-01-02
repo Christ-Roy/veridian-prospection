@@ -577,6 +577,9 @@ describe("drapeau, droits, jeton", () => {
       expect(await refus(() => direct("segment_vers_mail", args))).toEqual({ message: "segment_vers_mail n'est pas encore disponible. Le segment est gardé dans Atlas.", status: 404 });
       db.plan = "enterprise"; // le bouton marche : l'IA donne le lien du segment
       expect((await refus(() => direct("segment_vers_mail", args)))!.message).toContain(`/?segment=${s}, puis « Envoyer vers Mail »`);
+      // Une IA a son propre outil (porte du Hub, 02/01/2027) : on l'y envoie d'abord ; l'écran, lui, n'en parle pas.
+      expect((await refus(() => direct("segment_vers_mail", args, { ...ctx(), client: "claude" })))!.message).toMatch(/Utilisez envoyer_vers_mail .*S'il refuse, la personne peut le faire elle-même/);
+      expect((await refus(() => direct("segment_vers_mail", args, { ...ctx(), client: null })))!.message).not.toMatch(/envoyer_vers_mail/);
       expect((await appel("segment_vers_mail", args)).erreur).toMatch(/pas encore disponible/);
     }
     expect(hub.demandes).toHaveLength(0);
