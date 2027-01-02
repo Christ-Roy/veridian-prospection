@@ -200,3 +200,15 @@ test("règles d'après le montant : ce qui pèse dans les ventes, pas dans le no
   await prisma.atlasSegment.deleteMany({ where: { tenantId: C } });
   await prisma.atlasClient.deleteMany({ where: { tenantId: C } });
 });
+
+test("un autre exemplaire de l'app a changé les clients : vu à la lecture suivante, sans attendre", async () => {
+  const t = randomUUID();
+  await poser(t, ["552032534", "542107651"]);
+  expect(await sirensClients(t)).toHaveLength(2);
+  // Écrit directement en base, comme l'autre exemplaire : notre cache n'en sait rien.
+  await prisma.atlasClient.deleteMany({ where: { tenantId: t } });
+  expect(await sirensClients(t)).toEqual([]);
+  await poser(t, ["552032534"]);
+  expect(await sirensClients(t)).toEqual(["552032534"]);
+  await prisma.atlasClient.deleteMany({ where: { tenantId: t } });
+});

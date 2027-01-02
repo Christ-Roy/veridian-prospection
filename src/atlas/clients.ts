@@ -35,17 +35,23 @@ export function lireNumero(brut: string): string | null {
   return sirenValide(s) ? s : null;
 }
 
-const cache = new Map<string, { t: number; v: string[] }>();
+/**
+ * L'app tourne en deux exemplaires : vider le cache de l'un ne dit rien à l'autre, qui montrait « 0 client » juste après un rétablissement (vu en
+ * production le 02/01/2027). Chaque lecture compare donc le nombre et la date du dernier ajout à la base ; la liste, elle, ne se relit que s'ils changent.
+ */
+const cache = new Map<string, { t: number; empreinte: string; v: string[] }>();
 const DUREE = 30_000;
 
 export const oublierClients = (tenantId: string) => void cache.delete(tenantId);
 
 export async function sirensClients(tenantId: string): Promise<string[]> {
+  const e = await prisma.atlasClient.aggregate({ where: { tenantId }, _count: true, _max: { creeLe: true } });
+  const empreinte = `${e._count}:${e._max.creeLe?.getTime() ?? 0}`;
   const c = cache.get(tenantId);
-  if (c && Date.now() - c.t < DUREE) return c.v;
+  if (c && c.empreinte === empreinte && Date.now() - c.t < DUREE) return c.v;
   const v = (await prisma.atlasClient.findMany({ where: { tenantId }, select: { siren: true }, orderBy: { siren: "asc" }, take: CLIENTS_MAX })).map((x) => x.siren);
   if (cache.size > 500) cache.clear();
-  cache.set(tenantId, { t: Date.now(), v });
+  cache.set(tenantId, { t: Date.now(), empreinte, v });
   return v;
 }
 
